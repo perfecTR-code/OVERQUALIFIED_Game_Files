@@ -12,17 +12,20 @@ public class FPSCamera : MonoBehaviour
 {
     [Header("Fare Hassasiyeti & Kontroller")]
     [Tooltip("Farenin dönüş hızı")]
-    public float fareHassasiyeti = 100f;
+    public float fareHassasiyeti = 126f;
 
     [Tooltip("Dikey bakış eksenini ters çevir (Invert Y)")]
     public bool fareTersY = false;
 
-    [Tooltip("Mikro-titremeleri ve ani FPS düşüşlerinde farenin sağa/sola fırlamasını önlemek için yumuşatma")]
-    public bool fareYumusatma = true;
+    [HideInInspector]
+    public bool fareYumusatma = false;
 
-    [Tooltip("Yumuşatma katsayısı (yüksek değer daha hızlı tepki, 20-25 arası espor standardı akıcılık sağlar)")]
-    [Range(5f, 35f)]
+    [HideInInspector]
     public float yumusatmaHizi = 24f;
+
+    [Tooltip("Zaman yavaşlatma sırasında fare dönüş hızını koruma oranı (0 = dünya kadar yavaşlar, 1 = tam gerçek zamanlı nişan)")]
+    [Range(0f, 1f)]
+    public float slowMoLookCompensation = 0.85f;
 
     [Header("Bakış Limitleri")]
     [Tooltip("Aşağı bakma limiti (derece)")]
@@ -40,17 +43,14 @@ public class FPSCamera : MonoBehaviour
     public bool otomatikImlecKilitle = true;
 
     [Header("Görüş Açısı (Field of View / FOV)")]
-    [Tooltip("Kamera görüş açısı (Düşük değer ellerin istenmeyen kısımlarını gizler, varsayılan 60)")]
-    [Range(45f, 90f)]
-    public float fieldOfView = 60f;
+    [Tooltip("Kamera görüş açısı (varsayılan 75)")]
+    [Range(45f, 105f)]
+    public float fieldOfView = 75f;
 
     private Camera cam;
 
     // Kameranın dikey açısını (Pitch) tutan değişken
     private float xRotation = 0f;
-
-    // Fare yumuşatma tamponları
-    private Vector2 smoothMouseInput = Vector2.zero;
 
     public float CurrentPitch => xRotation;
 
@@ -58,9 +58,12 @@ public class FPSCamera : MonoBehaviour
     /// Bu karede kameraya uygulanan gercek donus miktari (X: yatay/Yaw derece, Y: dikey/Pitch yukari pozitif derece)
     /// </summary>
     public Vector2 LastLookDelta { get; private set; }
+    public float LastLookDeltaTime { get; private set; } = 0.016f;
+    public static int LastCursorLockFrame { get; private set; } = -10;
 
     private void OnValidate()
     {
+        fareYumusatma = false;
         if (cam == null) cam = GetComponent<Camera>();
         if (cam != null)
         {
@@ -75,10 +78,15 @@ public class FPSCamera : MonoBehaviour
 
     private void Awake()
     {
+        fareYumusatma = false;
         cam = GetComponent<Camera>();
         if (cam != null)
         {
             cam.fieldOfView = fieldOfView;
+            if (gameObject.CompareTag("Untagged") && Camera.main == null)
+            {
+                gameObject.tag = "MainCamera";
+            }
         }
 
         // 1. CameraShake bileşeni yoksa otomatik ekle
@@ -129,25 +137,39 @@ public class FPSCamera : MonoBehaviour
     /// </summary>
     private void HandleCursorLockInput()
     {
-        if (Input.GetKeyDown(KeyCode.Escape))
+        if (Input.GetKeyDown(KeyCode.Escape) && PauseMenuUI.Instance == null)
         {
             UnlockCursor();
         }
         else if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked
-                 && !WeaponSwaySystem.IsMenuOpen && !WeaponVFXManager.IsMenuOpen)
+                 && !PauseMenuUI.IsPaused
+                 && !DualWieldWheelUI.IsMenuOpen
+                 && !WeaponSwaySystem.IsMenuOpen && !WeaponVFXManager.IsMenuOpen
+                 && !RifleAnimationTweakUI.IsMenuOpen && !EnemyArenaSpawnerUI.IsMenuOpen
+                 && !AudioTweakUI.IsMenuOpen && !TuningProfileManager.IsMenuOpen
+                 && !ArmatureDepthTweakUI.IsMenuOpen && !EnemyAnimationControlUI.IsMenuOpen
+                 && (Player1.Instance == null || !Player1.Instance.IsDead))
         {
             LockCursor();
         }
     }
 
     /// <summary>
-    /// Fare girişlerini oku, sınırla ve kamera/gövde rotasyonlarını uygula
+    /// Ham 1:1 fare girişini ivme ve yumuşatma olmadan oku, sınırla ve kamera/gövde rotasyonlarını uygula
     /// </summary>
     private void HandleLookInput()
     {
-        // İmleç kilitli değilse kamera dönmesin (UI veya menü etkileşimi için)
-        if (Cursor.lockState != CursorLockMode.Locked)
+        // İmleç kilitli değilse, tam kilitlenme karesindeyse, harici duraklatma varsa veya oyuncu ölü ise kamera dönmesin
+        if (Cursor.lockState != CursorLockMode.Locked
+            || Time.frameCount == LastCursorLockFrame
+            || Time.frameCount <= PauseMenuUI.LastResumeFrame
+            || Time.frameCount <= DualWieldWheelUI.LastCloseFrame
+            || PauseMenuUI.IsPaused
+            || DualWieldWheelUI.IsMenuOpen
+            || Time.timeScale <= 0.0001f
+            || (Player1.Instance != null && Player1.Instance.IsDead))
         {
+            transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
             LastLookDelta = Vector2.zero;
             return;
         }
@@ -155,28 +177,26 @@ public class FPSCamera : MonoBehaviour
         float rawMouseX = Input.GetAxisRaw("Mouse X");
         float rawMouseY = Input.GetAxisRaw("Mouse Y");
 
-        Vector2 targetInput = new Vector2(rawMouseX, rawMouseY);
+        // Sway sistemleri için kare süresi (kamera hassasiyetine kesinlikle etki etmez)
+        float scaledDt = Mathf.Clamp(Time.deltaTime, 0.0001f, 0.033f);
+        float unscaledDt = Mathf.Clamp(Time.unscaledDeltaTime, 0.0001f, 0.033f);
+        LastLookDeltaTime = (Time.timeScale < 0.999f)
+            ? Mathf.Lerp(scaledDt, unscaledDt, slowMoLookCompensation)
+            : scaledDt;
 
-        // Frame drop (ani FPS düşüşü) veya donmalarda deltaTime'ın fırlayıp
-        // fareyi aniden 180 derece sağa savurmasını önlemek için deltaTime sınırlandırılır (max 30fps/0.033s eşdeğeri)
-        float dt = Mathf.Clamp(Time.deltaTime, 0.0001f, 0.033f);
+        // Ham 1:1 Fare Ölçekleme: FPS'ten bağımsız sabit referans adım (1/60) kullanarak ivme/FPS farkını tamamen yok et
+        const float ReferenceStep = 1f / 60f;
+        float slowMoScale = (Time.timeScale < 0.999f)
+            ? Mathf.Lerp(Mathf.Clamp01(Time.timeScale), 1f, slowMoLookCompensation)
+            : 1f;
 
-        if (fareYumusatma)
-        {
-            float lerpFactor = 1f - Mathf.Exp(-yumusatmaHizi * dt);
-            smoothMouseInput = Vector2.Lerp(smoothMouseInput, targetInput, lerpFactor);
-        }
-        else
-        {
-            smoothMouseInput = targetInput;
-        }
+        float degPerUnit = fareHassasiyeti * ReferenceStep * slowMoScale;
+        float fareX = rawMouseX * degPerUnit;
+        float fareY = rawMouseY * degPerUnit * (fareTersY ? -1f : 1f);
 
-        float fareX = smoothMouseInput.x * fareHassasiyeti * dt;
-        float fareY = smoothMouseInput.y * fareHassasiyeti * dt * (fareTersY ? -1f : 1f);
-
-        // Tek bir karede fizik/lag sıçraması olsa dahi kameranın fırlamasını engelleyen sert güvenlik limiti
-        fareX = Mathf.Clamp(fareX, -22f, 22f);
-        fareY = Mathf.Clamp(fareY, -22f, 22f);
+        // Yalnızca Alt-Tab / pencere odak geçişi sıçramalarına karşı geniş güvenlik sınırı (±90°); hızlı flick'leri kesmez
+        fareX = Mathf.Clamp(fareX, -90f, 90f);
+        fareY = Mathf.Clamp(fareY, -90f, 90f);
 
         // 1. Dikey Bakış (Pitch): Sadece Kamera döner
         float prevPitch = xRotation;
@@ -204,10 +224,20 @@ public class FPSCamera : MonoBehaviour
         transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
     }
 
+    public void SetFieldOfView(float newFov)
+    {
+        fieldOfView = Mathf.Clamp(newFov, 45f, 105f);
+        if (cam == null) cam = GetComponent<Camera>();
+        if (cam != null) cam.fieldOfView = fieldOfView;
+        CameraShake cs = GetComponent<CameraShake>();
+        if (cs != null) cs.baseFOV = fieldOfView;
+    }
+
     public void LockCursor()
     {
         Cursor.lockState = CursorLockMode.Locked;
         Cursor.visible = false;
+        LastCursorLockFrame = Time.frameCount;
     }
 
     public void UnlockCursor()

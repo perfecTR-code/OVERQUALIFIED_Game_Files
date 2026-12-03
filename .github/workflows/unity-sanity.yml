@@ -1,0 +1,69 @@
+name: Unity Project Sanity
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  unity-sanity:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Audit Assets/.meta completeness, large files, and merge conflicts
+        run: |
+          python3 - <<'PY'
+          import os
+          import sys
+
+          errors = []
+          max_bytes = 50 * 1024 * 1024
+
+          # 1. Missing .meta files under Assets/
+          for dirpath, dirnames, filenames in os.walk("Assets"):
+              # Ignore hidden directories such as .git
+              dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+              for d in dirnames:
+                  full_d = os.path.join(dirpath, d)
+                  if any(os.scandir(full_d)) and not os.path.exists(full_d + ".meta"):
+                      errors.append(f"Missing folder .meta: {full_d}.meta")
+              for f in filenames:
+                  if f.endswith(".meta") or f.startswith("."):
+                      continue
+                  full_f = os.path.join(dirpath, f)
+                  if not os.path.exists(full_f + ".meta"):
+                      errors.append(f"Missing asset .meta: {full_f}.meta")
+
+          # 2. Files > 50 MB and unresolved merge conflict markers
+          conflict_ext = (".cs", ".unity", ".prefab", ".mat", ".anim", ".controller", ".asmdef", ".json", ".yml", ".yaml")
+          for root_dir in ("Assets", "Packages", "ProjectSettings"):
+              if not os.path.isdir(root_dir):
+                  continue
+              for dirpath, dirnames, filenames in os.walk(root_dir):
+                  dirnames[:] = [d for d in dirnames if not d.startswith(".")]
+                  for f in filenames:
+                      full_f = os.path.join(dirpath, f)
+                      size = os.path.getsize(full_f)
+                      if size > max_bytes:
+                          mb = size / (1024 * 1024)
+                          errors.append(f"File exceeds 50 MB ({mb:.1f} MB): {full_f}")
+                      if f.endswith(conflict_ext):
+                          with open(full_f, "r", encoding="utf-8", errors="ignore") as fp:
+                              for lineno, line in enumerate(fp, 1):
+                                  if line.startswith("<<<<<<< ") or line.startswith(">>>>>>> "):
+                                      errors.append(f"Merge conflict marker at {full_f}:{lineno}")
+                                      break
+
+          if errors:
+              print("UNITY SANITY CHECK FAILED:")
+              for e in errors[:50]:
+                  print(" -", e)
+              if len(errors) > 50:
+                  print(f"... and {len(errors) - 50} more issue(s).")
+              sys.exit(1)
+
+          print("Unity sanity checks passed: 0 missing .meta files, 0 oversized files (>50 MB), 0 merge conflict markers.")
+          PY

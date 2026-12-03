@@ -1,0 +1,1398 @@
+using System;
+using UnityEngine;
+
+/// <summary>
+/// AK-74 (Rifle) Tum Animasyon Hizlarini Oyun Icinden Canli Ayarlama Arayuzu [F8].
+/// Duruş, Sprint (WASD), 3 Aşamalı Koşu (Prep / Running / After) ve Aksiyon (Fire / Reload / Equip)
+/// animasyonlarının her birinin hızını ayrı ayrı canlı test etmeyi ve kaydetmeyi sağlar.
+/// </summary>
+public class RifleAnimationTweakUI : MonoBehaviour
+{
+    private const string PrefsKey = "RifleAnimSpeeds_ConfigV1";
+    private const string EditorPendingSaveKey = "RifleAnimSpeeds_PendingEditorSave";
+    private const string FireRateMigrationKey = "RifleFireCooldown_Migrated_V2";
+
+    public static RifleAnimationTweakUI Instance { get; private set; }
+    public static bool IsMenuOpen => Instance != null && Instance._showMenu;
+
+    [Header("=== MENÜ KONTROLÜ (F8) ===")]
+    [Tooltip("Oyun içi AK-74 animasyon hızı arayüzünü açma/kapatma tuşu")]
+    public KeyCode menuToggleKey = KeyCode.F8;
+    public bool enableInGameMenu = true;
+    public bool loadSavedSettingsOnStart = true;
+
+    [Serializable]
+    private class RifleAnimSpeedSaveData
+    {
+        public float rifleIdleSpeed = 1.0f;
+        public float rifleWalkSpeed = 1.0f;
+        public float rifleRunPrepSpeed = 1.0f;
+        public float rifleRunSpeed = 1.0f;
+        public float rifleRunAfterSpeed = 1.0f;
+        public float rifleRunPhaseBlendDuration = 0.04f;
+        public float rifleFireAnimSpeed = 0.65f;
+        public float rifleReloadAnimSpeed = 1.0f;
+        public float rifleEquipAnimSpeed = 1.0f;
+        public float rifleFireCooldown = 0.065f;
+        public float rifleReloadDuration = 1.4f;
+        public float rifleMagazineAnimSpeed = 1.0f;
+
+        public float shotgunIdleSpeed = 1.0f;
+        public float shotgunWalkSpeed = 1.0f;
+        public float shotgunRunPrepSpeed = 1.0f;
+        public float shotgunRunSpeed = 1.0f;
+        public float shotgunRunAfterSpeed = 1.0f;
+        public float shotgunRunPhaseBlendDuration = 0.04f;
+        public float shotgunFireAnimSpeed = 1.0f;
+        public float shotgunReloadPrepBeforeSpeed = 1.0f;
+        public float shotgunReloadInsertSpeed = 1.0f;
+        public float shotgunReloadPrepAfterSpeed = 1.0f;
+        public float shotgunEquipAnimSpeed = 1.0f;
+        public float shotgunFireCooldown = 1.5f;
+
+        public float pistolIdleSpeed = 1.0f;
+        public float pistolWalkSpeed = 1.0f;
+        public float pistolRunSpeed = 1.0f;
+        public float pistolRunTransitionDuration = 0.12f;
+        public float pistolFireAnimSpeed = 1.0f;
+        public float pistolReloadAnimSpeed = 0.28f;
+        public float pistolEquipAnimSpeed = 1.0f;
+        public float pistolFireCooldown = 0.15f;
+        public float pistolReloadDuration = 2.08f;
+
+        // Çift Silah (Dual-Wield) ayarları
+        public bool hasDualSettings = false;
+        public bool enableIndependentDualWeaponClips = true;
+        public float dualWieldBlendDuration = 0.14f;
+        public float dualRightHandSpeedMultiplier = 1.0f;
+        public float dualLeftHandSpeedMultiplier = 1.0f;
+
+        public float dualPistolIdleSpeed = 1.0f;
+        public float dualPistolWalkSpeed = 1.0f;
+        public float dualPistolRunPrepSpeed = 1.0f;
+        public float dualPistolRunSpeed = 1.0f;
+        public float dualPistolRunAfterSpeed = 1.0f;
+        public float dualPistolRunPhaseBlendDuration = 0.04f;
+        public float dualPistolFireAnimSpeed = 1.0f;
+        public float dualPistolReloadAnimSpeed = 1.0f;
+        public float dualPistolEquipAnimSpeed = 1.0f;
+        public float dualPistolFireCooldown = 0.15f;
+        public float dualPistolReloadDuration = 1.8f;
+
+        public float dualShotgunIdleSpeed = 1.0f;
+        public float dualShotgunWalkSpeed = 1.0f;
+        public float dualShotgunRunPrepSpeed = 1.0f;
+        public float dualShotgunRunSpeed = 1.0f;
+        public float dualShotgunRunAfterSpeed = 1.0f;
+        public float dualShotgunRunPhaseBlendDuration = 0.04f;
+        public float dualShotgunFireAnimSpeed = 1.0f;
+        public float dualShotgunReloadAnimSpeed = 1.0f;
+        public float dualShotgunEquipAnimSpeed = 1.0f;
+        public float dualShotgunFireCooldown = 1.5f;
+        public float dualShotgunReloadDuration = 1.6f;
+
+        public float dualRifleIdleSpeed = 1.0f;
+        public float dualRifleWalkSpeed = 1.0f;
+        public float dualRifleRunPrepSpeed = 1.0f;
+        public float dualRifleRunSpeed = 1.0f;
+        public float dualRifleRunAfterSpeed = 1.0f;
+        public float dualRifleRunPhaseBlendDuration = 0.04f;
+        public float dualRifleFireAnimSpeed = 0.65f;
+        public float dualRifleReloadAnimSpeed = 1.0f;
+        public float dualRifleEquipAnimSpeed = 1.0f;
+        public float dualRifleFireCooldown = 0.065f;
+        public float dualRifleReloadDuration = 1.6f;
+    }
+
+    private Player1 _player;
+    private WeaponAnimationSystem _animSys;
+
+    private bool _showMenu = false;
+    private int _selectedWeaponTab = 0; // 0: AK-74, 1: Pompali, 2: Tabanca, 3: Cift Silah
+    private int _dualSubWeaponTab = 1;  // 0: AK-74, 1: Pompali, 2: Tabanca
+    private Rect _windowRect = new Rect(20, 20, 490, 680);
+    private Vector2 _scrollPos = Vector2.zero;
+    private float _saveFeedbackTimer = 0f;
+
+    void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(this);
+            return;
+        }
+        Instance = this;
+    }
+
+    void Start()
+    {
+        CacheReferences();
+        if (loadSavedSettingsOnStart && PlayerPrefs.HasKey(PrefsKey))
+        {
+            ImportFromJson(PlayerPrefs.GetString(PrefsKey));
+        }
+
+        if (!PlayerPrefs.HasKey(FireRateMigrationKey) && _player != null)
+        {
+            _player.Fire_Cooldown_Rifle = 0.065f;
+            PlayerPrefs.SetInt(FireRateMigrationKey, 1);
+            if (PlayerPrefs.HasKey(PrefsKey))
+            {
+                PlayerPrefs.SetString(PrefsKey, ExportToJson());
+            }
+            PlayerPrefs.Save();
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
+    private void CacheReferences()
+    {
+        if (_player == null) _player = GetComponent<Player1>() ?? FindFirstObjectByType<Player1>();
+        if (_animSys == null) _animSys = GetComponent<WeaponAnimationSystem>() ?? WeaponAnimationSystem.Instance ?? FindFirstObjectByType<WeaponAnimationSystem>();
+    }
+
+    private WeaponMagazineReload GetRifleMagazineReload()
+    {
+        CacheReferences();
+        if (_player == null) return null;
+
+        WeaponMagazineReload mag = null;
+        if (_player.Rifle != null)
+        {
+            mag = _player.Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+        }
+        if (mag == null && _player.Dual_Rifle != null)
+        {
+            mag = _player.Dual_Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+        }
+        return (mag != null && !mag.isPistol) ? mag : null;
+    }
+
+    private WeaponMagazineReload GetPistolMagazineReload()
+    {
+        CacheReferences();
+        if (_player == null) return null;
+
+        WeaponMagazineReload mag = null;
+        if (_player.Pistol != null)
+        {
+            mag = _player.Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+        }
+        if (mag == null && _player.Dual_Pistol != null)
+        {
+            mag = _player.Dual_Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+        }
+        return (mag != null && mag.isPistol) ? mag : null;
+    }
+
+    private void ApplyRifleMagazineSpeed(float speed)
+    {
+        float clamped = Mathf.Clamp(speed, 0.10f, 3.00f);
+        CacheReferences();
+        if (_player == null) return;
+
+        if (_player.Rifle != null)
+        {
+            var mag = _player.Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (mag != null && !mag.isPistol)
+            {
+                mag.useIndependentAnimationSpeed = true;
+                mag.animationSpeed = clamped;
+            }
+        }
+
+        if (_player.Dual_Rifle != null)
+        {
+            var dualMag = _player.Dual_Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (dualMag != null && !dualMag.isPistol)
+            {
+                dualMag.useIndependentAnimationSpeed = true;
+                dualMag.animationSpeed = clamped;
+            }
+        }
+    }
+
+    void Update()
+    {
+        if (_saveFeedbackTimer > 0f)
+        {
+            _saveFeedbackTimer = Mathf.Max(0f, _saveFeedbackTimer - Time.unscaledDeltaTime);
+        }
+
+        if (Player1.Instance != null && Player1.Instance.IsDead)
+        {
+            if (_showMenu) _showMenu = false;
+            return;
+        }
+
+        if (enableInGameMenu && Input.GetKeyDown(menuToggleKey))
+        {
+            SetMenuVisible(!_showMenu);
+        }
+    }
+
+    private void SetMenuVisible(bool visible)
+    {
+        _showMenu = visible;
+        if (_showMenu)
+        {
+            CacheReferences();
+            if (_player != null)
+            {
+                if (_player.Dual_Weapon_Mode) _selectedWeaponTab = 3;
+                else if (_player.Right_Gun_ID == 1) _selectedWeaponTab = 2;
+                else if (_player.Right_Gun_ID == 2) _selectedWeaponTab = 1;
+                else if (_player.Right_Gun_ID == 3) _selectedWeaponTab = 0;
+            }
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        else if (!WeaponSwaySystem.IsMenuOpen && !WeaponVFXManager.IsMenuOpen && !EnemyArenaSpawnerUI.IsMenuOpen && !AudioTweakUI.IsMenuOpen
+                 && (Player1.Instance == null || !Player1.Instance.IsDead))
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+    }
+
+    // =========================================================================
+    // KAYDETME / YÜKLEME (JSON + PLAY MODE -> EDITOR AKTARIMI)
+    // =========================================================================
+
+    public string ExportToJson()
+    {
+        CacheReferences();
+        RifleAnimSpeedSaveData data = new RifleAnimSpeedSaveData();
+        if (_animSys != null)
+        {
+            data.rifleIdleSpeed = _animSys.rifleIdleSpeed;
+            data.rifleWalkSpeed = _animSys.rifleWalkSpeed;
+            data.rifleRunPrepSpeed = _animSys.rifleRunPrepSpeed;
+            data.rifleRunSpeed = _animSys.rifleRunSpeed;
+            data.rifleRunAfterSpeed = _animSys.rifleRunAfterSpeed;
+            data.rifleRunPhaseBlendDuration = _animSys.rifleRunPhaseBlendDuration;
+            data.rifleFireAnimSpeed = _animSys.rifleFireAnimSpeed;
+            data.rifleReloadAnimSpeed = _animSys.rifleReloadAnimSpeed;
+            data.rifleEquipAnimSpeed = _animSys.rifleEquipAnimSpeed;
+
+            data.shotgunIdleSpeed = _animSys.shotgunIdleSpeed;
+            data.shotgunWalkSpeed = _animSys.shotgunWalkSpeed;
+            data.shotgunRunPrepSpeed = _animSys.shotgunRunPrepSpeed;
+            data.shotgunRunSpeed = _animSys.shotgunRunSpeed;
+            data.shotgunRunAfterSpeed = _animSys.shotgunRunAfterSpeed;
+            data.shotgunRunPhaseBlendDuration = _animSys.shotgunRunPhaseBlendDuration;
+            data.shotgunFireAnimSpeed = _animSys.shotgunFireAnimSpeed;
+            data.shotgunReloadPrepBeforeSpeed = _animSys.shotgunReloadPrepBeforeSpeed;
+            data.shotgunReloadInsertSpeed = _animSys.shotgunReloadInsertSpeed;
+            data.shotgunReloadPrepAfterSpeed = _animSys.shotgunReloadPrepAfterSpeed;
+            data.shotgunEquipAnimSpeed = _animSys.shotgunEquipAnimSpeed;
+
+            data.pistolIdleSpeed = _animSys.pistolIdleSpeed;
+            data.pistolWalkSpeed = _animSys.pistolWalkSpeed;
+            data.pistolRunSpeed = _animSys.pistolRunSpeed;
+            data.pistolRunTransitionDuration = _animSys.pistolRunTransitionDuration;
+            data.pistolFireAnimSpeed = _animSys.pistolAnimSpeed;
+            data.pistolReloadAnimSpeed = _animSys.pistolReloadAnimSpeed;
+            data.pistolEquipAnimSpeed = _animSys.pistolEquipAnimSpeed;
+
+            data.hasDualSettings = true;
+            data.enableIndependentDualWeaponClips = _animSys.enableIndependentDualWeaponClips;
+            data.dualWieldBlendDuration = _animSys.dualWieldBlendDuration;
+            data.dualRightHandSpeedMultiplier = _animSys.dualRightHandSpeedMultiplier;
+            data.dualLeftHandSpeedMultiplier = _animSys.dualLeftHandSpeedMultiplier;
+
+            var dp = _animSys.GetDualWeaponSpeeds(1);
+            data.dualPistolIdleSpeed = dp.idleSpeed;
+            data.dualPistolWalkSpeed = dp.walkSpeed;
+            data.dualPistolRunPrepSpeed = dp.runPrepSpeed;
+            data.dualPistolRunSpeed = dp.runSpeed;
+            data.dualPistolRunAfterSpeed = dp.runAfterSpeed;
+            data.dualPistolRunPhaseBlendDuration = dp.runPhaseBlendDuration;
+            data.dualPistolFireAnimSpeed = dp.fireAnimSpeed;
+            data.dualPistolReloadAnimSpeed = dp.reloadAnimSpeed;
+            data.dualPistolEquipAnimSpeed = dp.equipAnimSpeed;
+
+            var ds = _animSys.GetDualWeaponSpeeds(2);
+            data.dualShotgunIdleSpeed = ds.idleSpeed;
+            data.dualShotgunWalkSpeed = ds.walkSpeed;
+            data.dualShotgunRunPrepSpeed = ds.runPrepSpeed;
+            data.dualShotgunRunSpeed = ds.runSpeed;
+            data.dualShotgunRunAfterSpeed = ds.runAfterSpeed;
+            data.dualShotgunRunPhaseBlendDuration = ds.runPhaseBlendDuration;
+            data.dualShotgunFireAnimSpeed = ds.fireAnimSpeed;
+            data.dualShotgunReloadAnimSpeed = ds.reloadAnimSpeed;
+            data.dualShotgunEquipAnimSpeed = ds.equipAnimSpeed;
+
+            var dr = _animSys.GetDualWeaponSpeeds(3);
+            data.dualRifleIdleSpeed = dr.idleSpeed;
+            data.dualRifleWalkSpeed = dr.walkSpeed;
+            data.dualRifleRunPrepSpeed = dr.runPrepSpeed;
+            data.dualRifleRunSpeed = dr.runSpeed;
+            data.dualRifleRunAfterSpeed = dr.runAfterSpeed;
+            data.dualRifleRunPhaseBlendDuration = dr.runPhaseBlendDuration;
+            data.dualRifleFireAnimSpeed = dr.fireAnimSpeed;
+            data.dualRifleReloadAnimSpeed = dr.reloadAnimSpeed;
+            data.dualRifleEquipAnimSpeed = dr.equipAnimSpeed;
+        }
+        if (_player != null)
+        {
+            data.rifleFireCooldown = _player.Fire_Cooldown_Rifle;
+            data.rifleReloadDuration = _player.Rifle_Reload_Duration;
+            data.shotgunFireCooldown = _player.Fire_Cooldown_Shotgun;
+            data.pistolFireCooldown = _player.Fire_Cooldown_Pistol;
+            data.pistolReloadDuration = _player.Pistol_Reload_Duration;
+
+            data.hasDualSettings = true;
+            data.dualPistolFireCooldown = _player.Dual_Fire_Cooldown_Pistol;
+            data.dualShotgunFireCooldown = _player.Dual_Fire_Cooldown_Shotgun;
+            data.dualRifleFireCooldown = _player.Dual_Fire_Cooldown_Rifle;
+            data.dualPistolReloadDuration = _player.Dual_Reload_Duration_Pistol;
+            data.dualShotgunReloadDuration = _player.Dual_Reload_Duration_Shotgun;
+            data.dualRifleReloadDuration = _player.Dual_Reload_Duration_Rifle;
+        }
+        var rifleMag = GetRifleMagazineReload();
+        if (rifleMag != null)
+        {
+            data.rifleMagazineAnimSpeed = rifleMag.animationSpeed;
+        }
+        return JsonUtility.ToJson(data);
+    }
+
+    public void ImportFromJson(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        RifleAnimSpeedSaveData data = JsonUtility.FromJson<RifleAnimSpeedSaveData>(json);
+        if (data == null) return;
+
+        CacheReferences();
+        if (_animSys != null)
+        {
+            _animSys.rifleIdleSpeed = data.rifleIdleSpeed;
+            _animSys.rifleWalkSpeed = data.rifleWalkSpeed;
+            _animSys.rifleRunPrepSpeed = data.rifleRunPrepSpeed;
+            _animSys.rifleRunSpeed = data.rifleRunSpeed;
+            _animSys.rifleRunAfterSpeed = data.rifleRunAfterSpeed;
+            _animSys.rifleRunPhaseBlendDuration = data.rifleRunPhaseBlendDuration;
+            _animSys.rifleFireAnimSpeed = data.rifleFireAnimSpeed;
+            _animSys.rifleReloadAnimSpeed = data.rifleReloadAnimSpeed;
+            _animSys.rifleEquipAnimSpeed = data.rifleEquipAnimSpeed;
+
+            _animSys.shotgunIdleSpeed = data.shotgunIdleSpeed > 0.01f ? data.shotgunIdleSpeed : 1.0f;
+            _animSys.shotgunWalkSpeed = data.shotgunWalkSpeed > 0.01f ? data.shotgunWalkSpeed : 1.0f;
+            _animSys.shotgunRunPrepSpeed = data.shotgunRunPrepSpeed > 0.01f ? data.shotgunRunPrepSpeed : 1.0f;
+            _animSys.shotgunRunSpeed = data.shotgunRunSpeed > 0.01f ? data.shotgunRunSpeed : 1.0f;
+            _animSys.shotgunRunAfterSpeed = data.shotgunRunAfterSpeed > 0.01f ? data.shotgunRunAfterSpeed : 1.0f;
+            _animSys.shotgunRunPhaseBlendDuration = data.shotgunRunPhaseBlendDuration > 0.001f ? data.shotgunRunPhaseBlendDuration : 0.04f;
+            _animSys.shotgunFireAnimSpeed = data.shotgunFireAnimSpeed > 0.01f ? data.shotgunFireAnimSpeed : 1.0f;
+            _animSys.shotgunReloadPrepBeforeSpeed = data.shotgunReloadPrepBeforeSpeed > 0.01f ? data.shotgunReloadPrepBeforeSpeed : 1.0f;
+            _animSys.shotgunReloadInsertSpeed = data.shotgunReloadInsertSpeed > 0.01f ? data.shotgunReloadInsertSpeed : 1.0f;
+            _animSys.shotgunReloadPrepAfterSpeed = data.shotgunReloadPrepAfterSpeed > 0.01f ? data.shotgunReloadPrepAfterSpeed : 1.0f;
+            _animSys.shotgunEquipAnimSpeed = data.shotgunEquipAnimSpeed > 0.01f ? data.shotgunEquipAnimSpeed : 1.0f;
+
+            if (data.pistolIdleSpeed > 0.01f) _animSys.pistolIdleSpeed = data.pistolIdleSpeed;
+            if (data.pistolWalkSpeed > 0.01f) _animSys.pistolWalkSpeed = data.pistolWalkSpeed;
+            if (data.pistolRunSpeed > 0.01f) _animSys.pistolRunSpeed = data.pistolRunSpeed;
+            if (data.pistolRunTransitionDuration > 0.001f) _animSys.pistolRunTransitionDuration = data.pistolRunTransitionDuration;
+            if (data.pistolFireAnimSpeed > 0.01f) _animSys.pistolAnimSpeed = data.pistolFireAnimSpeed;
+            if (data.pistolReloadAnimSpeed > 0.01f) _animSys.pistolReloadAnimSpeed = data.pistolReloadAnimSpeed;
+            if (data.pistolEquipAnimSpeed > 0.01f) _animSys.pistolEquipAnimSpeed = data.pistolEquipAnimSpeed;
+
+            if (data.hasDualSettings)
+            {
+                _animSys.SetIndependentDualWeaponClipsEnabled(data.enableIndependentDualWeaponClips);
+                if (data.dualWieldBlendDuration > 0.01f) _animSys.dualWieldBlendDuration = data.dualWieldBlendDuration;
+                if (data.dualRightHandSpeedMultiplier > 0.05f) _animSys.dualRightHandSpeedMultiplier = data.dualRightHandSpeedMultiplier;
+                if (data.dualLeftHandSpeedMultiplier > 0.05f) _animSys.dualLeftHandSpeedMultiplier = data.dualLeftHandSpeedMultiplier;
+
+                var dp = _animSys.GetDualWeaponSpeeds(1);
+                if (data.dualPistolIdleSpeed > 0.01f) dp.idleSpeed = data.dualPistolIdleSpeed;
+                if (data.dualPistolWalkSpeed > 0.01f) dp.walkSpeed = data.dualPistolWalkSpeed;
+                if (data.dualPistolRunPrepSpeed > 0.01f) dp.runPrepSpeed = data.dualPistolRunPrepSpeed;
+                if (data.dualPistolRunSpeed > 0.01f) dp.runSpeed = data.dualPistolRunSpeed;
+                if (data.dualPistolRunAfterSpeed > 0.01f) dp.runAfterSpeed = data.dualPistolRunAfterSpeed;
+                if (data.dualPistolRunPhaseBlendDuration > 0.001f) dp.runPhaseBlendDuration = data.dualPistolRunPhaseBlendDuration;
+                if (data.dualPistolFireAnimSpeed > 0.01f) dp.fireAnimSpeed = data.dualPistolFireAnimSpeed;
+                if (data.dualPistolReloadAnimSpeed > 0.01f) dp.reloadAnimSpeed = data.dualPistolReloadAnimSpeed;
+                if (data.dualPistolEquipAnimSpeed > 0.01f) dp.equipAnimSpeed = data.dualPistolEquipAnimSpeed;
+
+                var ds = _animSys.GetDualWeaponSpeeds(2);
+                if (data.dualShotgunIdleSpeed > 0.01f) ds.idleSpeed = data.dualShotgunIdleSpeed;
+                if (data.dualShotgunWalkSpeed > 0.01f) ds.walkSpeed = data.dualShotgunWalkSpeed;
+                if (data.dualShotgunRunPrepSpeed > 0.01f) ds.runPrepSpeed = data.dualShotgunRunPrepSpeed;
+                if (data.dualShotgunRunSpeed > 0.01f) ds.runSpeed = data.dualShotgunRunSpeed;
+                if (data.dualShotgunRunAfterSpeed > 0.01f) ds.runAfterSpeed = data.dualShotgunRunAfterSpeed;
+                if (data.dualShotgunRunPhaseBlendDuration > 0.001f) ds.runPhaseBlendDuration = data.dualShotgunRunPhaseBlendDuration;
+                if (data.dualShotgunFireAnimSpeed > 0.01f) ds.fireAnimSpeed = data.dualShotgunFireAnimSpeed;
+                if (data.dualShotgunReloadAnimSpeed > 0.01f) ds.reloadAnimSpeed = data.dualShotgunReloadAnimSpeed;
+                if (data.dualShotgunEquipAnimSpeed > 0.01f) ds.equipAnimSpeed = data.dualShotgunEquipAnimSpeed;
+
+                var dr = _animSys.GetDualWeaponSpeeds(3);
+                if (data.dualRifleIdleSpeed > 0.01f) dr.idleSpeed = data.dualRifleIdleSpeed;
+                if (data.dualRifleWalkSpeed > 0.01f) dr.walkSpeed = data.dualRifleWalkSpeed;
+                if (data.dualRifleRunPrepSpeed > 0.01f) dr.runPrepSpeed = data.dualRifleRunPrepSpeed;
+                if (data.dualRifleRunSpeed > 0.01f) dr.runSpeed = data.dualRifleRunSpeed;
+                if (data.dualRifleRunAfterSpeed > 0.01f) dr.runAfterSpeed = data.dualRifleRunAfterSpeed;
+                if (data.dualRifleRunPhaseBlendDuration > 0.001f) dr.runPhaseBlendDuration = data.dualRifleRunPhaseBlendDuration;
+                if (data.dualRifleFireAnimSpeed > 0.01f) dr.fireAnimSpeed = data.dualRifleFireAnimSpeed;
+                if (data.dualRifleReloadAnimSpeed > 0.01f) dr.reloadAnimSpeed = data.dualRifleReloadAnimSpeed;
+                if (data.dualRifleEquipAnimSpeed > 0.01f) dr.equipAnimSpeed = data.dualRifleEquipAnimSpeed;
+            }
+        }
+        if (_player != null)
+        {
+            _player.Fire_Cooldown_Rifle = data.rifleFireCooldown;
+            _player.Rifle_Reload_Duration = data.rifleReloadDuration;
+            if (data.shotgunFireCooldown > 0.01f)
+            {
+                _player.Fire_Cooldown_Shotgun = data.shotgunFireCooldown;
+            }
+            if (data.pistolFireCooldown > 0.01f)
+            {
+                _player.Fire_Cooldown_Pistol = data.pistolFireCooldown;
+            }
+            if (data.pistolReloadDuration > 0.05f)
+            {
+                _player.Pistol_Reload_Duration = data.pistolReloadDuration;
+            }
+
+            if (data.hasDualSettings)
+            {
+                if (data.dualPistolFireCooldown > 0.01f) _player.Dual_Fire_Cooldown_Pistol = data.dualPistolFireCooldown;
+                if (data.dualShotgunFireCooldown > 0.01f) _player.Dual_Fire_Cooldown_Shotgun = data.dualShotgunFireCooldown;
+                if (data.dualRifleFireCooldown > 0.01f) _player.Dual_Fire_Cooldown_Rifle = data.dualRifleFireCooldown;
+                if (data.dualPistolReloadDuration > 0.05f) _player.Dual_Reload_Duration_Pistol = data.dualPistolReloadDuration;
+                if (data.dualShotgunReloadDuration > 0.05f) _player.Dual_Reload_Duration_Shotgun = data.dualShotgunReloadDuration;
+                if (data.dualRifleReloadDuration > 0.05f) _player.Dual_Reload_Duration_Rifle = data.dualRifleReloadDuration;
+            }
+        }
+        float magSpeed = data.rifleMagazineAnimSpeed > 0.01f ? data.rifleMagazineAnimSpeed : 1.0f;
+        ApplyRifleMagazineSpeed(magSpeed);
+    }
+
+    public void SaveSettings()
+    {
+        string json = ExportToJson();
+        PlayerPrefs.SetString(PrefsKey, json);
+        PlayerPrefs.Save();
+
+#if UNITY_EDITOR
+        UnityEditor.SessionState.SetString(EditorPendingSaveKey, json);
+#endif
+        _saveFeedbackTimer = 2.0f;
+    }
+
+    private void ResetRifleFields()
+    {
+        if (_animSys != null)
+        {
+            _animSys.rifleIdleSpeed = 1.0f;
+            _animSys.rifleWalkSpeed = 1.0f;
+            _animSys.rifleRunPrepSpeed = 1.0f;
+            _animSys.rifleRunSpeed = 1.0f;
+            _animSys.rifleRunAfterSpeed = 1.0f;
+            _animSys.rifleRunPhaseBlendDuration = 0.04f;
+            _animSys.rifleFireAnimSpeed = 0.65f;
+            _animSys.rifleReloadAnimSpeed = 1.0f;
+            _animSys.rifleEquipAnimSpeed = 1.0f;
+        }
+        if (_player != null)
+        {
+            _player.Fire_Cooldown_Rifle = 0.065f;
+            _player.Rifle_Reload_Duration = 1.4f;
+        }
+        ApplyRifleMagazineSpeed(1.0f);
+    }
+
+    private void ResetShotgunFields()
+    {
+        if (_animSys != null)
+        {
+            _animSys.shotgunIdleSpeed = 1.0f;
+            _animSys.shotgunWalkSpeed = 1.0f;
+            _animSys.shotgunRunPrepSpeed = 1.0f;
+            _animSys.shotgunRunSpeed = 1.0f;
+            _animSys.shotgunRunAfterSpeed = 1.0f;
+            _animSys.shotgunRunPhaseBlendDuration = 0.04f;
+            _animSys.shotgunFireAnimSpeed = 1.0f;
+            _animSys.shotgunReloadPrepBeforeSpeed = 1.0f;
+            _animSys.shotgunReloadInsertSpeed = 1.0f;
+            _animSys.shotgunReloadPrepAfterSpeed = 1.0f;
+            _animSys.shotgunEquipAnimSpeed = 1.0f;
+        }
+        if (_player != null)
+        {
+            _player.Fire_Cooldown_Shotgun = 1.5f;
+        }
+    }
+
+    private void ResetPistolFields()
+    {
+        if (_animSys != null)
+        {
+            _animSys.pistolIdleSpeed = 1.0f;
+            _animSys.pistolWalkSpeed = 1.0f;
+            _animSys.pistolRunSpeed = 1.0f;
+            _animSys.pistolRunTransitionDuration = 0.12f;
+            _animSys.pistolAnimSpeed = 1.0f;
+            _animSys.pistolReloadAnimSpeed = 0.28f;
+            _animSys.pistolEquipAnimSpeed = 1.0f;
+        }
+        if (_player != null)
+        {
+            _player.Fire_Cooldown_Pistol = 0.15f;
+            _player.Pistol_Reload_Duration = 2.08f;
+        }
+    }
+
+    private void ResetDualWieldFields()
+    {
+        if (_animSys != null)
+        {
+            _animSys.SetIndependentDualWeaponClipsEnabled(true);
+            _animSys.dualWieldBlendDuration = 0.14f;
+            _animSys.dualRightHandSpeedMultiplier = 1.0f;
+            _animSys.dualLeftHandSpeedMultiplier = 1.0f;
+
+            ResetDualConfig(_animSys.GetDualWeaponSpeeds(1), 1.0f);
+            ResetDualConfig(_animSys.GetDualWeaponSpeeds(2), 1.0f);
+            ResetDualConfig(_animSys.GetDualWeaponSpeeds(3), 0.65f);
+        }
+        if (_player != null)
+        {
+            _player.Dual_Fire_Cooldown_Pistol = 0.15f;
+            _player.Dual_Fire_Cooldown_Shotgun = 1.5f;
+            _player.Dual_Fire_Cooldown_Rifle = 0.065f;
+            _player.Dual_Reload_Duration_Pistol = 1.8f;
+            _player.Dual_Reload_Duration_Shotgun = 1.6f;
+            _player.Dual_Reload_Duration_Rifle = 1.6f;
+        }
+    }
+
+    private static void ResetDualConfig(WeaponAnimationSystem.DualWieldWeaponSpeedConfig cfg, float fireSpeed)
+    {
+        if (cfg == null) return;
+        cfg.idleSpeed = 1.0f;
+        cfg.walkSpeed = 1.0f;
+        cfg.runPrepSpeed = 1.0f;
+        cfg.runSpeed = 1.0f;
+        cfg.runAfterSpeed = 1.0f;
+        cfg.runPhaseBlendDuration = 0.04f;
+        cfg.fireAnimSpeed = fireSpeed;
+        cfg.reloadAnimSpeed = 1.0f;
+        cfg.equipAnimSpeed = 1.0f;
+    }
+
+    public void ResetActiveWeaponDefaults()
+    {
+        CacheReferences();
+        if (_selectedWeaponTab == 3) ResetDualWieldFields();
+        else if (_selectedWeaponTab == 2) ResetPistolFields();
+        else if (_selectedWeaponTab == 1) ResetShotgunFields();
+        else ResetRifleFields();
+
+        SaveSettings();
+    }
+
+    public void ResetDefaults()
+    {
+        CacheReferences();
+        ResetRifleFields();
+        ResetShotgunFields();
+        ResetPistolFields();
+        ResetDualWieldFields();
+
+        PlayerPrefs.DeleteKey(PrefsKey);
+        PlayerPrefs.Save();
+#if UNITY_EDITOR
+        UnityEditor.SessionState.SetString(EditorPendingSaveKey, ExportToJson());
+#endif
+        _saveFeedbackTimer = 2.0f;
+    }
+
+    // =========================================================================
+    // CANLI OYUN İÇİ ARAYÜZÜ (F8)
+    // =========================================================================
+
+    void OnGUI()
+    {
+        if (!_showMenu || !enableInGameMenu) return;
+
+        float maxH = Mathf.Max(320f, Screen.height - 40f);
+        float maxW = Mathf.Max(350f, Screen.width - 40f);
+        _windowRect.width = Mathf.Min(490f, maxW);
+        _windowRect.height = Mathf.Min(680f, maxH);
+        _windowRect.x = Mathf.Clamp(_windowRect.x, 10f, Mathf.Max(10f, Screen.width - _windowRect.width - 10f));
+        _windowRect.y = Mathf.Clamp(_windowRect.y, 10f, Mathf.Max(10f, Screen.height - _windowRect.height - 10f));
+
+        GUI.backgroundColor = new Color(0.11f, 0.14f, 0.17f, 0.96f);
+        _windowRect = GUI.Window(997, _windowRect, DrawTweakWindow, "🔫 SİLAH ANİMASYON HIZ MERKEZİ [F8]");
+    }
+
+    private void DrawTweakWindow(int windowID)
+    {
+        CacheReferences();
+        GUILayout.Space(4);
+
+        // Üst Silah Seçim Sekmeleri (AK-74 | Pompalı | Tabanca | Çift Silah)
+        GUILayout.BeginHorizontal();
+        GUI.backgroundColor = _selectedWeaponTab == 0 ? new Color(0.28f, 0.72f, 0.95f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("🔫 AK-74", GUILayout.Height(28)))
+        {
+            _selectedWeaponTab = 0;
+            _scrollPos = Vector2.zero;
+        }
+
+        GUI.backgroundColor = _selectedWeaponTab == 1 ? new Color(0.95f, 0.56f, 0.24f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("💥 Pompalı", GUILayout.Height(28)))
+        {
+            _selectedWeaponTab = 1;
+            _scrollPos = Vector2.zero;
+        }
+
+        GUI.backgroundColor = _selectedWeaponTab == 2 ? new Color(0.32f, 0.82f, 0.56f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("🔫 Tabanca", GUILayout.Height(28)))
+        {
+            _selectedWeaponTab = 2;
+            _scrollPos = Vector2.zero;
+        }
+
+        GUI.backgroundColor = _selectedWeaponTab == 3 ? new Color(0.84f, 0.36f, 0.88f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("⚔️ Çift Silah", GUILayout.Height(28)))
+        {
+            _selectedWeaponTab = 3;
+            _scrollPos = Vector2.zero;
+        }
+        GUI.backgroundColor = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(4);
+
+        // Üst durum bilgisi ve silah seçim kısayolu
+        string status = _selectedWeaponTab == 3
+            ? (_animSys != null ? _animSys.GetDualDebugStatusLabel() : "-")
+            : (_animSys != null ? _animSys.GetActiveMovementStatusLabel() : "-");
+        string ammoInfo = "-";
+        if (_player != null)
+        {
+            if (_selectedWeaponTab == 3)
+                ammoInfo = $"L:{GetAmmoSummaryForGun(_player.Left_Gun_ID, true)} | R:{GetAmmoSummaryForGun(_player.Right_Gun_ID, false)}";
+            else if (_selectedWeaponTab == 2)
+                ammoInfo = $"{_player.Right_Current_Bullet_Pistol} / {_player.Total_Pistol_Ammo}";
+            else if (_selectedWeaponTab == 1)
+                ammoInfo = $"{_player.Right_Current_Bullet_Shotgun} / {_player.Total_Shotgun_Ammo}";
+            else
+                ammoInfo = $"{_player.Right_Current_Bullet_Rifle} / {_player.Total_Rifle_Ammo}";
+        }
+
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"<b>Durum:</b> {status}");
+        GUILayout.FlexibleSpace();
+        GUILayout.Label($"<b>Mermi:</b> {ammoInfo}");
+        GUILayout.EndHorizontal();
+
+        if (_selectedWeaponTab == 0 && _player != null && (_player.Dual_Weapon_Mode || _player.Right_Gun_ID != 3))
+        {
+            GUI.color = new Color(1f, 0.78f, 0.30f);
+            if (GUILayout.Button("🔫 AK-74'e Geç (Test İçin Silahı Eline Al)"))
+            {
+                if (_player.Dual_Weapon_Mode) _player.ExitDualWieldToTwoHanded();
+                _player.SwitchToWeaponForTest(3);
+            }
+            GUI.color = Color.white;
+        }
+        else if (_selectedWeaponTab == 1 && _player != null && (_player.Dual_Weapon_Mode || _player.Right_Gun_ID != 2))
+        {
+            GUI.color = new Color(1f, 0.78f, 0.30f);
+            if (GUILayout.Button("💥 Pompalıya Geç (Test İçin Silahı Eline Al)"))
+            {
+                if (_player.Dual_Weapon_Mode) _player.ExitDualWieldToTwoHanded();
+                _player.SwitchToWeaponForTest(2);
+            }
+            GUI.color = Color.white;
+        }
+        else if (_selectedWeaponTab == 2 && _player != null && (_player.Dual_Weapon_Mode || _player.Right_Gun_ID != 1))
+        {
+            GUI.color = new Color(1f, 0.78f, 0.30f);
+            if (GUILayout.Button("🔫 Tabancaya Geç (Test İçin Silahı Eline Al)"))
+            {
+                if (_player.Dual_Weapon_Mode) _player.ExitDualWieldToTwoHanded();
+                _player.SwitchToWeaponForTest(1);
+            }
+            GUI.color = Color.white;
+        }
+
+        GUILayout.Space(4);
+
+        if (_animSys != null)
+        {
+            _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.ExpandHeight(true));
+
+            if (_selectedWeaponTab == 0)
+            {
+                DrawRifleControls();
+            }
+            else if (_selectedWeaponTab == 1)
+            {
+                DrawShotgunControls();
+            }
+            else if (_selectedWeaponTab == 2)
+            {
+                DrawPistolControls();
+            }
+            else
+            {
+                DrawDualWieldControls();
+            }
+
+            GUILayout.EndScrollView();
+        }
+        else
+        {
+            GUILayout.Label("WeaponAnimationSystem bulunamadı!");
+        }
+
+        if (_saveFeedbackTimer > 0f)
+        {
+            GUI.color = new Color(0.45f, 1f, 0.55f);
+            GUILayout.Label("<b>✓ Hız ayarları kaydedildi! (Play modundan çıkınca da korunur)</b>");
+            GUI.color = Color.white;
+        }
+
+        GUILayout.Space(6);
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.35f, 0.85f, 0.45f);
+        if (GUILayout.Button("💾 KAYDET"))
+        {
+            SaveSettings();
+        }
+
+        GUI.color = new Color(0.95f, 0.75f, 0.30f);
+        if (GUILayout.Button("🔄 BU SİLAHI SIFIRLA"))
+        {
+            ResetActiveWeaponDefaults();
+        }
+
+        GUI.color = Color.white;
+        if (GUILayout.Button("KAPAT [F8]"))
+        {
+            SetMenuVisible(false);
+        }
+        GUILayout.EndHorizontal();
+
+        GUI.DragWindow(new Rect(0, 0, 10000, 24));
+    }
+
+    private void DrawRifleControls()
+    {
+        // KATEGORI 1: DURUŞ VE SPRINT (WASD)
+        GUILayout.Label("<b>=== 🧍 DURUŞ & SPRINT (WASD) ===</b>");
+        DrawSlider("Idle (Durma) Hızı", ref _animSys.rifleIdleSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Sprint / Yürüme (WASD) Hızı", ref _animSys.rifleWalkSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 2: KOŞMA (SHIFT + WASD - 3 AŞAMA)
+        GUILayout.Label("<b>=== 🏃 KOŞMA (SHIFT + WASD — 3 AŞAMA) ===</b>");
+        float prepDur = _animSys.GetRiflePrepClipLength() / Mathf.Max(0.05f, _animSys.rifleRunPrepSpeed);
+        DrawSlider($"1. Hazırlık (Prep) [{prepDur:F2}s]", ref _animSys.rifleRunPrepSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("2. Koşu (Running) Hızı", ref _animSys.rifleRunSpeed, 0.10f, 3.00f, "F2", "x");
+        float afterDur = _animSys.GetRifleAfterClipLength() / Mathf.Max(0.05f, _animSys.rifleRunAfterSpeed);
+        DrawSlider($"3. Çıkış (After) [{afterDur:F2}s]", ref _animSys.rifleRunAfterSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Koşu Geçiş Yumuşaklığı", ref _animSys.rifleRunPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 3: AKSİYONLAR (ATEŞ / RELOAD / ÇEKME)
+        GUILayout.Label("<b>=== 💥 AKSİYONLAR (ATEŞ / RELOAD / ÇEKME) ===</b>");
+        float fireDur = _animSys.GetRifleFireClipLength() / Mathf.Max(0.05f, _animSys.rifleFireAnimSpeed);
+        DrawSlider($"Ateş (Fire) [{fireDur:F2}s]", ref _animSys.rifleFireAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        if (_player != null)
+        {
+            int rpm = Mathf.RoundToInt(60f / Mathf.Max(0.01f, _player.Fire_Cooldown_Rifle));
+            DrawSlider($"Atış Aralığı [{rpm} RPM]", ref _player.Fire_Cooldown_Rifle, 0.025f, 0.30f, "F3", "s");
+        }
+
+        float reloadClipLen = _animSys.GetRifleReloadClipLength();
+        float prevReloadSpeed = _animSys.rifleReloadAnimSpeed;
+        float computedReloadDur = reloadClipLen / Mathf.Max(0.05f, _animSys.rifleReloadAnimSpeed);
+        DrawSlider($"Reload (Kol Animasyonu) [{computedReloadDur:F2}s]", ref _animSys.rifleReloadAnimSpeed, 0.10f, 3.00f, "F2", "x");
+        if (!Mathf.Approximately(prevReloadSpeed, _animSys.rifleReloadAnimSpeed) && _player != null)
+        {
+            _player.Rifle_Reload_Duration = reloadClipLen / Mathf.Max(0.05f, _animSys.rifleReloadAnimSpeed);
+        }
+        else if (_player != null)
+        {
+            // Kullanıcı Player1 Inspector'dan süreyi değiştirdiyse uyumlu göster
+            float prevDur = _player.Rifle_Reload_Duration;
+            DrawSlider("Reload Süre Kilidi (Sn)", ref _player.Rifle_Reload_Duration, 0.30f, 4.00f, "F2", "s");
+            if (!Mathf.Approximately(prevDur, _player.Rifle_Reload_Duration))
+            {
+                _animSys.rifleReloadAnimSpeed = reloadClipLen / Mathf.Max(0.05f, _player.Rifle_Reload_Duration);
+            }
+        }
+
+        GUILayout.Space(4);
+        GUILayout.Label("<b>--- 📦 ŞARJÖR OBJESİ (TAMAMEN BAĞIMSIZ) ---</b>");
+        WeaponMagazineReload rifleMag = GetRifleMagazineReload();
+        if (rifleMag != null)
+        {
+            float magDur = rifleMag.GetIndependentEffectiveDuration();
+            float magSpeed = rifleMag.animationSpeed;
+            DrawSlider($"Şarjör Hareket Hızı [{magDur:F2}s]", ref magSpeed, 0.10f, 3.00f, "F2", "x");
+            if (!Mathf.Approximately(magSpeed, rifleMag.animationSpeed))
+            {
+                ApplyRifleMagazineSpeed(magSpeed);
+            }
+        }
+        else
+        {
+            GUILayout.Label("<i>(AK-74 üzerinde WeaponMagazineReload bulunamadı)</i>");
+        }
+
+        DrawSlider("Silah Çekme (Equip) Hızı", ref _animSys.rifleEquipAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 4: HIZLI TEST BUTONLARI (AK-74)
+        GUILayout.Label("<b>=== 🧪 HIZLI TEST (AK-74) ===</b>");
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(1f, 0.55f, 0.30f);
+        if (GUILayout.Button("🔥 Ateş Test"))
+        {
+            EnsureRifleEquipped();
+            _animSys.PlayFire();
+        }
+
+        GUI.color = new Color(0.45f, 0.85f, 1f);
+        if (GUILayout.Button("🔄 Reload Test"))
+        {
+            EnsureRifleEquipped();
+            float dur = _player != null ? _player.Rifle_Reload_Duration : (reloadClipLen / Mathf.Max(0.05f, _animSys.rifleReloadAnimSpeed));
+            _animSys.PlayReloadWithDuration(dur);
+            GetRifleMagazineReload()?.StartReload(dur);
+        }
+
+        GUI.color = new Color(0.35f, 0.95f, 0.85f);
+        if (GUILayout.Button("📦 Şarjör Test"))
+        {
+            EnsureRifleEquipped();
+            GetRifleMagazineReload()?.StartReload();
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.78f, 0.65f, 1f);
+        if (GUILayout.Button("🎯 Equip Test"))
+        {
+            EnsureRifleEquipped();
+            _animSys.PlayEquip();
+        }
+
+        GUI.color = new Color(0.55f, 0.95f, 0.55f);
+        if (GUILayout.Button("📦 +900 Mermi"))
+        {
+            _player?.RefillRifleAmmoForTest(900);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+    }
+
+    private void DrawShotgunControls()
+    {
+        // KATEGORI 1: DURUŞ VE SPRINT (WASD)
+        GUILayout.Label("<b>=== 🧍 DURUŞ & SPRINT (WASD) ===</b>");
+        DrawSlider("Idle (Durma) Hızı", ref _animSys.shotgunIdleSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Sprint / Yürüme (WASD) Hızı", ref _animSys.shotgunWalkSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 2: KOŞMA (SHIFT + WASD - 3 AŞAMA)
+        GUILayout.Label("<b>=== 🏃 KOŞMA (SHIFT + WASD — 3 AŞAMA) ===</b>");
+        float prepDur = _animSys.GetShotgunPrepClipLength() / Mathf.Max(0.05f, _animSys.shotgunRunPrepSpeed);
+        DrawSlider($"1. Hazırlık (Prep) [{prepDur:F2}s]", ref _animSys.shotgunRunPrepSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("2. Koşu (Running) Hızı", ref _animSys.shotgunRunSpeed, 0.10f, 3.00f, "F2", "x");
+        float afterDur = _animSys.GetShotgunAfterClipLength() / Mathf.Max(0.05f, _animSys.shotgunRunAfterSpeed);
+        DrawSlider($"3. Çıkış (After) [{afterDur:F2}s]", ref _animSys.shotgunRunAfterSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Koşu Geçiş Yumuşaklığı", ref _animSys.shotgunRunPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 3: AKSİYONLAR (ATEŞ / 3 AŞAMALI RELOAD / ÇEKME)
+        GUILayout.Label("<b>=== 💥 AKSİYONLAR (ATEŞ / RELOAD / ÇEKME) ===</b>");
+        float fireDur = _animSys.GetShotgunFireClipLength() / Mathf.Max(0.05f, _animSys.shotgunFireAnimSpeed);
+        DrawSlider($"Ateş (Fire) [{fireDur:F2}s]", ref _animSys.shotgunFireAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        if (_player != null)
+        {
+            DrawSlider("Atış Aralığı (Cooldown)", ref _player.Fire_Cooldown_Shotgun, 0.20f, 3.00f, "F2", "s");
+        }
+
+        float beforeDur = _animSys.GetShotgunReloadBeforeClipLength() / Mathf.Max(0.05f, _animSys.shotgunReloadPrepBeforeSpeed);
+        DrawSlider($"Reload 1. Hazırlık (Before) [{beforeDur:F2}s]", ref _animSys.shotgunReloadPrepBeforeSpeed, 0.10f, 3.00f, "F2", "x");
+
+        float insertDur = _animSys.GetShotgunReloadInsertClipLength() / Mathf.Max(0.05f, _animSys.shotgunReloadInsertSpeed);
+        DrawSlider($"Reload 2. Fişek Takma (Insert) [{insertDur:F2}s]", ref _animSys.shotgunReloadInsertSpeed, 0.10f, 3.00f, "F2", "x");
+
+        float afterPumpDur = _animSys.GetShotgunReloadAfterClipLength() / Mathf.Max(0.05f, _animSys.shotgunReloadPrepAfterSpeed);
+        DrawSlider($"Reload 3. Pompalama (After) [{afterPumpDur:F2}s]", ref _animSys.shotgunReloadPrepAfterSpeed, 0.10f, 3.00f, "F2", "x");
+
+        DrawSlider("Silah Çekme (Equip) Hızı", ref _animSys.shotgunEquipAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 4: HIZLI TEST BUTONLARI (POMPALI)
+        GUILayout.Label("<b>=== 🧪 HIZLI TEST (POMPALI) ===</b>");
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(1f, 0.55f, 0.30f);
+        if (GUILayout.Button("🔥 Ateş Test"))
+        {
+            EnsureShotgunEquipped();
+            _animSys.PlayFire();
+        }
+
+        GUI.color = new Color(0.45f, 0.85f, 1f);
+        if (GUILayout.Button("🔄 1. Hazırlık"))
+        {
+            EnsureShotgunEquipped();
+            _animSys.PlayShotgunPrepBefore();
+        }
+
+        GUI.color = new Color(0.35f, 0.95f, 0.85f);
+        if (GUILayout.Button("🔄 2. Fişek Tak"))
+        {
+            EnsureShotgunEquipped();
+            _animSys.PlayShotgunReloadInsert();
+        }
+
+        GUI.color = new Color(0.40f, 0.78f, 1f);
+        if (GUILayout.Button("🔄 3. Pompala"))
+        {
+            EnsureShotgunEquipped();
+            _animSys.PlayShotgunPrepAfter();
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.78f, 0.65f, 1f);
+        if (GUILayout.Button("🎯 Equip Test"))
+        {
+            EnsureShotgunEquipped();
+            _animSys.PlayEquip();
+        }
+
+        GUI.color = new Color(0.55f, 0.95f, 0.55f);
+        if (GUILayout.Button("📦 +120 Fişek"))
+        {
+            _player?.RefillShotgunAmmoForTest(120);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+    }
+
+    private void DrawPistolControls()
+    {
+        // KATEGORI 1: DURUŞ VE SPRINT (WASD)
+        GUILayout.Label("<b>=== 🧍 DURUŞ & SPRINT (WASD) ===</b>");
+        DrawSlider("Idle (Durma) Hızı", ref _animSys.pistolIdleSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Sprint / Yürüme (WASD) Hızı", ref _animSys.pistolWalkSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 2: KOŞMA (SHIFT + WASD)
+        GUILayout.Label("<b>=== 🏃 KOŞMA (SHIFT + WASD) ===</b>");
+        DrawSlider("Koşu (Run) Hızı", ref _animSys.pistolRunSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Koşu Geçiş Yumuşaklığı", ref _animSys.pistolRunTransitionDuration, 0.01f, 0.35f, "F3", "s");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 3: AKSİYONLAR (ATEŞ / RELOAD / ÇEKME)
+        GUILayout.Label("<b>=== 💥 AKSİYONLAR (ATEŞ / RELOAD / ÇEKME) ===</b>");
+        float fireDur = _animSys.GetPistolFireClipLength() / Mathf.Max(0.10f, _animSys.pistolAnimSpeed);
+        DrawSlider($"Ateş (Fire) [{fireDur:F2}s]", ref _animSys.pistolAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        if (_player != null)
+        {
+            int rpm = Mathf.RoundToInt(60f / Mathf.Max(0.01f, _player.Fire_Cooldown_Pistol));
+            DrawSlider($"Atış Aralığı [{rpm} RPM]", ref _player.Fire_Cooldown_Pistol, 0.05f, 0.80f, "F3", "s");
+        }
+
+        float reloadClipLen = _animSys.GetPistolReloadClipLength();
+        float prevReloadSpeed = _animSys.pistolReloadAnimSpeed;
+        float computedReloadDur = reloadClipLen / Mathf.Max(0.05f, _animSys.pistolReloadAnimSpeed);
+        DrawSlider($"Reload (Kol Animasyonu) [{computedReloadDur:F2}s]", ref _animSys.pistolReloadAnimSpeed, 0.10f, 3.00f, "F2", "x");
+        bool speedChanged = !Mathf.Approximately(prevReloadSpeed, _animSys.pistolReloadAnimSpeed);
+        if (speedChanged && _player != null)
+        {
+            _player.Pistol_Reload_Duration = reloadClipLen / Mathf.Max(0.05f, _animSys.pistolReloadAnimSpeed);
+        }
+        if (_player != null)
+        {
+            float prevDur = _player.Pistol_Reload_Duration;
+            DrawSlider("Reload Süre Kilidi (Sn)", ref _player.Pistol_Reload_Duration, 0.25f, 4.00f, "F2", "s");
+            if (!speedChanged && !Mathf.Approximately(prevDur, _player.Pistol_Reload_Duration))
+            {
+                _animSys.pistolReloadAnimSpeed = reloadClipLen / Mathf.Max(0.05f, _player.Pistol_Reload_Duration);
+            }
+        }
+
+        DrawSlider("Silah Çekme (Equip) Hızı", ref _animSys.pistolEquipAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+
+        // KATEGORI 4: HIZLI TEST BUTONLARI (TABANCA)
+        GUILayout.Label("<b>=== 🧪 HIZLI TEST (TABANCA) ===</b>");
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(1f, 0.55f, 0.30f);
+        if (GUILayout.Button("🔥 Ateş Test"))
+        {
+            EnsurePistolEquipped();
+            _animSys.PlayFire();
+        }
+
+        GUI.color = new Color(0.45f, 0.85f, 1f);
+        if (GUILayout.Button("🔄 Reload Test"))
+        {
+            EnsurePistolEquipped();
+            float dur = _player != null ? _player.Pistol_Reload_Duration : (reloadClipLen / Mathf.Max(0.05f, _animSys.pistolReloadAnimSpeed));
+            _animSys.PlayReloadWithDuration(dur);
+            GetPistolMagazineReload()?.StartReload(dur);
+        }
+
+        GUI.color = new Color(0.78f, 0.65f, 1f);
+        if (GUILayout.Button("🎯 Equip Test"))
+        {
+            EnsurePistolEquipped();
+            _animSys.PlayEquip();
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.55f, 0.95f, 0.55f);
+        if (GUILayout.Button("📦 +120 Mermi"))
+        {
+            _player?.RefillPistolAmmoForTest(120);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+    }
+
+    private void EnsureRifleEquipped()
+    {
+        if (_player != null && _player.Right_Gun_ID != 3)
+        {
+            _player.SwitchToWeaponForTest(3);
+        }
+    }
+
+    private void EnsureShotgunEquipped()
+    {
+        if (_player != null && _player.Right_Gun_ID != 2)
+        {
+            _player.SwitchToWeaponForTest(2);
+        }
+    }
+
+    private void EnsurePistolEquipped()
+    {
+        if (_player != null && _player.Right_Gun_ID != 1)
+        {
+            _player.SwitchToWeaponForTest(1);
+        }
+    }
+
+    private string GetAmmoSummaryForGun(int gunId, bool isLeft)
+    {
+        if (_player == null) return "-";
+        if (gunId == 1) return (isLeft ? _player.Left_Current_Bullet_Pistol : _player.Right_Current_Bullet_Pistol).ToString();
+        if (gunId == 2) return (isLeft ? _player.Left_Current_Bullet_Shotgun : _player.Right_Current_Bullet_Shotgun).ToString();
+        return (isLeft ? _player.Left_Current_Bullet_Rifle : _player.Right_Current_Bullet_Rifle).ToString();
+    }
+
+    private void DrawDualWieldControls()
+    {
+        GUILayout.Label("<b>=== ⚔️ ÇİFT SİLAH MODU & KOMBİNASYON ===</b>");
+
+        if (_player != null)
+        {
+            GUILayout.BeginHorizontal();
+            if (_player.Dual_Weapon_Mode)
+            {
+                GUI.color = new Color(0.95f, 0.65f, 0.35f);
+                if (GUILayout.Button("🤲 2 Elli Moda Dön (Normal)", GUILayout.Height(26)))
+                {
+                    _player.ExitDualWieldToTwoHanded();
+                }
+            }
+            else
+            {
+                GUI.color = new Color(0.45f, 0.95f, 0.55f);
+                if (GUILayout.Button("⚔️ Çift Silah Modunu Aç", GUILayout.Height(26)))
+                {
+                    _player.SetDualLoadoutForTest(_player.Right_Gun_ID, _player.Left_Gun_ID);
+                }
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+
+            GUILayout.Space(4);
+            DrawDualHandSelectorRow("Sol El:", true);
+            DrawDualHandSelectorRow("Sağ El:", false);
+        }
+
+        GUILayout.Space(4);
+        bool prevIndep = _animSys.enableIndependentDualWeaponClips;
+        bool nextIndep = GUILayout.Toggle(prevIndep, " Bağımsız Silah Animasyonu (Elden Serbest .blend klibi)");
+        if (nextIndep != prevIndep)
+        {
+            _animSys.SetIndependentDualWeaponClipsEnabled(nextIndep);
+        }
+
+        DrawSlider("Çift Silah Geçiş Yumuşaklığı", ref _animSys.dualWieldBlendDuration, 0.04f, 0.40f, "F2", "s");
+        DrawSlider("Sol El Genel Hız Çarpanı", ref _animSys.dualLeftHandSpeedMultiplier, 0.50f, 2.00f, "F2", "x");
+        DrawSlider("Sağ El Genel Hız Çarpanı", ref _animSys.dualRightHandSpeedMultiplier, 0.50f, 2.00f, "F2", "x");
+
+        GUILayout.Space(8);
+        GUILayout.Label("<b>=== 🎛️ ÇİFT EL SİLAH HIZLARI ===</b>");
+        GUILayout.BeginHorizontal();
+        GUI.backgroundColor = _dualSubWeaponTab == 0 ? new Color(0.28f, 0.72f, 0.95f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("🔫 AK-74", GUILayout.Height(24))) _dualSubWeaponTab = 0;
+        GUI.backgroundColor = _dualSubWeaponTab == 1 ? new Color(0.95f, 0.56f, 0.24f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("💥 Pompalı", GUILayout.Height(24))) _dualSubWeaponTab = 1;
+        GUI.backgroundColor = _dualSubWeaponTab == 2 ? new Color(0.32f, 0.82f, 0.56f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("🔫 Tabanca", GUILayout.Height(24))) _dualSubWeaponTab = 2;
+        GUI.backgroundColor = Color.white;
+        GUILayout.EndHorizontal();
+
+        int gunId = _dualSubWeaponTab == 0 ? 3 : (_dualSubWeaponTab == 1 ? 2 : 1);
+        var cfg = _animSys.GetDualWeaponSpeeds(gunId);
+        bool refLeft = _player != null && _player.Left_Gun_ID == gunId && _player.Right_Gun_ID != gunId;
+
+        GUILayout.Space(4);
+        GUILayout.Label("<b>--- 🧍 DURUŞ & HAREKET ---</b>");
+        DrawSlider("Dual Idle (Durma) Hızı", ref cfg.idleSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider("Dual Sprint / Yürüme Hızı", ref cfg.walkSpeed, 0.10f, 3.00f, "F2", "x");
+        if (gunId != 1)
+        {
+            float prepLen = _animSys.GetDualClipLength(refLeft, gunId, "runPrep");
+            float prepDur = prepLen / Mathf.Max(0.05f, cfg.runPrepSpeed);
+            DrawSlider($"Dual 1. Hazırlık (Prep) [{prepDur:F2}s]", ref cfg.runPrepSpeed, 0.10f, 3.00f, "F2", "x");
+        }
+        DrawSlider("Dual Koşu (Running) Hızı", ref cfg.runSpeed, 0.10f, 3.00f, "F2", "x");
+        if (gunId != 1)
+        {
+            float afterLen = _animSys.GetDualClipLength(refLeft, gunId, "runAfter");
+            float afterDur = afterLen / Mathf.Max(0.05f, cfg.runAfterSpeed);
+            DrawSlider($"Dual 3. Çıkış (After) [{afterDur:F2}s]", ref cfg.runAfterSpeed, 0.10f, 3.00f, "F2", "x");
+        }
+        DrawSlider("Dual Koşu Geçiş Yumuşaklığı", ref cfg.runPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
+
+        GUILayout.Space(6);
+        GUILayout.Label("<b>--- 💥 ATEŞ, RELOAD & ÇEKME ---</b>");
+        float fireLen = _animSys.GetDualClipLength(refLeft, gunId, "fire");
+        float fireDur = fireLen / Mathf.Max(0.05f, cfg.fireAnimSpeed);
+        DrawSlider($"Dual Ateş Anim Hızı [{fireDur:F2}s]", ref cfg.fireAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        if (_player != null)
+        {
+            if (gunId == 3)
+            {
+                int rpm = Mathf.RoundToInt(60f / Mathf.Max(0.01f, _player.Dual_Fire_Cooldown_Rifle));
+                DrawSlider($"Dual Atış Aralığı [{rpm} RPM]", ref _player.Dual_Fire_Cooldown_Rifle, 0.025f, 0.30f, "F3", "s");
+            }
+            else if (gunId == 2)
+            {
+                DrawSlider("Dual Atış Aralığı (Cooldown)", ref _player.Dual_Fire_Cooldown_Shotgun, 0.20f, 3.00f, "F2", "s");
+            }
+            else
+            {
+                int rpm = Mathf.RoundToInt(60f / Mathf.Max(0.01f, _player.Dual_Fire_Cooldown_Pistol));
+                DrawSlider($"Dual Atış Aralığı [{rpm} RPM]", ref _player.Dual_Fire_Cooldown_Pistol, 0.05f, 0.80f, "F3", "s");
+            }
+        }
+
+        float reloadLen = _animSys.GetDualClipLength(refLeft, gunId, "reload");
+        float prevRelSpd = cfg.reloadAnimSpeed;
+        float calcRelDur = reloadLen / Mathf.Max(0.05f, cfg.reloadAnimSpeed);
+        DrawSlider($"Dual Reload Anim Hızı [{calcRelDur:F2}s]", ref cfg.reloadAnimSpeed, 0.10f, 3.00f, "F2", "x");
+        bool relSpdChanged = !Mathf.Approximately(prevRelSpd, cfg.reloadAnimSpeed);
+        if (relSpdChanged && _player != null)
+        {
+            SetDualReloadDurationForGun(gunId, calcRelDur);
+        }
+        if (_player != null)
+        {
+            float lockDur = _player.GetDualReloadDuration(gunId);
+            float prevLockDur = lockDur;
+            DrawSlider("Dual Reload Süre Kilidi (Sn)", ref lockDur, 0.25f, 4.00f, "F2", "s");
+            if (!relSpdChanged && !Mathf.Approximately(prevLockDur, lockDur))
+            {
+                SetDualReloadDurationForGun(gunId, lockDur);
+                cfg.reloadAnimSpeed = Mathf.Clamp(reloadLen / Mathf.Max(0.10f, lockDur), 0.10f, 3.00f);
+            }
+        }
+
+        DrawSlider("Dual Silah Çekme (Equip) Hızı", ref cfg.equipAnimSpeed, 0.10f, 3.00f, "F2", "x");
+
+        GUILayout.Space(8);
+        GUILayout.Label("<b>=== 🧪 HIZLI TEST (SAĞ / SOL / İKİSİ) ===</b>");
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(1f, 0.55f, 0.30f);
+        if (GUILayout.Button("🔥 Sol Ateş"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: false);
+            _animSys.PlayFire(true);
+        }
+        if (GUILayout.Button("🔥 Sağ Ateş"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
+            _animSys.PlayFire(false);
+        }
+        if (GUILayout.Button("🔥🔥 İkisi Ateş"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: true);
+            _animSys.PlayFire(true);
+            _animSys.PlayFire(false);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.45f, 0.85f, 1f);
+        float testReloadDur = _player != null ? _player.GetDualReloadDuration(gunId) : (reloadLen / Mathf.Max(0.05f, cfg.reloadAnimSpeed));
+        if (GUILayout.Button("🔄 Sol Reload"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: false);
+            _animSys.PlayDualReloadWithDuration(false, true, testReloadDur);
+        }
+        if (GUILayout.Button("🔄 Sağ Reload"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
+            _animSys.PlayDualReloadWithDuration(true, false, testReloadDur);
+        }
+        if (GUILayout.Button("🔄 İkisi Reload"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: true);
+            _animSys.PlayDualReloadWithDuration(true, true, testReloadDur);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.78f, 0.65f, 1f);
+        if (GUILayout.Button("🎯 Sol Equip"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: false);
+            _animSys.PlayDualEquip(true);
+        }
+        if (GUILayout.Button("🎯 Sağ Equip"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
+            _animSys.PlayDualEquip(false);
+        }
+        GUI.color = new Color(0.55f, 0.95f, 0.55f);
+        if (GUILayout.Button("📦 Mermi Doldur"))
+        {
+            if (_player != null)
+            {
+                _player.RefillPistolAmmoForTest(120);
+                _player.RefillShotgunAmmoForTest(120);
+                _player.RefillRifleAmmoForTest(900);
+            }
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        if (gunId == 2)
+        {
+            GUILayout.BeginHorizontal();
+            GUI.color = new Color(0.35f, 0.95f, 0.85f);
+            if (GUILayout.Button("🔄 Sol Prep"))
+            {
+                EnsureDualSubWeaponEquipped(2, needLeft: true, needRight: false);
+                _animSys.PlayDualShotgunPrep(true, false);
+            }
+            if (GUILayout.Button("🔄 Sağ PrepBefore"))
+            {
+                EnsureDualSubWeaponEquipped(2, needLeft: false, needRight: true);
+                _animSys.PlayDualShotgunPrep(false, false);
+            }
+            if (GUILayout.Button("🔄 Sağ PrepAfter"))
+            {
+                EnsureDualSubWeaponEquipped(2, needLeft: false, needRight: true);
+                _animSys.PlayDualShotgunPrep(false, true);
+            }
+            GUI.color = Color.white;
+            GUILayout.EndHorizontal();
+        }
+    }
+
+    private void DrawDualHandSelectorRow(string label, bool isLeftHand)
+    {
+        int activeId = isLeftHand ? _player.Left_Gun_ID : _player.Right_Gun_ID;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"<b>{label}</b>", GUILayout.Width(52));
+
+        GUI.backgroundColor = activeId == 1 ? new Color(0.32f, 0.82f, 0.56f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("Tabanca"))
+        {
+            int rId = isLeftHand ? _player.Right_Gun_ID : 1;
+            int lId = isLeftHand ? 1 : _player.Left_Gun_ID;
+            _player.SetDualLoadoutForTest(rId, lId);
+        }
+
+        GUI.backgroundColor = activeId == 2 ? new Color(0.95f, 0.56f, 0.24f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("Pompalı"))
+        {
+            int rId = isLeftHand ? _player.Right_Gun_ID : 2;
+            int lId = isLeftHand ? 2 : _player.Left_Gun_ID;
+            _player.SetDualLoadoutForTest(rId, lId);
+        }
+
+        GUI.backgroundColor = activeId == 3 ? new Color(0.28f, 0.72f, 0.95f) : new Color(0.28f, 0.30f, 0.34f);
+        if (GUILayout.Button("AK-74"))
+        {
+            int rId = isLeftHand ? _player.Right_Gun_ID : 3;
+            int lId = isLeftHand ? 3 : _player.Left_Gun_ID;
+            _player.SetDualLoadoutForTest(rId, lId);
+        }
+
+        GUI.backgroundColor = Color.white;
+        GUILayout.EndHorizontal();
+    }
+
+    private void SetDualReloadDurationForGun(int gunId, float dur)
+    {
+        if (_player == null) return;
+        float clamped = Mathf.Clamp(dur, 0.25f, 4.0f);
+        if (gunId == 1) _player.Dual_Reload_Duration_Pistol = clamped;
+        else if (gunId == 2) _player.Dual_Reload_Duration_Shotgun = clamped;
+        else _player.Dual_Reload_Duration_Rifle = clamped;
+    }
+
+    private void EnsureDualSubWeaponEquipped(int gunId, bool needLeft, bool needRight)
+    {
+        if (_player == null) return;
+        int targetR = needRight ? gunId : _player.Right_Gun_ID;
+        int targetL = needLeft ? gunId : _player.Left_Gun_ID;
+        if (!_player.Dual_Weapon_Mode || _player.Right_Gun_ID != targetR || _player.Left_Gun_ID != targetL)
+        {
+            _player.SetDualLoadoutForTest(targetR, targetL);
+        }
+    }
+
+    private static void DrawSlider(string label, ref float val, float min, float max, string format = "F2", string suffix = "")
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"{label}: {val.ToString(format)}{suffix}", GUILayout.Width(220));
+        val = GUILayout.HorizontalSlider(val, min, max);
+        GUILayout.EndHorizontal();
+    }
+}

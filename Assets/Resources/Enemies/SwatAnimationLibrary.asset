@@ -1,0 +1,141 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d3c5d2faebd80c248b6ba171050e7108, type: 3}
+  m_Name: SwatAnimationLibrary
+  m_EditorClassIdentifier: 
+  baseController: {fileID: 9100000, guid: 7ad0c4f3537b50844a1ba37f20fc4f38, type: 2}
+  allClips:
+  - id: idle_neutral
+    displayName: "Neutral Idle (Silahs\u0131z)"
+    category: Idle
+    clip: {fileID: -203655887218126122, guid: 775c3be4500ffc54eadce673c794830e, type: 3}
+  - id: idle_rifle_aim
+    displayName: "Rifle Aiming Idle (Ni\u015Fan)"
+    category: Idle
+    clip: {fileID: -203655887218126122, guid: 41c36154cb379634e904bcfbe4104b2c, type: 3}
+  - id: combat_fire_rifle
+    displayName: "Firing Rifle (Ate\u015F)"
+    category: Combat
+    clip: {fileID: -203655887218126122, guid: 2ec7f1dde2fa31d469bdb7549116b2f5, type: 3}
+  - id: combat_melee_punch
+    displayName: Standing Melee Punch (Yumruk)
+    category: Combat
+    clip: {fileID: -203655887218126122, guid: 1019bbf0db047b141a6c843dd2e1693d, type: 3}
+  - id: hit_standing
+    displayName: Hit Reaction (Dururken)
+    category: Hit
+    clip: {fileID: -203655887218126122, guid: aec4699bf44a20146b870c07f80077d3, type: 3}
+  - id: hit_walking
+    displayName: "Hit Reaction (Y\xFCr\xFCrken)"
+    category: Hit
+    clip: {fileID: -203655887218126122, guid: 3ab4716c4e1d490438d3a565c546d491, type: 3}
+  - id: hit_running
+    displayName: "Hit Reaction (Ko\u015Farken)"
+    category: Hit
+    clip: {fileID: -203655887218126122, guid: 076c55943e07bd14da3409d065208da6, type: 3}
+  - id: fall_shoulder
+    displayName: Shoulder Hit & Fall (Omuz)
+    category: Fall
+    clip: {fileID: -203655887218126122, guid: d6ac52b5ee9969c448ab86321d8eff95, type: 3}
+  - id: fall_legs_trip
+    displayName: "Hit On Legs / Sakarl\u0131k (Bacak)"
+    category: Fall
+    clip: {fileID: -203655887218126122, guid: 0f9c09f5c1754254c81ea37e3e7fd7e8, type: 3}
+  - id: fall_groin
+    displayName: "Kick To The Groin (Kas\u0131k)"
+    category: Fall
+    clip: {fileID: -203655887218126122, guid: fb2d53242f6833e469c7aa317f6088dd, type: 3}
+  - id: getup_a
+    displayName: Standing Up A (22 sn)
+    category: GetUp
+    clip: {fileID: -203655887218126122, guid: 5f90152233b5ecc46938b813b867221a, type: 3}
+  - id: getup_b
+    displayName: Stand Up B (16 sn)
+    category: GetUp
+    clip: {fileID: -203655887218126122, guid: 8e5429a04d9f3274f92fe5d6e1c3cfb2, type: 3}
+  - id: getup_c
+    displayName: "Stand Up C \u2014 H\u0131zl\u0131 (4.7 sn)"
+    category: GetUp
+    clip: {fileID: -203655887218126122, guid: c44455acc0119e643a84e19d60bbf8b4, type: 3}
+  - id: death_front
+    displayName: Death Front Headshot
+    category: Death
+    clip: {fileID: -203655887218126122, guid: d1fc13ae91d671840a65080b20c1de64, type: 3}
+  - id: death_back
+    displayName: Death Back Headshot
+    category: Death
+    clip: {fileID: -203655887218126122, guid: a28e73f9d5121c54d875983df36091ef, type: 3}
+  - id: death_walk
+    displayName: Walking To Dying
+    category: Death
+    clip: {fileID: -203655887218126122, guid: c637d3d08f258844480d34b9065e7452, type: 3}
+  - id: loco_walk_fwd
+    displayName: Walk Forward
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: cde60f144ea030d4eacc981ecec34940, type: 3}
+  - id: loco_walk_back
+    displayName: Walk Backward
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: a2749196c6bdee94b82bb3dfdfeaa94c, type: 3}
+  - id: loco_walk_left
+    displayName: Walk Left
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 7884405f5681566468652342d9012f91, type: 3}
+  - id: loco_walk_right
+    displayName: Walk Right
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 8b3be77f5844fb44eba5e556b6a38458, type: 3}
+  - id: loco_walk_start
+    displayName: Start Walking
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 8a6c11ac91362c54e83d9c45b6c02c21, type: 3}
+  - id: loco_walk_stop
+    displayName: Stop Walking
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 1664154aa7b1d44498bd16abcdc6d28b, type: 3}
+  - id: loco_walk_start_back
+    displayName: Start Walking Backwards
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 59adc5c3e74a0504ca02c928c5c3a1ec, type: 3}
+  - id: loco_run_fwd
+    displayName: Run Forward
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 4813ad6e4b50c884e87c48281ff94227, type: 3}
+  - id: loco_run_back
+    displayName: Run Backward
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: b847be3b080824f41a8b742406c064b6, type: 3}
+  - id: loco_run_left
+    displayName: Run Left
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 08908b263835e694a9f7e9cf04d4618b, type: 3}
+  - id: loco_run_right
+    displayName: Run Right
+    category: Locomotion
+    clip: {fileID: -203655887218126122, guid: 7133807ed854cb645b8d57f1f74fc6a7, type: 3}
+  defaultIdle: {fileID: -203655887218126122, guid: 775c3be4500ffc54eadce673c794830e, type: 3}
+  defaultRifleAim: {fileID: -203655887218126122, guid: 41c36154cb379634e904bcfbe4104b2c, type: 3}
+  defaultRifleFire: {fileID: -203655887218126122, guid: 2ec7f1dde2fa31d469bdb7549116b2f5, type: 3}
+  defaultMeleePunch: {fileID: -203655887218126122, guid: 1019bbf0db047b141a6c843dd2e1693d, type: 3}
+  defaultHitStanding: {fileID: -203655887218126122, guid: aec4699bf44a20146b870c07f80077d3, type: 3}
+  defaultHitWalking: {fileID: -203655887218126122, guid: 3ab4716c4e1d490438d3a565c546d491, type: 3}
+  defaultHitRunning: {fileID: -203655887218126122, guid: 076c55943e07bd14da3409d065208da6, type: 3}
+  defaultShoulderFall: {fileID: -203655887218126122, guid: d6ac52b5ee9969c448ab86321d8eff95, type: 3}
+  defaultLegTrip: {fileID: -203655887218126122, guid: 0f9c09f5c1754254c81ea37e3e7fd7e8, type: 3}
+  defaultGroinHit: {fileID: -203655887218126122, guid: fb2d53242f6833e469c7aa317f6088dd, type: 3}
+  defaultGetUpFaceUp: {fileID: -203655887218126122, guid: 8e5429a04d9f3274f92fe5d6e1c3cfb2, type: 3}
+  defaultGetUpFaceDown: {fileID: -203655887218126122, guid: 5f90152233b5ecc46938b813b867221a, type: 3}
+  defaultDeathFront: {fileID: -203655887218126122, guid: d1fc13ae91d671840a65080b20c1de64, type: 3}
+  defaultDeathBack: {fileID: -203655887218126122, guid: a28e73f9d5121c54d875983df36091ef, type: 3}
+  defaultDeathWalk: {fileID: -203655887218126122, guid: c637d3d08f258844480d34b9065e7452, type: 3}
+  agonyCrawlFaceUp: {fileID: -203655887218126122, guid: fb31a97604f30d24b84dbe8e81352127, type: 3}
+  agonyCrawlFaceDown: {fileID: -203655887218126122, guid: 872b4fd7b3a303d44a6daa9fe9677c3f, type: 3}

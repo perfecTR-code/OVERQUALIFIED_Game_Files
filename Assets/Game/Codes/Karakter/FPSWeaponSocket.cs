@@ -16,6 +16,19 @@ public class FPSWeaponSocket : MonoBehaviour
     public Vector3 rotationOffset = new Vector3(-85f, -90f, 0f);
     public Vector3 scaleOffset    = new Vector3(0.05f, 0.05f, 0.05f);
 
+    [System.NonSerialized]
+    public bool suspendedByDualAnimation = false;
+
+    public void SetDualAnimationSuspended(bool suspended)
+    {
+        suspendedByDualAnimation = suspended;
+        if (!suspended)
+        {
+            EnsureParentedToHand();
+            ApplyOffsets();
+        }
+    }
+
     void Awake()
     {
         if (scaleOffset == Vector3.one && transform.localScale != Vector3.one && transform.localScale != Vector3.zero)
@@ -76,6 +89,8 @@ public class FPSWeaponSocket : MonoBehaviour
     // Animator kemik override'larını LateUpdate'te düzeltiriz
     void LateUpdate()
     {
+        if (suspendedByDualAnimation) return;
+
         // Çalışma anında hedef kemikten koptuysa yeniden bağla
         if (Application.isPlaying && (transform.parent == null || !transform.parent.name.Equals(targetBoneName, System.StringComparison.OrdinalIgnoreCase)))
         {

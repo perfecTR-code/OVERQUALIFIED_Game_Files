@@ -42,6 +42,17 @@ public class WeaponMagazineReload : MonoBehaviour
     [Tooltip("Şarjörün toplam animasyon süresi (saniye). Karakter kodundan animasyon klibi süresiyle beslenir.")]
     public float reloadDuration = 2.08f;
 
+    [Header("Bağımsız Şarjör Hareket Hızı (Tüfek / AK-74)")]
+    [Tooltip("Açıkken (ve tabanca değilse) şarjör kendi hız çarpanıyla tamamen bağımsız hareket eder.")]
+    public bool useIndependentAnimationSpeed = true;
+
+    [Tooltip("1.0x hızda bağımsız şarjör hareketinin baz süresi (saniye)")]
+    public float independentBaseDuration = 1.4f;
+
+    [Tooltip("Şarjör hareket hızı çarpanı (1.0 = normal, 2.0 = 2 kat hızlı, 0.5 = yarı hız). Sadece şarjör objesini etkiler.")]
+    [Range(0.10f, 3.00f)]
+    public float animationSpeed = 1.0f;
+
     [Tooltip("Şarjörün aşağı düşme derinlik çarpanı (1.0 = Orijinal Blender derinliği)")]
     [Range(0.2f, 2.0f)]
     public float dropDepthMultiplier = 1.0f;
@@ -190,6 +201,11 @@ public class WeaponMagazineReload : MonoBehaviour
         }
     }
 
+    public float GetIndependentEffectiveDuration()
+    {
+        return Mathf.Max(0.05f, independentBaseDuration) / Mathf.Max(0.05f, animationSpeed);
+    }
+
     public void StartReload()
     {
         StartReload(reloadDuration);
@@ -197,6 +213,7 @@ public class WeaponMagazineReload : MonoBehaviour
 
     public void StartReload(float duration)
     {
+        if (!gameObject.activeInHierarchy) return;
         if (magazine == null) InitializeMagazine();
         if (magazine == null) return;
 
@@ -252,14 +269,19 @@ public class WeaponMagazineReload : MonoBehaviour
         magazine.localRotation = _originLocalRot;
         ApplyScaleMultiplier();
 
-        float elapsed = 0f;
+        float progress = 0f;
+        bool isIndependent = useIndependentAnimationSpeed && !isPistol;
+        float baseDuration = isIndependent
+            ? Mathf.Max(0.05f, independentBaseDuration)
+            : Mathf.Max(0.05f, duration);
         bool playedOutSound = false;
         bool playedInSound = false;
 
-        while (elapsed < duration)
+        while (progress < 1f)
         {
-            elapsed += Time.deltaTime;
-            float t = Mathf.Clamp01(elapsed / duration);
+            float liveSpeed = isIndependent ? Mathf.Max(0.05f, animationSpeed) : 1.0f;
+            progress += (Time.deltaTime * liveSpeed) / baseDuration;
+            float t = Mathf.Clamp01(progress);
 
             if (isPistol)
             {
@@ -280,7 +302,7 @@ public class WeaponMagazineReload : MonoBehaviour
                 }
                 magazine.localScale = currentScale;
 
-                // Ses senkronizasyonu
+                // Ses + kamera titreşimi senkronizasyonu
                 if (!playedOutSound && t >= 0.1944f) // Frame 14: Şarjör yuvasından ayrılır
                 {
                     playedOutSound = true;
@@ -291,6 +313,10 @@ public class WeaponMagazineReload : MonoBehaviour
                     else
                     {
                         WeaponAudioSystem.Instance?.PlayMagOut(1);
+                    }
+                    if (CameraShake.Instance != null)
+                    {
+                        CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.PistolMagOut);
                     }
                 }
 
@@ -304,6 +330,10 @@ public class WeaponMagazineReload : MonoBehaviour
                     else
                     {
                         WeaponAudioSystem.Instance?.PlayMagIn(1);
+                    }
+                    if (CameraShake.Instance != null)
+                    {
+                        CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.PistolMagIn);
                     }
                 }
             }
@@ -320,6 +350,10 @@ public class WeaponMagazineReload : MonoBehaviour
                     playedOutSound = true;
                     if (magOutSound != null && audioSource != null) audioSource.PlayOneShot(magOutSound);
                     else WeaponAudioSystem.Instance?.PlayMagOut(3);
+                    if (CameraShake.Instance != null)
+                    {
+                        CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.RifleMagOut);
+                    }
                 }
 
                 if (!playedInSound && t >= 0.78f)
@@ -327,6 +361,10 @@ public class WeaponMagazineReload : MonoBehaviour
                     playedInSound = true;
                     if (magInSound != null && audioSource != null) audioSource.PlayOneShot(magInSound);
                     else WeaponAudioSystem.Instance?.PlayMagIn(3);
+                    if (CameraShake.Instance != null)
+                    {
+                        CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.RifleMagIn);
+                    }
                 }
             }
 

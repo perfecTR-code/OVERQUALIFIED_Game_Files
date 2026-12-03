@@ -25,10 +25,38 @@ public class WFX_BulletHoleDecal : MonoBehaviour
 	private float fadeout;
 	private Color color;
 	private float orgAlpha;
+	private string _colorPropName;
+	private Material _cachedMat;
+
+	private static string ResolveColorProperty(Material mat)
+	{
+		if (mat == null) return null;
+		if (mat.HasProperty("_TintColor")) return "_TintColor";
+		if (mat.HasProperty("_BaseColor")) return "_BaseColor";
+		if (mat.HasProperty("_Color")) return "_Color";
+		return null;
+	}
+
+	private Material GetDecalMaterial()
+	{
+		if (_cachedMat == null)
+		{
+			Renderer r = this.GetComponent<Renderer>();
+			if (r != null) _cachedMat = r.material;
+		}
+		if (string.IsNullOrEmpty(_colorPropName) && _cachedMat != null)
+		{
+			_colorPropName = ResolveColorProperty(_cachedMat);
+		}
+		return _cachedMat;
+	}
 	
 	void Awake()
 	{
-		color = this.GetComponent<Renderer>().material.GetColor("_TintColor");
+		Material mat = GetDecalMaterial();
+		color = (!string.IsNullOrEmpty(_colorPropName) && mat != null)
+			? mat.GetColor(_colorPropName)
+			: Color.white;
 		orgAlpha = color.a;
 	}
 	
@@ -55,7 +83,11 @@ public class WFX_BulletHoleDecal : MonoBehaviour
 		life = lifetime;
 		fadeout = life * (fadeoutpercent/100f);
 		color.a = orgAlpha;
-		this.GetComponent<Renderer>().material.SetColor("_TintColor", color);
+		Material mat = GetDecalMaterial();
+		if (mat != null && !string.IsNullOrEmpty(_colorPropName))
+		{
+			mat.SetColor(_colorPropName, color);
+		}
 		StopAllCoroutines();
 		StartCoroutine("holeUpdate");
 	}
@@ -68,7 +100,11 @@ public class WFX_BulletHoleDecal : MonoBehaviour
 			if(life <= fadeout)
 			{
 				color.a = Mathf.Lerp(0f, orgAlpha, life/fadeout);
-				this.GetComponent<Renderer>().material.SetColor("_TintColor", color);
+				Material mat = GetDecalMaterial();
+				if (mat != null && !string.IsNullOrEmpty(_colorPropName))
+				{
+					mat.SetColor(_colorPropName, color);
+				}
 			}
 			
 			yield return null;

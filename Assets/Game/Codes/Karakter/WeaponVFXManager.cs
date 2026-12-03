@@ -1,5 +1,8 @@
+using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// Silah VFX ve Mermi Vuruş Yönetim Sistemi (WeaponVFXManager).
@@ -96,6 +99,27 @@ public class WeaponVFXManager : MonoBehaviour
     // Dinamik Işık Havuzu (Garbage Collector ve FPS drop oluşturmaz)
     private Light _flashLight;
     private Coroutine _flashLightRoutine;
+    private readonly Dictionary<Material, Material> _urpRepairedMats = new Dictionary<Material, Material>();
+    private readonly List<Material> _ownedRepairedMaterials = new List<Material>();
+    private const string PrefsKey = "WeaponVFXManager_ConfigV1";
+
+    [Serializable]
+    private class VfxSaveData
+    {
+        public int version = 1;
+        public float impactScale = 1.0f;
+        public float decalLifetime = 20f;
+        public bool enableImpactFlames = true;
+        public float pistolScale = 1.3f;
+        public float pistolLightIntensity = 4.5f;
+        public float pistolLightRange = 9.0f;
+        public float shotgunScale = 2.4f;
+        public float shotgunLightIntensity = 12.0f;
+        public float shotgunLightRange = 20.0f;
+        public float rifleScale = 1.5f;
+        public float rifleLightIntensity = 5.5f;
+        public float rifleLightRange = 13.0f;
+    }
 
     void Awake()
     {
@@ -108,6 +132,21 @@ public class WeaponVFXManager : MonoBehaviour
 
         SetupFlashLight();
         AutoLoadAssets();
+        if (PlayerPrefs.HasKey(PrefsKey))
+        {
+            ImportFromJson(PlayerPrefs.GetString(PrefsKey));
+        }
+    }
+
+    void OnDestroy()
+    {
+        for (int i = 0; i < _ownedRepairedMaterials.Count; i++)
+        {
+            if (_ownedRepairedMaterials[i] != null) Destroy(_ownedRepairedMaterials[i]);
+        }
+        _ownedRepairedMaterials.Clear();
+        _urpRepairedMats.Clear();
+        if (Instance == this) Instance = null;
     }
 
     void SetupFlashLight()
@@ -139,12 +178,14 @@ public class WeaponVFXManager : MonoBehaviour
         if (cfg.muzzlePrefab != null)
         {
             GameObject flashObj = Instantiate(cfg.muzzlePrefab, spawnPos, spawnRot);
+            EnsureUrpMaterials(flashObj);
             flashObj.transform.localScale = Vector3.one * cfg.scaleMultiplier;
             // Silahla birlikte hafif hareket etmesi için opsiyonel parenting
             if (muzzleTr != null)
             {
                 flashObj.transform.SetParent(muzzleTr, true);
             }
+            FPSWeaponOverlayCamera.AssignViewmodelLayer(flashObj);
             Destroy(flashObj, 0.4f);
         }
 
@@ -184,6 +225,9 @@ public class WeaponVFXManager : MonoBehaviour
     /// </summary>
     public void TriggerImpact(Vector3 hitPoint, Vector3 hitNormal, Collider hitCollider, int gunType)
     {
+        if (hitCollider != null && hitCollider.GetComponentInParent<EnemyHealth>() != null)
+            return;
+
         GameObject prefab = impactConcretePrefab;
 
         // Yüzey tipini isim veya tag'den otomatik tespit et
@@ -211,6 +255,7 @@ public class WeaponVFXManager : MonoBehaviour
         if (prefab != null)
         {
             GameObject impactObj = Instantiate(prefab, spawnPos, hitRot);
+            EnsureUrpMaterials(impactObj);
             impactObj.transform.localScale = Vector3.one * (gunType == 2 ? impactScale * 1.3f : impactScale);
 
             // Hareketli nesnelere (ör: kapı, kutu) yapışması için parent yap
@@ -227,6 +272,7 @@ public class WeaponVFXManager : MonoBehaviour
         if (enableImpactFlames && impactFlamePrefab != null)
         {
             GameObject flameObj = Instantiate(impactFlamePrefab, spawnPos, hitRot);
+            EnsureUrpMaterials(flameObj);
             flameObj.transform.localScale = Vector3.one * (gunType == 2 ? 0.35f : 0.20f);
             Destroy(flameObj, 0.3f);
         }
@@ -280,6 +326,12 @@ public class WeaponVFXManager : MonoBehaviour
     // =========================================================================
     void Update()
     {
+        if (Player1.Instance != null && Player1.Instance.IsDead)
+        {
+            if (_showMenu) _showMenu = false;
+            return;
+        }
+
         if (enableInGameMenu && Input.GetKeyDown(menuToggleKey))
         {
             _showMenu = !_showMenu;
@@ -290,7 +342,8 @@ public class WeaponVFXManager : MonoBehaviour
             }
             else
             {
-                if (!WeaponSwaySystem.IsMenuOpen)
+                if (!WeaponSwaySystem.IsMenuOpen && !RifleAnimationTweakUI.IsMenuOpen && !EnemyArenaSpawnerUI.IsMenuOpen && !AudioTweakUI.IsMenuOpen
+                    && (Player1.Instance == null || !Player1.Instance.IsDead))
                 {
                     Cursor.lockState = CursorLockMode.Locked;
                     Cursor.visible = false;
@@ -360,8 +413,16 @@ public class WeaponVFXManager : MonoBehaviour
 
         if (GUILayout.Button("KAPAT [F10]"))
         {
+            PlayerPrefs.SetString(PrefsKey, ExportToJson());
+            PlayerPrefs.Save();
             _showMenu = false;
-            if (!WeaponSwaySystem.IsMenuOpen)
+            if (!WeaponSwaySystem.IsMenuOpen
+                && !RifleAnimationTweakUI.IsMenuOpen
+                && !EnemyArenaSpawnerUI.IsMenuOpen
+                && !AudioTweakUI.IsMenuOpen
+                && !ArmatureDepthTweakUI.IsMenuOpen
+                && !TuningProfileManager.IsMenuOpen
+                && (Player1.Instance == null || !Player1.Instance.IsDead))
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;
@@ -370,6 +431,142 @@ public class WeaponVFXManager : MonoBehaviour
         GUILayout.EndHorizontal();
 
         GUI.DragWindow(new Rect(0, 0, 10000, 25));
+    }
+
+    public string ExportToJson()
+    {
+        VfxSaveData data = new VfxSaveData
+        {
+            impactScale = impactScale,
+            decalLifetime = decalLifetime,
+            enableImpactFlames = enableImpactFlames,
+            pistolScale = pistolConfig.scaleMultiplier,
+            pistolLightIntensity = pistolConfig.lightIntensity,
+            pistolLightRange = pistolConfig.lightRange,
+            shotgunScale = shotgunConfig.scaleMultiplier,
+            shotgunLightIntensity = shotgunConfig.lightIntensity,
+            shotgunLightRange = shotgunConfig.lightRange,
+            rifleScale = rifleConfig.scaleMultiplier,
+            rifleLightIntensity = rifleConfig.lightIntensity,
+            rifleLightRange = rifleConfig.lightRange
+        };
+        return JsonUtility.ToJson(data);
+    }
+
+    public void ImportFromJson(string json)
+    {
+        if (string.IsNullOrEmpty(json)) return;
+        VfxSaveData data = null;
+        try
+        {
+            data = JsonUtility.FromJson<VfxSaveData>(json);
+        }
+        catch
+        {
+            return;
+        }
+        if (data == null || data.version < 1) return;
+
+        impactScale = Mathf.Clamp(data.impactScale, 0.2f, 3.0f);
+        decalLifetime = Mathf.Clamp(data.decalLifetime, 5f, 60f);
+        enableImpactFlames = data.enableImpactFlames;
+        pistolConfig.scaleMultiplier = Mathf.Clamp(data.pistolScale, 0.2f, 5.0f);
+        pistolConfig.lightIntensity = Mathf.Clamp(data.pistolLightIntensity, 0.5f, 25.0f);
+        pistolConfig.lightRange = Mathf.Clamp(data.pistolLightRange, 2.0f, 40.0f);
+        shotgunConfig.scaleMultiplier = Mathf.Clamp(data.shotgunScale, 0.2f, 5.0f);
+        shotgunConfig.lightIntensity = Mathf.Clamp(data.shotgunLightIntensity, 0.5f, 25.0f);
+        shotgunConfig.lightRange = Mathf.Clamp(data.shotgunLightRange, 2.0f, 40.0f);
+        rifleConfig.scaleMultiplier = Mathf.Clamp(data.rifleScale, 0.2f, 5.0f);
+        rifleConfig.lightIntensity = Mathf.Clamp(data.rifleLightIntensity, 0.5f, 25.0f);
+        rifleConfig.lightRange = Mathf.Clamp(data.rifleLightRange, 2.0f, 40.0f);
+    }
+
+    private void EnsureUrpMaterials(GameObject root)
+    {
+        if (root == null) return;
+        Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null) continue;
+            Material[] mats = r.sharedMaterials;
+            bool dirty = false;
+            for (int m = 0; m < mats.Length; m++)
+            {
+                Material orig = mats[m];
+                if (orig == null) continue;
+                string shName = orig.shader != null ? orig.shader.name : "";
+                bool isValidUrp = shName.StartsWith("Universal Render Pipeline/")
+                    || shName == "Sprites/Default"
+                    || shName.StartsWith("UI/");
+                if (!isValidUrp)
+                {
+                    mats[m] = GetOrCreateUrpMaterial(orig);
+                    dirty = true;
+                }
+            }
+            if (dirty)
+            {
+                r.sharedMaterials = mats;
+            }
+        }
+    }
+
+    private Material GetOrCreateUrpMaterial(Material orig)
+    {
+        if (_urpRepairedMats.TryGetValue(orig, out Material cached) && cached != null)
+        {
+            return cached;
+        }
+
+        Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+        if (sh == null) sh = Shader.Find("Sprites/Default");
+
+        Material clone = new Material(sh);
+        clone.name = orig.name + "_URPRepaired";
+        clone.hideFlags = HideFlags.DontSave;
+
+        Texture mainTex = null;
+        if (orig.HasProperty("_MainTex")) mainTex = orig.GetTexture("_MainTex");
+        if (mainTex == null && orig.HasProperty("_BaseMap")) mainTex = orig.GetTexture("_BaseMap");
+
+        if (mainTex != null)
+        {
+            if (clone.HasProperty("_BaseMap")) clone.SetTexture("_BaseMap", mainTex);
+            if (clone.HasProperty("_MainTex")) clone.SetTexture("_MainTex", mainTex);
+        }
+
+        Color col = Color.white;
+        if (orig.HasProperty("_TintColor")) col = orig.GetColor("_TintColor");
+        else if (orig.HasProperty("_BaseColor")) col = orig.GetColor("_BaseColor");
+        else if (orig.HasProperty("_Color")) col = orig.GetColor("_Color");
+
+        if (clone.HasProperty("_BaseColor")) clone.SetColor("_BaseColor", col);
+        if (clone.HasProperty("_Color")) clone.SetColor("_Color", col);
+
+        string lowerShader = orig.shader != null ? orig.shader.name.ToLowerInvariant() : "";
+        string lowerName = orig.name.ToLowerInvariant();
+        bool isAdditive = lowerShader.Contains("add")
+            || lowerName.Contains("flame")
+            || lowerName.Contains("fire")
+            || lowerName.Contains("spark")
+            || lowerName.Contains("muzzle")
+            || lowerName.Contains("flash");
+
+        if (clone.HasProperty("_Surface")) clone.SetFloat("_Surface", 1f);
+        if (clone.HasProperty("_ZWrite")) clone.SetFloat("_ZWrite", 0f);
+        if (clone.HasProperty("_Blend")) clone.SetFloat("_Blend", isAdditive ? 2f : 0f);
+        if (clone.HasProperty("_SrcBlend")) clone.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+        if (clone.HasProperty("_DstBlend")) clone.SetFloat("_DstBlend", isAdditive ? (float)BlendMode.One : (float)BlendMode.OneMinusSrcAlpha);
+        if (clone.HasProperty("_ColorMode")) clone.SetFloat("_ColorMode", 0f);
+
+        clone.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+        clone.SetOverrideTag("RenderType", "Transparent");
+        clone.renderQueue = 3000;
+
+        _urpRepairedMats[orig] = clone;
+        _ownedRepairedMaterials.Add(clone);
+        return clone;
     }
 
     /// <summary>

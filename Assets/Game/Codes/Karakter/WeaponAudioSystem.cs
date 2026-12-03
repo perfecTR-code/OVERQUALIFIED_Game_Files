@@ -97,9 +97,16 @@ public class WeaponAudioSystem : MonoBehaviour
     private float _lastDryFireTime = 0f;
 
     // 3D Vuruş Sesleri için Küçük Havuz (Audio Pooling)
-    private const int IMPACT_POOL_SIZE = 6;
+    private const int IMPACT_POOL_SIZE = 10;
     private AudioSource[] _impactSources;
     private int _currentImpactIndex = 0;
+
+    // Zaman yavaşlatma (Slow-Mo) temel pitch hafızası
+    private float _baseWeaponPitch = 1f;
+    private float _baseHandlingPitch = 1f;
+    private float _baseReloadPitch = 1f;
+    private float _baseFootstepPitch = 1f;
+    private readonly float[] _baseImpactPitches = new float[IMPACT_POOL_SIZE];
 
     void Awake()
     {
@@ -165,12 +172,34 @@ public class WeaponAudioSystem : MonoBehaviour
             src.maxDistance = 45f;
             src.playOnAwake = false;
             _impactSources[i] = src;
+            _baseImpactPitches[i] = 1f;
         }
     }
 
     void Update()
     {
+        ApplySlowMoAudioPitch();
         HandleFootsteps();
+    }
+
+    private void ApplySlowMoAudioPitch()
+    {
+        float mult = SlowMotionController.CurrentAudioPitch;
+        if (_weaponAudioSource != null) _weaponAudioSource.pitch = _baseWeaponPitch * mult;
+        if (_handlingAudioSource != null) _handlingAudioSource.pitch = _baseHandlingPitch * mult;
+        if (_reloadAudioSource != null) _reloadAudioSource.pitch = _baseReloadPitch * mult;
+        if (_footstepAudioSource != null) _footstepAudioSource.pitch = _baseFootstepPitch * mult;
+
+        if (_impactSources != null)
+        {
+            for (int i = 0; i < _impactSources.Length; i++)
+            {
+                if (_impactSources[i] != null)
+                {
+                    _impactSources[i].pitch = _baseImpactPitches[i] * mult;
+                }
+            }
+        }
     }
 
     // ==========================================
@@ -212,7 +241,8 @@ public class WeaponAudioSystem : MonoBehaviour
             float pitchOffset = Random.Range(-firePitchVariation, firePitchVariation);
             if (isLeftHand) pitchOffset += 0.015f;
 
-            _weaponAudioSource.pitch = 1.0f + pitchOffset;
+            _baseWeaponPitch = 1.0f + pitchOffset;
+            _weaponAudioSource.pitch = _baseWeaponPitch * SlowMotionController.CurrentAudioPitch;
             _weaponAudioSource.panStereo = isLeftHand ? -0.15f : 0.15f;
             _weaponAudioSource.PlayOneShot(clipToPlay, vol);
         }
@@ -234,7 +264,8 @@ public class WeaponAudioSystem : MonoBehaviour
 
         if (clip != null && _handlingAudioSource != null)
         {
-            _handlingAudioSource.pitch = Random.Range(0.97f, 1.03f);
+            _baseHandlingPitch = Random.Range(0.97f, 1.03f);
+            _handlingAudioSource.pitch = _baseHandlingPitch * SlowMotionController.CurrentAudioPitch;
             _handlingAudioSource.panStereo = 0f;
             _handlingAudioSource.PlayOneShot(clip, handlingVolume);
         }
@@ -248,7 +279,8 @@ public class WeaponAudioSystem : MonoBehaviour
     {
         if (magOutClip != null && _reloadAudioSource != null)
         {
-            _reloadAudioSource.pitch = Random.Range(0.98f, 1.02f);
+            _baseReloadPitch = Random.Range(0.98f, 1.02f);
+            _reloadAudioSource.pitch = _baseReloadPitch * SlowMotionController.CurrentAudioPitch;
             _reloadAudioSource.PlayOneShot(magOutClip, handlingVolume);
         }
     }
@@ -257,7 +289,8 @@ public class WeaponAudioSystem : MonoBehaviour
     {
         if (magInClip != null && _reloadAudioSource != null)
         {
-            _reloadAudioSource.pitch = Random.Range(0.98f, 1.02f);
+            _baseReloadPitch = Random.Range(0.98f, 1.02f);
+            _reloadAudioSource.pitch = _baseReloadPitch * SlowMotionController.CurrentAudioPitch;
             _reloadAudioSource.PlayOneShot(magInClip, handlingVolume);
         }
     }
@@ -267,7 +300,8 @@ public class WeaponAudioSystem : MonoBehaviour
         AudioClip clip = boltCockClip != null ? boltCockClip : pistolSlideClip;
         if (clip != null && _reloadAudioSource != null)
         {
-            _reloadAudioSource.pitch = Random.Range(0.97f, 1.03f);
+            _baseReloadPitch = Random.Range(0.97f, 1.03f);
+            _reloadAudioSource.pitch = _baseReloadPitch * SlowMotionController.CurrentAudioPitch;
             _reloadAudioSource.PlayOneShot(clip, handlingVolume);
         }
     }
@@ -277,7 +311,8 @@ public class WeaponAudioSystem : MonoBehaviour
         AudioClip clip = shotgunPumpClip != null ? shotgunPumpClip : boltCockClip;
         if (clip != null && _reloadAudioSource != null)
         {
-            _reloadAudioSource.pitch = Random.Range(0.96f, 1.02f);
+            _baseReloadPitch = Random.Range(0.96f, 1.02f);
+            _reloadAudioSource.pitch = _baseReloadPitch * SlowMotionController.CurrentAudioPitch;
             _reloadAudioSource.PlayOneShot(clip, handlingVolume);
         }
     }
@@ -287,7 +322,8 @@ public class WeaponAudioSystem : MonoBehaviour
         AudioClip clip = shotgunInsertClip != null ? shotgunInsertClip : magInClip;
         if (clip != null && _reloadAudioSource != null)
         {
-            _reloadAudioSource.pitch = Random.Range(1.05f, 1.15f);
+            _baseReloadPitch = Random.Range(1.05f, 1.15f);
+            _reloadAudioSource.pitch = _baseReloadPitch * SlowMotionController.CurrentAudioPitch;
             _reloadAudioSource.PlayOneShot(clip, handlingVolume * 0.9f);
         }
     }
@@ -307,7 +343,8 @@ public class WeaponAudioSystem : MonoBehaviour
     {
         if (weaponEquipClip != null && _handlingAudioSource != null)
         {
-            _handlingAudioSource.pitch = Random.Range(0.97f, 1.03f);
+            _baseHandlingPitch = Random.Range(0.97f, 1.03f);
+            _handlingAudioSource.pitch = _baseHandlingPitch * SlowMotionController.CurrentAudioPitch;
             _handlingAudioSource.PlayOneShot(weaponEquipClip, handlingVolume * 0.75f);
         }
 
@@ -321,7 +358,8 @@ public class WeaponAudioSystem : MonoBehaviour
     {
         if (turretDeployClip != null && _handlingAudioSource != null)
         {
-            _handlingAudioSource.pitch = 1.0f;
+            _baseHandlingPitch = 1.0f;
+            _handlingAudioSource.pitch = _baseHandlingPitch * SlowMotionController.CurrentAudioPitch;
             _handlingAudioSource.PlayOneShot(turretDeployClip, turretVolume);
         }
     }
@@ -330,8 +368,13 @@ public class WeaponAudioSystem : MonoBehaviour
     // AYAK SESLERİ VE ZIPLAMA (FOOTSTEPS & LANDING)
     // ==========================================
 
+    private readonly RaycastHit[] _footstepHitBuffer = new RaycastHit[8];
+
     void HandleFootsteps()
     {
+        if (Time.timeScale <= 0.0001f)
+            return;
+
         // Karakterin yatay hızını hesapla
         Vector3 vel = Vector3.zero;
         if (_playerRb != null)
@@ -345,9 +388,31 @@ public class WeaponAudioSystem : MonoBehaviour
 
         float horizontalSpeed = new Vector2(vel.x, vel.z).magnitude;
 
-        // Yer kontrolü (Raycast)
-        RaycastHit hit;
-        bool isGrounded = Physics.Raycast(transform.position + Vector3.up * 0.1f, Vector3.down, out hit, 1.3f);
+        // Kendi CapsuleCollider'ını (özellikle çömelme/kaymada) filtreleyen yer kontrolü
+        int hitCount = Physics.RaycastNonAlloc(
+            transform.position + Vector3.up * 0.1f,
+            Vector3.down,
+            _footstepHitBuffer,
+            1.35f,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore);
+
+        bool isGrounded = false;
+        Collider groundCollider = null;
+        float closestDist = float.MaxValue;
+        for (int i = 0; i < hitCount; i++)
+        {
+            RaycastHit candidate = _footstepHitBuffer[i];
+            if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
+                continue;
+
+            if (candidate.distance < closestDist)
+            {
+                closestDist = candidate.distance;
+                groundCollider = candidate.collider;
+                isGrounded = true;
+            }
+        }
 
         // Zıplamadan sonra yere iniş (Landing) kontrolü
         if (isGrounded && !_wasGrounded)
@@ -356,30 +421,32 @@ public class WeaponAudioSystem : MonoBehaviour
         }
         _wasGrounded = isGrounded;
 
+        if (PlayerSlideController.IsSlidingActive || PlayerWallRunController.IsWallRunningActive) return;
+
         if (!isGrounded || horizontalSpeed < 0.8f) return;
 
         // Koşma kontrolü
-        bool isSprinting = Input.GetKey(KeyCode.LeftShift) && horizontalSpeed > 11f;
+        bool isSprinting = !PlayerSlideController.IsCrouchingLow && Input.GetKey(KeyCode.LeftShift) && horizontalSpeed > 11f;
         float interval = isSprinting ? sprintStepInterval : walkStepInterval;
 
         if (Time.time >= _nextFootstepTime)
         {
             _nextFootstepTime = Time.time + interval;
-            PlayFootstep(hit.collider, isSprinting);
+            PlayFootstep(groundCollider, isSprinting);
         }
     }
 
-    void PlayFootstep(Collider groundCol, bool isSprinting)
+    private AudioClip ResolveFootstepClip(Collider surfaceCol)
     {
         AudioClip clip = footstepConcreteClip;
 
-        if (groundCol != null)
+        if (surfaceCol != null)
         {
             string matName = "";
-            if (groundCol.sharedMaterial != null) matName = groundCol.sharedMaterial.name.ToLower();
+            if (surfaceCol.sharedMaterial != null) matName = surfaceCol.sharedMaterial.name.ToLower();
             else
             {
-                var rend = groundCol.GetComponent<Renderer>();
+                var rend = surfaceCol.GetComponent<Renderer>();
                 if (rend != null && rend.sharedMaterial != null) matName = rend.sharedMaterial.name.ToLower();
             }
 
@@ -397,12 +464,31 @@ public class WeaponAudioSystem : MonoBehaviour
             }
         }
 
+        return clip;
+    }
+
+    void PlayFootstep(Collider groundCol, bool isSprinting)
+    {
+        AudioClip clip = ResolveFootstepClip(groundCol);
         if (clip != null && _footstepAudioSource != null)
         {
-            _footstepAudioSource.pitch = Random.Range(1.0f - footstepPitchVariation, 1.0f + footstepPitchVariation);
+            _baseFootstepPitch = Random.Range(1.0f - footstepPitchVariation, 1.0f + footstepPitchVariation);
+            _footstepAudioSource.pitch = _baseFootstepPitch * SlowMotionController.CurrentAudioPitch;
             float vol = footstepVolume * (isSprinting ? 1.15f : 0.85f);
             _footstepAudioSource.PlayOneShot(clip, vol);
         }
+    }
+
+    public bool PlayWallFootstep(Collider wallCol)
+    {
+        AudioClip clip = ResolveFootstepClip(wallCol);
+        if (clip == null || _footstepAudioSource == null)
+            return false;
+
+        _baseFootstepPitch = Random.Range(1.04f - footstepPitchVariation, 1.12f + footstepPitchVariation);
+        _footstepAudioSource.pitch = _baseFootstepPitch * SlowMotionController.CurrentAudioPitch;
+        _footstepAudioSource.PlayOneShot(clip, footstepVolume * 0.95f);
+        return true;
     }
 
     public void PlayLand()
@@ -410,7 +496,8 @@ public class WeaponAudioSystem : MonoBehaviour
         AudioClip clip = landClip != null ? landClip : footstepConcreteClip;
         if (clip != null && _footstepAudioSource != null)
         {
-            _footstepAudioSource.pitch = Random.Range(0.92f, 0.98f);
+            _baseFootstepPitch = Random.Range(0.92f, 0.98f);
+            _footstepAudioSource.pitch = _baseFootstepPitch * SlowMotionController.CurrentAudioPitch;
             _footstepAudioSource.PlayOneShot(clip, footstepVolume * 1.2f);
         }
     }
@@ -425,7 +512,9 @@ public class WeaponAudioSystem : MonoBehaviour
 
         if (hitCollider != null)
         {
-            if (hitCollider.CompareTag("Enemy") || hitCollider.name.ToLower().Contains("enemy") || hitCollider.name.ToLower().Contains("zombie"))
+            if (hitCollider.GetComponentInParent<EnemyHealth>() != null
+                || hitCollider.name.ToLower().Contains("enemy")
+                || hitCollider.name.ToLower().Contains("zombie"))
             {
                 clip = impactFleshClip != null ? impactFleshClip : impactConcreteClip;
             }
@@ -456,11 +545,14 @@ public class WeaponAudioSystem : MonoBehaviour
 
         if (clip != null && _impactSources != null && _impactSources.Length > 0)
         {
-            var src = _impactSources[_currentImpactIndex];
-            _currentImpactIndex = (_currentImpactIndex + 1) % IMPACT_POOL_SIZE;
+            int impactSlot = _currentImpactIndex;
+            var src = _impactSources[impactSlot];
+            _currentImpactIndex = (impactSlot + 1) % IMPACT_POOL_SIZE;
 
             src.transform.position = hitPoint + normal * 0.05f;
-            src.pitch = Random.Range(0.95f, 1.08f);
+            float basePitch = Random.Range(0.95f, 1.08f);
+            _baseImpactPitches[impactSlot] = basePitch;
+            src.pitch = basePitch * SlowMotionController.CurrentAudioPitch;
             src.PlayOneShot(clip, impactVolume);
         }
     }
