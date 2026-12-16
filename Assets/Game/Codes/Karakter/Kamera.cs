@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 /// <summary>
 /// FPS Kamera Bakış Kontrolcüsü (First Person Shooter Camera Look)
@@ -6,6 +7,7 @@ using UnityEngine;
 /// Dikey bakış (Pitch) kamerada, yatay bakış (Yaw) karakter gövdesinde uygulanır.
 /// Procedural kamera efektleri (Sarsıntı, Geri Tepme, Head Bob) CameraShake bileşeninde LateUpdate'te uygulanır.
 /// </summary>
+[DefaultExecutionOrder(-100)]
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Camera))]
 public class FPSCamera : MonoBehaviour
@@ -48,11 +50,17 @@ public class FPSCamera : MonoBehaviour
     public float fieldOfView = 75f;
 
     private Camera cam;
+    private Rigidbody _bodyRb;
 
-    // Kameranın dikey açısını (Pitch) tutan değişken
+    // Kameranın dikey açısını (Pitch) ve gövdenin yatay açısını (Yaw) bağımsız tutan değişkenler
     private float xRotation = 0f;
+    private float yRotation = 0f;
 
     public float CurrentPitch => xRotation;
+    public float CurrentYaw => yRotation;
+    public float CurrentLocalYawOffset => oyuncuGovdesi != null ? Mathf.DeltaAngle(oyuncuGovdesi.eulerAngles.y, yRotation) : 0f;
+    public Vector3 PlanarForward => Quaternion.Euler(0f, yRotation, 0f) * Vector3.forward;
+    public Vector3 PlanarRight => Quaternion.Euler(0f, yRotation, 0f) * Vector3.right;
 
     /// <summary>
     /// Bu karede kameraya uygulanan gercek donus miktari (X: yatay/Yaw derece, Y: dikey/Pitch yukari pozitif derece)
@@ -79,6 +87,10 @@ public class FPSCamera : MonoBehaviour
     private void Awake()
     {
         fareYumusatma = false;
+        if (QualitySettings.maxQueuedFrames > 1)
+        {
+            QualitySettings.maxQueuedFrames = 1;
+        }
         cam = GetComponent<Camera>();
         if (cam != null)
         {
@@ -111,19 +123,37 @@ public class FPSCamera : MonoBehaviour
                 }
             }
         }
+
+        CacheBodyRigidbody();
+        SyncYawFromBody();
     }
 
     private void Start()
     {
+        CacheBodyRigidbody();
         if (otomatikImlecKilitle)
         {
             LockCursor();
         }
 
-        // Mevcut dikey açıyı oku ve sınırla
+        // Mevcut dikey ve yatay açıyı oku ve sınırla
         xRotation = transform.localEulerAngles.x;
         if (xRotation > 180f) xRotation -= 360f;
         xRotation = Mathf.Clamp(xRotation, minDikeyAci, maxDikeyAci);
+        SyncYawFromBody();
+    }
+
+    private void CacheBodyRigidbody()
+    {
+        if (oyuncuGovdesi != null && _bodyRb == null)
+        {
+            _bodyRb = oyuncuGovdesi.GetComponent<Rigidbody>();
+        }
+    }
+
+    private void FixedUpdate()
+    {
+        ApplyBodyYawPhysics();
     }
 
     private void Update()
@@ -169,13 +199,33 @@ public class FPSCamera : MonoBehaviour
             || Time.timeScale <= 0.0001f
             || (Player1.Instance != null && Player1.Instance.IsDead))
         {
-            transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+            ApplyCameraLocalRotation();
             LastLookDelta = Vector2.zero;
             return;
         }
 
-        float rawMouseX = Input.GetAxisRaw("Mouse X");
-        float rawMouseY = Input.GetAxisRaw("Mouse Y");
+        float rawMouseX;
+        float rawMouseY;
+        Mouse mouse = Mouse.current;
+        if (mouse != null)
+        {
+            Vector2 rawDelta = mouse.delta.ReadValue();
+            // Unity Legacy InputManager (sensitivity 0.1) ile birebir ayni hassasiyet olcegi (0.05) + sifir Windows ivmesi (Raw Input)
+            rawMouseX = rawDelta.x * 0.05f;
+            rawMouseY = rawDelta.y * 0.05f;
+        }
+        else
+        {
+            rawMouseX = Input.GetAxisRaw("Mouse X");
+            rawMouseY = Input.GetAxisRaw("Mouse Y");
+        }
+
+        if (Mathf.Approximately(rawMouseX, 0f) && Mathf.Approximately(rawMouseY, 0f))
+        {
+            ApplyCameraLocalRotation();
+            LastLookDelta = Vector2.zero;
+            return;
+        }
 
         // Sway sistemleri için kare süresi (kamera hassasiyetine kesinlikle etki etmez)
         float scaledDt = Mathf.Clamp(Time.deltaTime, 0.0001f, 0.033f);
@@ -198,19 +248,51 @@ public class FPSCamera : MonoBehaviour
         fareX = Mathf.Clamp(fareX, -90f, 90f);
         fareY = Mathf.Clamp(fareY, -90f, 90f);
 
-        // 1. Dikey Bakış (Pitch): Sadece Kamera döner
+        // 1. Dikey Bakış (Pitch) + Anlık Alt-Kare Yatay Ofset (Rigidbody Interpolation'ı bozmadan 1:1 tepki verir)
         float prevPitch = xRotation;
         xRotation -= fareY;
         xRotation = Mathf.Clamp(xRotation, minDikeyAci, maxDikeyAci);
-        transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
 
         float appliedPitch = prevPitch - xRotation;
         LastLookDelta = new Vector2(fareX, appliedPitch);
 
-        // 2. Yatay Bakış (Yaw): Karakterin GÖVDESİ döner
+        // 2. Yatay Bakış (Yaw): Birikim yRotation'da tutulur, gövde ise FixedUpdate'te MoveRotation ile döner
+        yRotation = Mathf.Repeat(yRotation + fareX, 360f);
+        ApplyCameraLocalRotation();
+    }
+
+    public void SetYaw(float yawDegrees)
+    {
+        yRotation = Mathf.Repeat(yawDegrees, 360f);
+        ApplyCameraLocalRotation();
+    }
+
+    public void SyncYawFromBody()
+    {
         if (oyuncuGovdesi != null)
         {
-            oyuncuGovdesi.Rotate(Vector3.up * fareX);
+            yRotation = Mathf.Repeat(oyuncuGovdesi.eulerAngles.y, 360f);
+        }
+    }
+
+    private void ApplyCameraLocalRotation()
+    {
+        transform.localRotation = Quaternion.Euler(xRotation, CurrentLocalYawOffset, 0f);
+    }
+
+    private void ApplyBodyYawPhysics()
+    {
+        if (oyuncuGovdesi == null) return;
+        CacheBodyRigidbody();
+        Quaternion targetRot = Quaternion.Euler(0f, yRotation, 0f);
+        if (_bodyRb != null)
+        {
+            _bodyRb.angularVelocity = Vector3.zero;
+            _bodyRb.MoveRotation(targetRot);
+        }
+        else
+        {
+            oyuncuGovdesi.rotation = targetRot;
         }
     }
 
@@ -221,7 +303,18 @@ public class FPSCamera : MonoBehaviour
     {
         xRotation -= climbAmount;
         xRotation = Mathf.Clamp(xRotation, minDikeyAci, maxDikeyAci);
-        transform.localRotation = Quaternion.Euler(xRotation, 0f, 0f);
+        ApplyCameraLocalRotation();
+    }
+
+    /// <summary>
+    /// Kalıcı ateş geri tepmesi (Pitch yukarı pozitif, Yaw sağa pozitif - derece).
+    /// Bakış açısını doğrudan günceller; crosshair yeni hedefte kalır.
+    /// </summary>
+    public void AddAimKick(float pitchUpDeg, float yawRightDeg)
+    {
+        xRotation = Mathf.Clamp(xRotation - pitchUpDeg, minDikeyAci, maxDikeyAci);
+        yRotation = Mathf.Repeat(yRotation + yawRightDeg, 360f);
+        ApplyCameraLocalRotation();
     }
 
     public void SetFieldOfView(float newFov)

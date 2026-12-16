@@ -1103,31 +1103,7 @@ public class EnemyVisualBridge : MonoBehaviour
 
     public void FlashHit(Color? overrideColor = null, float duration = -1f)
     {
-        if (_renderers == null || _renderers.Length == 0)
-        {
-            _renderers = GetComponentsInChildren<Renderer>(true);
-        }
-
-        Color flash = overrideColor ?? hitFlashColor;
-        _flashTimer = duration > 0f ? duration : hitFlashDuration;
-
-        Color boostedTint = new Color(
-            Mathf.Clamp(flash.r * 2.5f, 0f, 3.0f),
-            flash.g * 0.35f,
-            flash.b * 0.35f,
-            1f);
-
-        _flashBlock.Clear();
-        _flashBlock.SetColor(BaseColorId, boostedTint);
-        _flashBlock.SetColor(ColorId, boostedTint);
-        _flashBlock.SetColor(EmissionColorId, flash * 1.6f);
-
-        for (int i = 0; i < _renderers.Length; i++)
-        {
-            Renderer r = _renderers[i];
-            if (r == null || r is ParticleSystemRenderer || r == telegraphRenderer) continue;
-            r.SetPropertyBlock(_flashBlock);
-        }
+        _flashTimer = 0f;
     }
 
     private void ClearHitFlash()

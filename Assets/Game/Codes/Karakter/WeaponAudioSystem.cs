@@ -421,7 +421,7 @@ public class WeaponAudioSystem : MonoBehaviour
         }
         _wasGrounded = isGrounded;
 
-        if (PlayerSlideController.IsSlidingActive || PlayerWallRunController.IsWallRunningActive) return;
+        if (PlayerSlideController.IsSlidingActive) return;
 
         if (!isGrounded || horizontalSpeed < 0.8f) return;
 
@@ -477,6 +477,11 @@ public class WeaponAudioSystem : MonoBehaviour
             float vol = footstepVolume * (isSprinting ? 1.15f : 0.85f);
             _footstepAudioSource.PlayOneShot(clip, vol);
         }
+
+        if (EnemyBloodVFXSystem.Instance != null)
+        {
+            EnemyBloodVFXSystem.Instance.NotifyPlayerFootstep(transform.position, transform.forward, groundCol);
+        }
     }
 
     public bool PlayWallFootstep(Collider wallCol)
@@ -499,6 +504,11 @@ public class WeaponAudioSystem : MonoBehaviour
             _baseFootstepPitch = Random.Range(0.92f, 0.98f);
             _footstepAudioSource.pitch = _baseFootstepPitch * SlowMotionController.CurrentAudioPitch;
             _footstepAudioSource.PlayOneShot(clip, footstepVolume * 1.2f);
+        }
+
+        if (EnemyBloodVFXSystem.Instance != null)
+        {
+            EnemyBloodVFXSystem.Instance.NotifyPlayerFootstep(transform.position, transform.forward, null);
         }
     }
 

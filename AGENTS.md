@@ -64,3 +64,41 @@ Ana sahne: `Assets/Scenes/SampleScene.unity`.
    - Tanım yeri: [.agents/agents/qa-tester.md](file:///c:/Users/perfecTR/korku/.agents/agents/qa-tester.md) (salt-okunur, dosyalara dokunmaz).
    - Çoklu dosya/mekanik içeren güncellemelerden veya büyük GitHub push'larından önce `qa-tester` alt ajanını çalıştır (tercihen çapraz modelle: kodu Gemini yazdıysa `Claude Sonnet/Opus` ile incelet); bulguları önem derecesine göre (**Kritik / Orta / Küçük**) raporlar. Token tasarrufu için 1-2 satırlık ufak tweakslerde çağırma.
 5. **Dil ve Üslup:** Kullanıcıya samimi, net ve kısa Türkçe ("kanka") ile yanıt ver.
+6. **Proaktif Öneri & Daha İyi Yöntem Kuralı:** Kullanıcı bir fikri "şu işi şöyle yap" diye istediğinde, eğer o işi daha temiz, hızlı, kaliteli veya tasarım açısından daha doğru yapmanın bir yolu biliniyorsa bunu uygulamadan önce (veya yanında) mutlaka önerip kullanıcıya sor; körü körüne ilk söylenen yola saplanma.
+
+---
+
+## 4. Not Alınan Kitaplar & Kaynaklar
+
+- **Şu an okunanlar:**
+  - *Blood, Sweat, and Pixels (Kan, Ter ve Pikseller)* — Jason Schreier
+  - *Never Split the Difference* — Chris Voss (İngilizce)
+- **Sıradakiler (Oyun Hissiyatı & Pazarlama):**
+  - *Show Your Work! (İşini Göster)* — Austin Kleon *(anonim içerik paylaşımı & kitle oluşturma)*
+  - *Contagious (Bulaşıcı)* — Jonah Berger *(kısa klipler & fikirlerin paylaşılabilirliği)*
+  - *Game Feel* — Steve Swink *(vuruş hissi, kamera/silah tepmesi, hareket ağırlığı)*
+  - *Level Up!* — Scott Rogers *(oda/bölüm tasarımı & tempo)*
+  - Steam pazarlama blogu: `howtomarketagame.com` (Chris Zukowski)
+
+---
+
+## 5. Aktif Yapılacaklar Listesi
+
+- **Silah, Kamera & Animasyonlar:**
+  - Kamera sarsıntıları / ekran titreşimleri ve yürüyüş/aksiyon kamera hareketleri (prosedürel kod yerine **animasyonla** yapılacak).
+  - Pistol Running ve Sprint kamera/el animasyonlarının birlikte revize edilmesi.
+  - Tüm silah animasyonlarının baştan elden geçirilmesi ve animasyon sürelerinin ayarlanması.
+  - Dual (Çift El) modu ve hâlâ ele oturtulacak silahların hizalanması.
+  - Kamera sway & crosshair sway düzeltmeleri.
+  - Reload'da fiziksel yere düşen şarjör + 3D fırlayan mermi kovanları.
+- **Çekirdek Oynanış & Mekanikler:**
+  - Door Breach (kapı tekmeleme / odaya dalma).
+  - Silah Fırlatma / Gun Throw (mermi bitince veya tek tuşla silahı düşmanın kafasına fırlatıp sersemletme).
+- **Gore & Düşman Sistemleri:**
+  - Blender Gore Kitbash (masaüstündeki paketle yarım patlak SWAT kafası + üniformalı kopuk kol/el/bacak/ayak).
+  - Gore Test Arenasında (`[F4]` + `[G]`) boyut/rotasyon/konum ince ayarları.
+  - Yeni ölüm & can çekişme animasyonları (mevcut agoni sadece uzuv kopunca; normal ölümlere ayrı can çekişme).
+  - *(Opsiyonel fikir)* Canlıyken mermi noktasında kıyafet oyulması + iç kemik/kafatası/beyin görünmesi (Left 4 Dead 2 tarzı).
+- **Harita, Asset & Yayın:**
+  - İlk 2 oynanabilir oda (Ofis → Yeraltı Sığınağı vertical slice) + 16 Aralık indiriminde ses & efekt paketlerinin entegrasyonu → anonim kısa klipler & Steam sayfası.
+  - Kendi FPS modüllerini (3. parti gore/kan hariç) Asset Store paketine dönüştürme.

@@ -38,11 +38,12 @@ public class PauseMenuUI : MonoBehaviour
     private static readonly int[] TargetFpsValues = { -1, 60, 120, 144, 240 };
     private static readonly string[] TargetFpsLabels = { "Unlimited", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
 
-    // Bottom-up order (0 = bottom-most, 4 = top of bottom-up stack)
+    // Bottom-up order (0 = bottom-most, 5 = top of bottom-up stack)
     private static readonly string[] NavLabels =
     {
         "✕  QUIT GAME",
         "↻  RESTART LEVEL",
+        "🏟️  GORE TEST ARENA",
         "⌨  CONTROLS",
         "⚙  SETTINGS",
         "▶  RESUME"
@@ -59,15 +60,17 @@ public class PauseMenuUI : MonoBehaviour
     private bool _pendingResume = false;
     private bool _pendingRestart = false;
     private bool _pendingQuit = false;
+    private bool _pendingToggleArena = false;
     private bool _pendingSaveAndBack = false;
     private bool _pendingResetDefaults = false;
     private bool _hasPendingView = false;
     private PauseView _pendingView = PauseView.Main;
 
     // Hover & panel animation state
-    private readonly float[] _navHoverBlend = new float[5];
+    private readonly float[] _navHoverBlend = new float[6];
     private int _lastHoveredNavIndex = -1;
     private float _menuFadeIn = 0f;
+    private float _sidebarSlideT = 0f;
 
     // Blur capture state (differential: chromatic blur on right, deep frosted blur on left)
     private Texture2D _lightBlurBackdropTex;
@@ -306,12 +309,15 @@ public class PauseMenuUI : MonoBehaviour
         {
             float udt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
             _menuFadeIn = Mathf.MoveTowards(_menuFadeIn, 1f, udt * 6.5f);
+            _sidebarSlideT = !_capturingBackdrop
+                ? Mathf.MoveTowards(_sidebarSlideT, 1f, udt / 0.28f)
+                : 0f;
 
             for (int i = 0; i < _navHoverBlend.Length; i++)
             {
                 bool activeViewHighlight =
-                    (i == 3 && _currentView == PauseView.Settings) ||
-                    (i == 2 && _currentView == PauseView.Controls);
+                    (i == 4 && _currentView == PauseView.Settings) ||
+                    (i == 3 && _currentView == PauseView.Controls);
                 float target = (_lastHoveredNavIndex == i || activeViewHighlight) ? 1f : 0f;
                 _navHoverBlend[i] = Mathf.MoveTowards(_navHoverBlend[i], target, udt * 10f);
             }
@@ -365,6 +371,14 @@ public class PauseMenuUI : MonoBehaviour
             return;
         }
 
+        if (_pendingToggleArena)
+        {
+            ClearPendingActions();
+            ResumeGame();
+            GoreTestArenaController.EnsureInstance().ToggleArena();
+            return;
+        }
+
         if (_pendingRestart)
         {
             ClearPendingActions();
@@ -407,6 +421,7 @@ public class PauseMenuUI : MonoBehaviour
         _pendingResume = false;
         _pendingRestart = false;
         _pendingQuit = false;
+        _pendingToggleArena = false;
         _pendingSaveAndBack = false;
         _pendingResetDefaults = false;
         _hasPendingView = false;
@@ -434,6 +449,7 @@ public class PauseMenuUI : MonoBehaviour
         _isPaused = true;
         _currentView = PauseView.Main;
         _menuFadeIn = 0f;
+        _sidebarSlideT = 0f;
         ClearPendingActions();
         ResetHoverState();
 
@@ -463,6 +479,7 @@ public class PauseMenuUI : MonoBehaviour
 
         _isPaused = false;
         _currentView = PauseView.Main;
+        _sidebarSlideT = 0f;
         ResetHoverState();
         LastResumeFrame = Time.frameCount;
 
@@ -494,6 +511,7 @@ public class PauseMenuUI : MonoBehaviour
         DestroyBlurredBackdrop();
         _isPaused = false;
         _currentView = PauseView.Main;
+        _sidebarSlideT = 0f;
         ClearPendingActions();
         ResetHoverState();
         Time.timeScale = 1f;
@@ -513,6 +531,7 @@ public class PauseMenuUI : MonoBehaviour
 
         _isPaused = false;
         _currentView = PauseView.Main;
+        _sidebarSlideT = 0f;
         ResetHoverState();
         LastResumeFrame = Time.frameCount;
         AudioListener.pause = false;
@@ -705,6 +724,7 @@ public class PauseMenuUI : MonoBehaviour
         {
             if (rawScreen != null) Destroy(rawScreen);
             _capturingBackdrop = false;
+            _sidebarSlideT = 0f;
             _blurCoroutine = null;
         }
     }
@@ -909,12 +929,14 @@ public class PauseMenuUI : MonoBehaviour
         {
             _crosshair.SaveSettings();
         }
+        WeaponMotionBlurSettings.Save();
     }
 
     private void ResetSettingsToDefaults()
     {
         _settings = new PauseSettingsData();
         ApplyPersistentSettings();
+        WeaponMotionBlurSettings.ResetToDefaults();
 
         if (_fpsCamera != null)
         {
@@ -962,15 +984,23 @@ public class PauseMenuUI : MonoBehaviour
         Color prevColor = GUI.color;
         Color prevBg = GUI.backgroundColor;
 
-        // 1. Color-only chromatic blur on right side + deep frosted blur behind left platform
+        // 1. Color-only chromatic blur on right side + deep frosted blur wiping cleanly with sliding left platform
         float sidebarWidth = GetSidebarWidth();
+        float slideT = Mathf.Clamp01(_sidebarSlideT);
+        float easedSlide = 1f - Mathf.Pow(1f - slideT, 3f);
+        float platformX = Mathf.Lerp(-sidebarWidth, 0f, easedSlide);
+        float visibleSidebarW = Mathf.Clamp(platformX + sidebarWidth, 0f, sidebarWidth);
+
         GUI.color = Color.white;
         if (_lightBlurBackdropTex != null)
         {
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _lightBlurBackdropTex, ScaleMode.StretchToFill);
-            if (_heavyBlurSidebarTex != null)
+            if (_heavyBlurSidebarTex != null && visibleSidebarW > 0.5f)
             {
-                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _heavyBlurSidebarTex, ScaleMode.StretchToFill);
+                GUI.DrawTextureWithTexCoords(
+                    new Rect(0f, 0f, visibleSidebarW, Screen.height),
+                    _heavyBlurSidebarTex,
+                    new Rect(0f, 0f, visibleSidebarW / Mathf.Max(1f, Screen.width), 1f));
             }
         }
         else
@@ -978,11 +1008,11 @@ public class PauseMenuUI : MonoBehaviour
             GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _fallbackBackdropTex);
         }
 
-        // 2. Distinct, sharply separated dark frosted left platform (GTA 6 style)
-        GUI.DrawTexture(new Rect(0f, 0f, sidebarWidth, Screen.height), _leftPlatformFillTex, ScaleMode.StretchToFill);
+        // 2. Distinct, sharply separated dark frosted left platform sliding in from left edge (GTA 6 style)
+        GUI.DrawTexture(new Rect(platformX, 0f, sidebarWidth, Screen.height), _leftPlatformFillTex, ScaleMode.StretchToFill);
 
-        // 3. Minimal top-left header inside left platform (clean custom transparent logo only)
-        float headerX = 28f;
+        // 3. Minimal top-left header inside sliding left platform (clean custom transparent logo only)
+        float headerX = platformX + 28f;
         float headerY = 34f;
         float navStartY;
         if (_logoTex != null)
@@ -1000,8 +1030,8 @@ public class PauseMenuUI : MonoBehaviour
             navStartY = headerY + 72f;
         }
 
-        // 4. Left-aligned, top-down navigation items immediately below logo
-        DrawNavigation(sidebarWidth, navStartY);
+        // 4. Left-aligned, top-down navigation items sliding with left platform
+        DrawNavigation(platformX, sidebarWidth, navStartY);
 
         // 5. Right-side detail panel when SETTINGS or CONTROLS is open
         if (_currentView != PauseView.Main)
@@ -1020,7 +1050,7 @@ public class PauseMenuUI : MonoBehaviour
         GUI.color = prevColor;
     }
 
-    private void DrawNavigation(float sidebarWidth, float startY)
+    private void DrawNavigation(float platformX, float sidebarWidth, float startY)
     {
         const float itemHeight = 44f;
         const float itemSpacing = 6f;
@@ -1030,12 +1060,12 @@ public class PauseMenuUI : MonoBehaviour
         Vector2 mouseGuiPos = Event.current.mousePosition;
         int hoveredNow = -1;
 
-        // Top-down directly below logo: RESUME (4) -> SETTINGS (3) -> CONTROLS (2) -> RESTART LEVEL (1) -> QUIT GAME (0)
+        // Top-down directly below logo: RESUME (5) -> SETTINGS (4) -> CONTROLS (3) -> GORE TEST ARENA (2) -> RESTART LEVEL (1) -> QUIT GAME (0)
         for (int displayRow = 0; displayRow < NavLabels.Length; displayRow++)
         {
             int i = (NavLabels.Length - 1) - displayRow;
             float y = startY + (displayRow * (itemHeight + itemSpacing));
-            Rect itemRect = new Rect(railPaddingLeft, y, itemWidth, itemHeight);
+            Rect itemRect = new Rect(platformX + railPaddingLeft, y, itemWidth, itemHeight);
 
             bool isHover = itemRect.Contains(mouseGuiPos);
             if (isHover)
@@ -1061,9 +1091,12 @@ public class PauseMenuUI : MonoBehaviour
 
                 _navLabelStyle.normal.textColor = labelCol;
                 GUI.color = Color.white;
+                string navText = (i == 2 && GoreTestArenaController.IsPlayerInArena)
+                    ? "🔙  EXIT GORE ARENA"
+                    : NavLabels[i];
                 GUI.Label(
                     new Rect(itemRect.x + slideX, itemRect.y, itemRect.width - slideX, itemRect.height),
-                    NavLabels[i],
+                    navText,
                     _navLabelStyle);
             }
 
@@ -1090,16 +1123,19 @@ public class PauseMenuUI : MonoBehaviour
     {
         switch (navIndex)
         {
-            case 4: // RESUME
+            case 5: // RESUME
                 _pendingResume = true;
                 break;
-            case 3: // SETTINGS
+            case 4: // SETTINGS
                 _pendingView = (_currentView == PauseView.Settings) ? PauseView.Main : PauseView.Settings;
                 _hasPendingView = true;
                 break;
-            case 2: // CONTROLS
+            case 3: // CONTROLS
                 _pendingView = (_currentView == PauseView.Controls) ? PauseView.Main : PauseView.Controls;
                 _hasPendingView = true;
+                break;
+            case 2: // GORE TEST ARENA
+                _pendingToggleArena = true;
                 break;
             case 1: // RESTART LEVEL
                 _pendingRestart = true;
@@ -1324,6 +1360,30 @@ public class PauseMenuUI : MonoBehaviour
                 GUILayout.FlexibleSpace();
                 GUILayout.EndHorizontal();
             }
+
+            GUILayout.Space(6f);
+            bool wmbOn = WeaponMotionBlurSettings.Enabled;
+            bool newWmbOn = GUILayout.Toggle(wmbOn, "  Weapon Motion Blur (CoD MW)", _toggleStyle, GUILayout.Height(24f));
+            if (newWmbOn != wmbOn)
+            {
+                WeaponMotionBlurSettings.Enabled = newWmbOn;
+                _settingsDirty = true;
+                PlayClickSound(isBack: false);
+            }
+
+            GUI.enabled = newWmbOn;
+            float wmbInt = WeaponMotionBlurSettings.Intensity;
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Weapon Blur Intensity", _labelStyle, GUILayout.Width(190f));
+            float newWmbInt = GUILayout.HorizontalSlider(wmbInt, 0f, 2.0f);
+            GUILayout.Label($"{Mathf.RoundToInt(newWmbInt * 100f)}%", _valueLabelStyle, GUILayout.Width(54f));
+            GUILayout.EndHorizontal();
+            if (Mathf.Abs(newWmbInt - wmbInt) > 0.004f)
+            {
+                WeaponMotionBlurSettings.Intensity = newWmbInt;
+                _settingsDirty = true;
+            }
+            GUI.enabled = true;
         }
         GUILayout.EndVertical();
 
@@ -1385,7 +1445,7 @@ public class PauseMenuUI : MonoBehaviour
         DrawKeyRow("W  A  S  D", "Move");
         DrawKeyRow("LEFT SHIFT", "Sprint");
         DrawKeyRow("SHIFT + C", "Slide (While Sprinting)");
-        DrawKeyRow("SPACE", "Jump / Wall-Run / Air Jump");
+        DrawKeyRow("SPACE", "Jump");
         DrawKeyRow("Q", "Slow-Motion (Bullet Time)");
 
         GUILayout.Space(10f);

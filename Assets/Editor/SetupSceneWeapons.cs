@@ -33,12 +33,6 @@ public static class SetupSceneWeapons
                     var sway = Object.FindFirstObjectByType<WeaponSwaySystem>();
                     if (sway != null)
                     {
-                        var wallRunCtrl = sway.GetComponent<PlayerWallRunController>() ?? Object.FindFirstObjectByType<PlayerWallRunController>();
-                        if (wallRunCtrl == null)
-                        {
-                            wallRunCtrl = sway.gameObject.AddComponent<PlayerWallRunController>();
-                        }
-
                         var kickCtrl = sway.GetComponent<PlayerKickController>() ?? Object.FindFirstObjectByType<PlayerKickController>();
                         if (kickCtrl == null)
                         {
@@ -63,12 +57,10 @@ public static class SetupSceneWeapons
                         }
                         if (moveCtrl != null) EditorUtility.SetDirty(moveCtrl);
                         if (slideCtrl != null) EditorUtility.SetDirty(slideCtrl);
-                        if (wallRunCtrl != null) EditorUtility.SetDirty(wallRunCtrl);
                         if (kickCtrl != null) EditorUtility.SetDirty(kickCtrl);
                         if (slowMoCtrl != null) EditorUtility.SetDirty(slowMoCtrl);
                         if (playerComp != null)
                         {
-                            playerComp.WallRunController = wallRunCtrl;
                             playerComp.KickController = kickCtrl;
                             EditorUtility.SetDirty(playerComp);
                         }
@@ -126,7 +118,6 @@ public static class SetupSceneWeapons
                     {
                         if (audioSys == null) audioSys = host.GetComponent<WeaponAudioSystem>() ?? host.AddComponent<WeaponAudioSystem>();
                         var slideCtrl = host.GetComponent<PlayerSlideController>() ?? Object.FindFirstObjectByType<PlayerSlideController>() ?? host.AddComponent<PlayerSlideController>();
-                        var wallRunCtrl = host.GetComponent<PlayerWallRunController>() ?? Object.FindFirstObjectByType<PlayerWallRunController>() ?? host.AddComponent<PlayerWallRunController>();
                         var kickCtrl = host.GetComponent<PlayerKickController>() ?? Object.FindFirstObjectByType<PlayerKickController>() ?? host.AddComponent<PlayerKickController>();
                         var slowMoCtrl = host.GetComponent<SlowMotionController>() ?? Object.FindFirstObjectByType<SlowMotionController>() ?? host.AddComponent<SlowMotionController>();
                         var combatUi = host.GetComponent<CombatFeedbackUI>() ?? Object.FindFirstObjectByType<CombatFeedbackUI>() ?? host.AddComponent<CombatFeedbackUI>();
@@ -136,7 +127,6 @@ public static class SetupSceneWeapons
 
                         if (audioSys != null) EditorUtility.SetDirty(audioSys);
                         if (slideCtrl != null) EditorUtility.SetDirty(slideCtrl);
-                        if (wallRunCtrl != null) EditorUtility.SetDirty(wallRunCtrl);
                         if (kickCtrl != null) EditorUtility.SetDirty(kickCtrl);
                         if (slowMoCtrl != null) EditorUtility.SetDirty(slowMoCtrl);
                         if (combatUi != null) EditorUtility.SetDirty(combatUi);
@@ -144,7 +134,6 @@ public static class SetupSceneWeapons
                         {
                             playerComp.AudioSystem = audioSys;
                             playerComp.SlideController = slideCtrl;
-                            playerComp.WallRunController = wallRunCtrl;
                             playerComp.KickController = kickCtrl;
                             playerComp.SlowMoController = slowMoCtrl;
                             playerComp.AudioUI = audioUi;

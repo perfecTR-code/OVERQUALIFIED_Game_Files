@@ -298,9 +298,15 @@ public class PrototypeArenaManager : MonoBehaviour
                     rb.angularVelocity = Vector3.zero;
                 }
                 rb.position = spawn.position;
+                rb.rotation = spawn.rotation;
             }
             player.transform.SetPositionAndRotation(spawn.position, spawn.rotation);
             Physics.SyncTransforms();
+            FPSCamera fpsCam = player.GetComponentInChildren<FPSCamera>(true);
+            if (fpsCam != null)
+            {
+                fpsCam.SyncYawFromBody();
+            }
             player.Heal(999f);
         }
 

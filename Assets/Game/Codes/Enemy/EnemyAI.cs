@@ -134,6 +134,7 @@ public class EnemyAI : MonoBehaviour
     private float _burstTimer = 0f;
 
     private float _navRepathTimer = 0f;
+    private float _bloodStepDistAccum = 0f;
     private readonly RaycastHit[] _losHitBuffer = new RaycastHit[12];
     private readonly RaycastHit[] _groundHitBuffer = new RaycastHit[8];
     private readonly Collider[] _tripOverlapBuffer = new Collider[12];
@@ -492,10 +493,28 @@ public class EnemyAI : MonoBehaviour
                 break;
         }
 
-        Vector3 instantVel = (transform.position - _prevWorldPos) / Mathf.Max(0.0001f, dt);
+        Vector3 moveDelta = transform.position - _prevWorldPos;
+        Vector3 instantVel = moveDelta / Mathf.Max(0.0001f, dt);
         instantVel = Vector3.ClampMagnitude(instantVel, 14f);
         _currentWorldVelocity = Vector3.Lerp(_currentWorldVelocity, instantVel, Mathf.Clamp01(dt * 18f));
         _prevWorldPos = transform.position;
+
+        if (_state != EnemyState.Idle && _state != EnemyState.Stagger)
+        {
+            float flatStep = new Vector2(moveDelta.x, moveDelta.z).magnitude;
+            if (flatStep > 0.001f && flatStep < 2.0f)
+            {
+                _bloodStepDistAccum += flatStep;
+                if (_bloodStepDistAccum >= 0.85f)
+                {
+                    _bloodStepDistAccum = 0f;
+                    if (EnemyBloodVFXSystem.Instance != null && EnemyBloodVFXSystem.Instance.enableEnemyBloodyFootprints)
+                    {
+                        EnemyBloodVFXSystem.Instance.NotifyEnemyFootstep(GetInstanceID(), transform.position, transform.forward);
+                    }
+                }
+            }
+        }
     }
 
     private void PushLocomotionToVisual(Vector3 worldMoveDir, float speedRatio, bool isAiming)
@@ -978,8 +997,8 @@ public class EnemyAI : MonoBehaviour
             aimTarget = playerCam.transform.position - Vector3.up * 0.25f;
         }
 
-        // Oyuncu kayıyorsa veya duvarda koşuyorsa düşman isabet tahmini zayıflar (hareket ödülü)
-        bool evasiveMove = PlayerSlideController.IsSlidingActive || PlayerWallRunController.IsWallRunningActive;
+        // Oyuncu kayıyorsa düşman isabet tahmini zayıflar (hareket ödülü)
+        bool evasiveMove = PlayerSlideController.IsSlidingActive;
         float dist = Vector3.Distance(muzzlePos, aimTarget);
         float travelTime = dist / Mathf.Max(5f, projectileSpeed);
         Rigidbody playerRb = _targetPlayer.GetComponent<Rigidbody>();

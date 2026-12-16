@@ -59,6 +59,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
     private Vector2 _scrollPos = Vector2.zero;
     private float _saveFeedbackTimer = 0f;
     private string _saveFeedbackMessage = "";
+    private string _startupBaselineJson = "";
 
     // IMGUI Layout/Repaint tutarliligi icin bekletilen UI durum degisiklikleri
     private int _pendingTab = -1;
@@ -85,6 +86,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
+        _startupBaselineJson = ExportToJson();
         SyncSelectedWeaponFromPlayer();
     }
 
@@ -310,6 +312,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
     public void SaveSettings()
     {
         string json = ExportToJson();
+        _startupBaselineJson = json;
         PlayerPrefs.SetString(PrefsKey, json);
         PlayerPrefs.Save();
 
@@ -323,28 +326,17 @@ public class ArmatureDepthTweakUI : MonoBehaviour
     public void ResetToDefaults()
     {
         CacheReferences();
-        armatureDepthOffsetZ = 0f;
-        wallRaiseExtraDepthZ = 0f;
-
-        if (_wallAvoidance != null)
+        string savedJson = PlayerPrefs.HasKey(PrefsKey) ? PlayerPrefs.GetString(PrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedJson))
         {
-            _wallAvoidance.enableWallAvoidance = true;
-            _wallAvoidance.blockFireWhenNearWall = false;
-            _wallAvoidance.showLiveDistanceHud = false;
-            _wallAvoidance.raiseSpeed = 16f;
-            _wallAvoidance.lowerSpeed = 11f;
-            _wallAvoidance.blockFireThreshold = 0.45f;
-            _wallAvoidance.ResetProfilesToDefault();
+            savedJson = _startupBaselineJson;
+        }
+        if (!string.IsNullOrEmpty(savedJson))
+        {
+            ImportFromJson(savedJson);
         }
 
-        string json = ExportToJson();
-        PlayerPrefs.SetString(PrefsKey, json);
-        PlayerPrefs.Save();
-
-#if UNITY_EDITOR
-        UnityEditor.SessionState.SetString(EditorPendingSaveKey, json);
-#endif
-        _saveFeedbackMessage = "✓ Tum ayarlar varsayilana donduruldu!";
+        _saveFeedbackMessage = "✓ Son kaydedilen ayarlara donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 

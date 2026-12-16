@@ -9,7 +9,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class RebuildAllWeaponAnimations
 {
-    private const string SessionKey = "RebuildTriggered_V20";
+    private const string SessionKey = "RebuildTriggered_V36";
     public static bool IsManualRebuildRunning { get; private set; }
 
     static RebuildAllWeaponAnimations()
@@ -37,6 +37,12 @@ public static class RebuildAllWeaponAnimations
         var animSystem = UnityEngine.Object.FindFirstObjectByType<WeaponAnimationSystem>();
         if (animSystem == null) return;
 
+        AnimationClip pistolEquipClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Equip_Fixed.anim");
+        if (pistolEquipClip != null) animSystem.pistolEquip = pistolEquipClip;
+        AnimationClip pistolUnequipClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Unequip_Fixed.anim");
+        if (pistolUnequipClip != null) animSystem.pistolUnequip = pistolUnequipClip;
+        AnimationClip pistolReloadClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Reload_Fixed.anim");
+        if (pistolReloadClip != null) animSystem.pistolReload = pistolReloadClip;
         animSystem.shotgunWalk     = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Sprint_Fixed.anim") ?? animSystem.shotgunWalk;
         animSystem.shotgunRunPrep  = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Prep_Fixed.anim") ?? animSystem.shotgunRunPrep;
         animSystem.shotgunRun      = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Fixed.anim") ?? animSystem.shotgunRun;
@@ -70,7 +76,17 @@ public static class RebuildAllWeaponAnimations
         }
 
         animSystem.AutoLoadClipsIfNull();
+        AnimationClip pistolEquipLoaded = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Equip_Fixed.anim");
+        if (pistolEquipLoaded != null) animSystem.pistolEquip = pistolEquipLoaded;
+        AnimationClip pistolUnequipLoaded = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Unequip_Fixed.anim");
+        if (pistolUnequipLoaded != null) animSystem.pistolUnequip = pistolUnequipLoaded;
         animSystem.shotgunIdle     = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Idle_Fixed.anim") ?? animSystem.shotgunIdle;
+        AnimationClip pistolEquipClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Equip_Fixed.anim");
+        if (pistolEquipClip != null) animSystem.pistolEquip = pistolEquipClip;
+        AnimationClip pistolUnequipClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Unequip_Fixed.anim");
+        if (pistolUnequipClip != null) animSystem.pistolUnequip = pistolUnequipClip;
+        AnimationClip pistolReloadClip = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Pistol_Reload_Fixed.anim");
+        if (pistolReloadClip != null) animSystem.pistolReload = pistolReloadClip;
         animSystem.shotgunWalk     = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Sprint_Fixed.anim") ?? animSystem.shotgunWalk;
         animSystem.shotgunRunPrep  = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Prep_Fixed.anim") ?? animSystem.shotgunRunPrep;
         animSystem.shotgunRun      = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Fixed.anim") ?? animSystem.shotgunRun;
@@ -159,7 +175,8 @@ public static class RebuildAllWeaponAnimations
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Idle.fbx", "Assets/Game/Animations/Pistol_Idle_Fixed.anim", "Pistol_Idle", true, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Fire.fbx", "Assets/Game/Animations/Pistol_Fire_Fixed.anim", "Pistol_Fire", false, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Reload.fbx", "Assets/Game/Animations/Pistol_Reload_Fixed.anim", "Pistol_Reload", false, false),
-        new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Equip.fbx", "Assets/Game/Animations/Pistol_Equip_Fixed.anim", "Pistol_Equip", false, true),
+        new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Equip.fbx", "Assets/Game/Animations/Pistol_Equip_Fixed.anim", "Pistol_Equip", false, false),
+        new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Unequip.fbx", "Assets/Game/Animations/Pistol_Unequip_Fixed.anim", "Pistol_Unequip", false, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Run.fbx", "Assets/Game/Animations/Pistol_Run_Fixed.anim", "Pistol_Run", true, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Pistol_Sprint.fbx", "Assets/Game/Animations/Pistol_Sprint_Fixed.anim", "Pistol_Sprint", true, false),
 
@@ -220,6 +237,20 @@ public static class RebuildAllWeaponAnimations
 
     private static bool TryBuildTask(AnimationBuildTask t, bool forceReimport, out string summary)
     {
+        if (t.FbxPath.EndsWith("Double_Hand_Pistol_Fire.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Reload.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Run.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Sprint.fbx", StringComparison.OrdinalIgnoreCase))
+        {
+            ModelImporter mi = AssetImporter.GetAtPath(t.FbxPath) as ModelImporter;
+            if (mi != null && mi.animationCompression != ModelImporterAnimationCompression.Off)
+            {
+                mi.animationCompression = ModelImporterAnimationCompression.Off;
+                mi.SaveAndReimport();
+                forceReimport = false;
+            }
+        }
+
         if (forceReimport)
         {
             AssetDatabase.ImportAsset(t.FbxPath, ImportAssetOptions.ForceSynchronousImport);
@@ -248,17 +279,18 @@ public static class RebuildAllWeaponAnimations
             if (cb.propertyName.Contains("Scale"))
                 continue;
 
-            if (string.IsNullOrEmpty(cb.path) || cb.path == "Armature" || cb.path.Contains("camera") || cb.path.Contains("IK"))
+            if (!TryRemapTwoHandedPath(cb.path, out string newPath))
                 continue;
 
-            // Position curves: ignore root motion on pose_controller, but preserve shoulder and body positions
+            // Position curves: ignore root motion on pose_controller and translation drift on camera bone,
+            // while preserving shoulder, body and weapon subpart positions
             if (cb.propertyName.Contains("Position"))
             {
-                if (cb.path == "pose_controller" || cb.path.EndsWith("pose_controller"))
+                if (cb.path == "pose_controller" || cb.path.EndsWith("pose_controller")
+                    || newPath == "Armature/camera")
                     continue;
             }
 
-            string newPath = cb.path.StartsWith("Armature/") ? cb.path : "Armature/" + cb.path;
             var curve = AnimationUtility.GetEditorCurve(srcClip, cb);
             if (curve != null && curve.keys.Length > 0)
             {
@@ -312,8 +344,178 @@ public static class RebuildAllWeaponAnimations
             AssetDatabase.CreateAsset(fixedClip, t.AnimPath);
         }
 
+        SyncAnimCameraCurvesJsonIfPresent(fixedClip);
+
         string bridgeInfo = (t.Loop && t.SeamlessBridge > 0.001f) ? $", seamlessBridge: {t.SeamlessBridge:F2}s" : "";
         summary = $"Created {t.AnimPath} with {count} curves (len: {fixedClip.length:F2}s, loop: {t.Loop}, rev: {t.Reverse}{bridgeInfo})";
+        return true;
+    }
+
+    private static float SignedAngleDeg(float deg)
+    {
+        float d = Mathf.Repeat(deg, 360f);
+        return d > 180f ? d - 360f : d;
+    }
+
+    private static void SyncAnimCameraCurvesJsonIfPresent(AnimationClip clip)
+    {
+        if (clip == null || clip.length <= 0.0001f) return;
+
+        AnimationCurve rx = AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve("Armature/camera", typeof(Transform), "m_LocalRotation.x"));
+        AnimationCurve ry = AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve("Armature/camera", typeof(Transform), "m_LocalRotation.y"));
+        AnimationCurve rz = AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve("Armature/camera", typeof(Transform), "m_LocalRotation.z"));
+        AnimationCurve rw = AnimationUtility.GetEditorCurve(clip, EditorCurveBinding.FloatCurve("Armature/camera", typeof(Transform), "m_LocalRotation.w"));
+        if (rx == null || ry == null || rz == null || rw == null) return;
+
+        float fps = clip.frameRate > 1f ? clip.frameRate : 120f;
+        int sampleCount = Mathf.Clamp(Mathf.RoundToInt(clip.length * fps) + 1, 2, 1200);
+        float dur = clip.length;
+
+        Quaternion q0 = new Quaternion(rx.Evaluate(0f), ry.Evaluate(0f), rz.Evaluate(0f), rw.Evaluate(0f)).normalized;
+        Quaternion q0Inv = Quaternion.Inverse(q0);
+        Quaternion restInMainCam = Quaternion.Euler(-90f, 0f, 0f) * q0;
+        Quaternion restInv = Quaternion.Inverse(restInMainCam);
+
+        float[] times = new float[sampleCount];
+        float[] pitch = new float[sampleCount];
+        float[] yaw = new float[sampleCount];
+        float[] roll = new float[sampleCount];
+        float maxAngle = 0f;
+
+        for (int i = 0; i < sampleCount; i++)
+        {
+            float t = (sampleCount > 1) ? (dur * i / (sampleCount - 1)) : 0f;
+            Quaternion qt = new Quaternion(rx.Evaluate(t), ry.Evaluate(t), rz.Evaluate(t), rw.Evaluate(t)).normalized;
+            Quaternion dMain = restInMainCam * (q0Inv * qt) * restInv;
+            float ang = Quaternion.Angle(Quaternion.identity, dMain);
+            if (ang > maxAngle) maxAngle = ang;
+
+            Vector3 e = dMain.eulerAngles;
+            times[i] = t;
+            pitch[i] = SignedAngleDeg(e.x);
+            yaw[i] = SignedAngleDeg(e.y);
+            roll[i] = SignedAngleDeg(e.z);
+        }
+
+        if (maxAngle <= 0.05f) return;
+
+        const string jsonPath = "Assets/Resources/AnimCameraCurves.json";
+        AnimCameraDatabaseData db = null;
+        if (File.Exists(jsonPath))
+        {
+            try
+            {
+                db = JsonUtility.FromJson<AnimCameraDatabaseData>(File.ReadAllText(jsonPath, Encoding.UTF8));
+            }
+            catch
+            {
+                db = null;
+            }
+        }
+        if (db == null) db = new AnimCameraDatabaseData();
+        if (db.clips == null) db.clips = new List<AnimCameraClipData>();
+
+        AnimCameraClipData existing = db.clips.Find(c => c != null && string.Equals(c.clipName, clip.name, StringComparison.OrdinalIgnoreCase));
+        float[] preservedPosX = null;
+        float[] preservedPosY = null;
+        float[] preservedPosZ = null;
+        if (existing != null && existing.times != null && existing.times.Length > 1 && existing.posZ != null && existing.posZ.Length == existing.times.Length)
+        {
+            preservedPosX = ResampleCurveArray(existing.times, existing.posX, times);
+            preservedPosY = ResampleCurveArray(existing.times, existing.posY, times);
+            preservedPosZ = ResampleCurveArray(existing.times, existing.posZ, times);
+        }
+
+        db.clips.RemoveAll(c => c == null || string.Equals(c.clipName, clip.name, StringComparison.OrdinalIgnoreCase));
+        db.clips.Add(new AnimCameraClipData
+        {
+            clipName = clip.name,
+            duration = dur,
+            times = times,
+            pitchDeg = pitch,
+            yawDeg = yaw,
+            rollDeg = roll,
+            posX = preservedPosX,
+            posY = preservedPosY,
+            posZ = preservedPosZ
+        });
+
+        string dir = Path.GetDirectoryName(jsonPath);
+        if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllText(jsonPath, JsonUtility.ToJson(db, true), Encoding.UTF8);
+        AnimatedCameraCurveDatabase.Reload();
+    }
+
+    private static float[] ResampleCurveArray(float[] srcTimes, float[] srcValues, float[] dstTimes)
+    {
+        if (srcTimes == null || srcValues == null || dstTimes == null || srcTimes.Length == 0 || srcValues.Length != srcTimes.Length)
+            return null;
+
+        Keyframe[] keys = new Keyframe[srcTimes.Length];
+        for (int i = 0; i < srcTimes.Length; i++)
+        {
+            keys[i] = new Keyframe(srcTimes[i], srcValues[i]);
+        }
+        AnimationCurve curve = new AnimationCurve(keys);
+        for (int i = 0; i < keys.Length; i++)
+        {
+            curve.SmoothTangents(i, 0f);
+        }
+
+        float[] res = new float[dstTimes.Length];
+        for (int i = 0; i < dstTimes.Length; i++)
+        {
+            res[i] = curve.Evaluate(dstTimes[i]);
+        }
+        return res;
+    }
+
+    private static bool TryRemapTwoHandedPath(string rawPath, out string remappedPath)
+    {
+        remappedPath = null;
+        if (string.IsNullOrEmpty(rawPath) || rawPath == "Armature")
+            return false;
+
+        bool isAnimCameraBone = rawPath == "camera" || rawPath == "Armature/camera";
+        if (!isAnimCameraBone && (rawPath.Contains("camera") || rawPath.Contains("IK")))
+            return false;
+
+        string sub = rawPath.StartsWith("Armature/", StringComparison.Ordinal)
+            ? rawPath.Substring("Armature/".Length)
+            : rawPath;
+
+        int slash = sub.IndexOf('/');
+        string rootSeg = slash >= 0 ? sub.Substring(0, slash) : sub;
+
+        bool isWeaponRoot = rootSeg == "Pistol_L"
+            || rootSeg == "ShotGun_C"
+            || rootSeg == "AK74"
+            || rootSeg == "Bullet_ShotGun_A";
+
+        if (isWeaponRoot)
+        {
+            // İki elli animasyonlarda silah kökünü es geç (FPSWeaponSocket'i ezmesin),
+            // yalnızca mekanik alt parçaları (sürgü, gez, tetik, pompa, sürgü kolu) gerçek el kemiği altına bağla.
+            if (slash < 0)
+                return false;
+
+            bool isAnimatedSubpart = sub == "Pistol_L/Pistol_L_BarrelGuard"
+                || sub == "Pistol_L/Pistol_L_Sight"
+                || sub == "Pistol_L/Pistol_L_Trigger"
+                || sub == "ShotGun_C/ShotGun_C_BarrelGuard"
+                || sub == "ShotGun_C/ShotGun_C_Bolt"
+                || sub == "ShotGun_C/ShotGun_C_Trigger"
+                || sub == "AK74/Bolt"
+                || sub == "AK74/Trigger";
+
+            if (!isAnimatedSubpart)
+                return false;
+
+            remappedPath = "Armature/pose_controller/body/shoulder_L.R/upperarm_L.R/lowerarm_L.R/hand_L.R/" + sub;
+            return true;
+        }
+
+        remappedPath = rawPath.StartsWith("Armature/", StringComparison.Ordinal) ? rawPath : "Armature/" + rawPath;
         return true;
     }
 

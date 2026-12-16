@@ -167,7 +167,6 @@ public class CombatFeedbackUI : MonoBehaviour
     private void TriggerStyleKillToast(bool isHeadshot, bool closeHeal, int weaponId = 0)
     {
         bool sliding = PlayerSlideController.IsSlidingActive;
-        bool wallRunning = PlayerWallRunController.IsWallRunningActive;
         bool slowMo = SlowMotionController.IsActive;
         bool airborne;
         if (PlayerSlideController.Instance != null)
@@ -192,20 +191,8 @@ public class CombatFeedbackUI : MonoBehaviour
         }
         else if (weaponId == PlayerKickController.KickWeaponId)
         {
-            label = wallRunning
-                ? "⚡ WALL-RUN TEKME KILL"
-                : (sliding ? "💨 KAYMA TEKME KILL" : (airborne ? "🦅 HAVADA TEKME KILL" : "🥾 TEKME KILL"));
+            label = sliding ? "💨 KAYMA TEKME KILL" : (airborne ? "🦅 HAVADA TEKME KILL" : "🥾 TEKME KILL");
             col = new Color(1f, 0.50f, 0.15f, 1f);
-        }
-        else if (wallRunning && isHeadshot)
-        {
-            label = "⚡ WALL-RUN HEADSHOT";
-            col = new Color(0.35f, 0.96f, 1f, 1f);
-        }
-        else if (wallRunning)
-        {
-            label = "🏃 WALL-RUN VURUŞU";
-            col = new Color(0.45f, 0.92f, 1f, 1f);
         }
         else if (sliding && isHeadshot)
         {

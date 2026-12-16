@@ -104,9 +104,20 @@ public class EnemyRagdollController : MonoBehaviour
     [Range(0.15f, 2.0f)]
     public float agonyCrawlBlendDuration = 0.75f;
 
-    [Tooltip("Yerde sürünme animasyonu süresi; dolunca tamamen ragdoll'a salar (sn)")]
-    [Range(1.0f, 15.0f)]
-    public float agonyCrawlDuration = 4.5f;
+    [Tooltip("Sürünme / can çekişme süresini minimum eşik üzerinde rastgele belirle")]
+    public bool randomizeAgonyCrawlDuration = true;
+
+    [Tooltip("Can çekişmenin başlamadan hemen bitmemesi için minimum eşik süresi (sn)")]
+    [Range(0.8f, 10.0f)]
+    public float agonyCrawlMinDuration = 2.6f;
+
+    [Tooltip("Yerde sürünme animasyonu maksimum süresi; dolunca tamamen ragdoll'a salar (sn)")]
+    [Range(1.5f, 18.0f)]
+    public float agonyCrawlDuration = 8.0f;
+
+    [Tooltip("Minimum eşik geçildikten sonra bir anda ölüverme olasılığı")]
+    [Range(0f, 1f)]
+    public float agonySuddenDeathChance = 0.45f;
 
     [Tooltip("Sürünme animasyonu boyunca yerde yavaşça sürüklenme hızı (m/s)")]
     [Range(0f, 1.5f)]
@@ -166,9 +177,12 @@ public class EnemyRagdollController : MonoBehaviour
     private bool _agonyCrawlPending = false;
     private float _agonyWaitElapsed = 0f;
     private float _agonyCrawlElapsed = 0f;
+    private float _activeAgonyCrawlTargetDuration = 4.5f;
     private float _agonyCrawlMoveElapsed = 0f;
     private bool _agonyCrawlIsFaceUp = false;
     private float _agonyCrawlNextBloodTime = 0.50f;
+    private Vector3 _lastCrawlBloodPos;
+    private bool _fallBloodSpawned = false;
     private Vector3 _savedHipsWorldPos;
     private float _agonyCrawlGroundY = 0f;
     private float _agonyCrawlTargetHipsHeight = 0.18f;
@@ -650,6 +664,7 @@ public class EnemyRagdollController : MonoBehaviour
         _requiredGroundDuration = groundDuration > 0.1f ? groundDuration : defaultKnockdownDuration;
         _groundSettleTimer = 0f;
         _totalRagdollTimer = 0f;
+        _fallBloodSpawned = false;
         _wallSlamArmed = enableWallSlam;
         _wallSlamWindow = 0.85f;
 
@@ -754,10 +769,63 @@ public class EnemyRagdollController : MonoBehaviour
 
         if (_visual != null)
         {
-            Color flashCol = new Color(1.0f, 0.14f, 0.10f, 1f);
-            _visual.FlashHit(flashCol, 0.08f);
             _visual.SpawnHitSparks(hitPoint, -dir, isHeadshot, dir, weaponId, false);
         }
+
+        Transform targetBone = ResolveVisualBoneForHit(hitBoneRb, hitBoneRb != null ? hitBoneRb.name : "", hitPoint);
+        Vector3 outwardNormal = hitDirection.sqrMagnitude > 0.001f ? -hitDirection.normalized : Vector3.up;
+        EnemyBloodVFXSystem.EnsureInstance().SpawnBodyBulletWound(gameObject, targetBone, hitPoint, outwardNormal);
+    }
+
+    public Transform ResolveVisualBoneForHit(Rigidbody hitBoneRb, string hitBoneName, Vector3 fallbackHitPoint)
+    {
+        if (boneLinks != null)
+        {
+            if (hitBoneRb != null)
+            {
+                for (int i = 0; i < boneLinks.Length; i++)
+                {
+                    if (boneLinks[i].ragBody == hitBoneRb && boneLinks[i].visualBone != null)
+                    {
+                        return boneLinks[i].visualBone;
+                    }
+                }
+            }
+
+            if (!string.IsNullOrEmpty(hitBoneName))
+            {
+                string resolvedName = hitBoneName;
+                if (resolvedName == "Rag_FootL") resolvedName = "Rag_ShinL";
+                else if (resolvedName == "Rag_FootR") resolvedName = "Rag_ShinR";
+
+                for (int i = 0; i < boneLinks.Length; i++)
+                {
+                    if (boneLinks[i].ragBone != null
+                        && boneLinks[i].ragBone.name == resolvedName
+                        && boneLinks[i].visualBone != null)
+                    {
+                        return boneLinks[i].visualBone;
+                    }
+                }
+            }
+
+            Transform closest = null;
+            float bestDistSq = float.MaxValue;
+            for (int i = 0; i < boneLinks.Length; i++)
+            {
+                Transform vb = boneLinks[i].visualBone;
+                if (vb == null) continue;
+                float dSq = (vb.position - fallbackHitPoint).sqrMagnitude;
+                if (dSq < bestDistSq)
+                {
+                    bestDistSq = dSq;
+                    closest = vb;
+                }
+            }
+            if (closest != null) return closest;
+        }
+
+        return hipsBone != null ? hipsBone : transform;
     }
 
     public void ApplyExternalImpulse(Vector3 impulseVelocity, Vector3 hitPoint)
@@ -1026,7 +1094,11 @@ public class EnemyRagdollController : MonoBehaviour
         _agonyElapsed = 0f;
         _agonyWaitElapsed = 0f;
         _agonyCrawlElapsed = 0f;
-        _agonyDuration = Mathf.Clamp(duration, 2.5f, 8.5f);
+        float minDur = Mathf.Max(0.8f, agonyCrawlMinDuration);
+        float maxDur = Mathf.Max(minDur, agonyCrawlDuration);
+        _agonyDuration = randomizeAgonyCrawlDuration
+            ? RollAgonyCrawlTargetDuration()
+            : Mathf.Clamp(duration, minDur, maxDur);
         _agonySeed = UnityEngine.Random.Range(0f, 100f);
         _agonyNextBloodPulseTime = 0.45f;
         _agonyCrawlNextBloodTime = 0.50f;
@@ -1124,8 +1196,10 @@ public class EnemyRagdollController : MonoBehaviour
         _state = RagdollState.BlendingToAgonyCrawl;
         _blendElapsed = 0f;
         _agonyCrawlElapsed = 0f;
+        _activeAgonyCrawlTargetDuration = RollAgonyCrawlTargetDuration();
         _agonyCrawlMoveElapsed = 0f;
-        _agonyCrawlNextBloodTime = 0.45f;
+        _agonyCrawlNextBloodTime = 0.35f;
+        _lastCrawlBloodPos = hipsBone != null ? hipsBone.position : transform.position;
         _agonyCrawlPending = false;
 
         targetAnimator.applyRootMotion = false;
@@ -1324,13 +1398,18 @@ public class EnemyRagdollController : MonoBehaviour
             _wallSlamArmed = false;
             _wallSlamWindow = 0f;
 
+            Vector3 splatPt = hit.distance > 0.001f ? hit.point : _hipsRb.worldCenterOfMass;
+            if (EnemyBloodVFXSystem.Instance != null)
+            {
+                EnemyBloodVFXSystem.Instance.SpawnWallSplatBlood(splatPt, hit.normal, dir);
+            }
+
             if (_health != null && !_health.IsDead && wallSlamBonusDamage > 0.5f)
             {
-                Vector3 pt = hit.distance > 0.001f ? hit.point : _hipsRb.worldCenterOfMass;
                 DamageInfo slamInfo = new DamageInfo
                 {
                     amount = wallSlamBonusDamage,
-                    hitPoint = pt,
+                    hitPoint = splatPt,
                     hitNormal = hit.normal,
                     hitDirection = -hit.normal,
                     impulseForce = 5f,
@@ -1382,6 +1461,14 @@ public class EnemyRagdollController : MonoBehaviour
 
             _totalRagdollTimer += Time.deltaTime;
             float hipsSpeed = _hipsRb != null ? _hipsRb.linearVelocity.magnitude : 0f;
+            if (!_fallBloodSpawned && _totalRagdollTimer >= 0.22f && hipsSpeed <= 2.4f)
+            {
+                _fallBloodSpawned = true;
+                if (_hipsRb != null && EnemyBloodVFXSystem.Instance != null)
+                {
+                    EnemyBloodVFXSystem.Instance.SpawnFallImpactBlood(_hipsRb.position, 0.90f);
+                }
+            }
             if (hipsSpeed <= settleSpeedThreshold || _totalRagdollTimer >= _requiredGroundDuration + 1.5f)
             {
                 _groundSettleTimer += Time.deltaTime;
@@ -1430,12 +1517,18 @@ public class EnemyRagdollController : MonoBehaviour
                 _agonyCrawlMoveElapsed += Time.deltaTime;
                 UpdateAgonyCrawlMovement(Time.deltaTime);
 
-                if (_agonyCrawlElapsed >= _agonyCrawlNextBloodTime)
+                Vector3 curHipsPos = hipsBone != null ? hipsBone.position : transform.position;
+                Vector3 crawlDelta = new Vector3(curHipsPos.x - _lastCrawlBloodPos.x, 0f, curHipsPos.z - _lastCrawlBloodPos.z);
+                bool movedEnoughForBlood = crawlDelta.sqrMagnitude >= (0.22f * 0.22f);
+
+                if (movedEnoughForBlood || _agonyCrawlElapsed >= _agonyCrawlNextBloodTime)
                 {
-                    _agonyCrawlNextBloodTime = _agonyCrawlElapsed + 0.52f;
-                    if (hipsBone != null && EnemyBloodVFXSystem.Instance != null)
+                    _lastCrawlBloodPos = curHipsPos;
+                    _agonyCrawlNextBloodTime = _agonyCrawlElapsed + 0.38f;
+                    if (EnemyBloodVFXSystem.Instance != null)
                     {
-                        EnemyBloodVFXSystem.Instance.SpawnDripDecal(hipsBone.position, 0.85f);
+                        Vector3 trailDir = _agonyCrawlIsFaceUp ? -transform.forward : transform.forward;
+                        EnemyBloodVFXSystem.Instance.SpawnCrawlBloodTrail(curHipsPos, trailDir, 1.0f);
                     }
                     if (_gore != null)
                     {
@@ -1443,12 +1536,31 @@ public class EnemyRagdollController : MonoBehaviour
                     }
                 }
 
-                if (_agonyCrawlElapsed >= Mathf.Max(0.6f, agonyCrawlDuration))
+                if (_agonyCrawlElapsed >= Mathf.Max(0.8f, _activeAgonyCrawlTargetDuration))
                 {
                     CollapseAgonyCrawlToRagdoll();
                 }
             }
         }
+    }
+
+    private float RollAgonyCrawlTargetDuration()
+    {
+        float minDur = Mathf.Max(0.8f, agonyCrawlMinDuration);
+        float maxDur = Mathf.Max(minDur, agonyCrawlDuration);
+        if (!randomizeAgonyCrawlDuration || maxDur <= minDur + 0.05f)
+            return maxDur;
+
+        float r = UnityEngine.Random.value;
+        if (r < agonySuddenDeathChance)
+        {
+            return Mathf.Lerp(minDur, Mathf.Lerp(minDur, maxDur, 0.42f), UnityEngine.Random.value);
+        }
+        if (r < agonySuddenDeathChance + (1f - agonySuddenDeathChance) * 0.30f)
+        {
+            return UnityEngine.Random.Range(Mathf.Lerp(minDur, maxDur, 0.88f), maxDur);
+        }
+        return UnityEngine.Random.Range(minDur, maxDur);
     }
 
     private void UpdateAgonyCrawlMovement(float dt)

@@ -63,6 +63,103 @@ public class GunRecoilProfile
 }
 
 /// <summary>
+/// Ateş edildiğinde kamera bakış açısını ve crosshair'ı kalıcı olarak kaydıran silah geri tepme profili.
+/// İsteğe bağlı olarak küçük bir kısmını geri toparlar (recoveryRatio = 0 ise tam yeni yerinde kalır).
+/// </summary>
+[System.Serializable]
+public class PersistentRecoilProfile
+{
+    public string weaponName = "Weapon";
+
+    [Range(0f, 6f)]
+    public float pitchKick = 0.75f;
+
+    [Range(0f, 3f)]
+    public float yawKick = 0.25f;
+
+    [Range(0f, 1f)]
+    public float dualHandYawBias = 0.65f;
+
+    [Range(8f, 60f)]
+    public float kickSnappiness = 34f;
+
+    [Range(0f, 1f)]
+    public float recoveryRatio = 0.0f;
+
+    [Range(2f, 25f)]
+    public float recoverySpeed = 9f;
+
+    public PersistentRecoilProfile Clone()
+    {
+        return (PersistentRecoilProfile)MemberwiseClone();
+    }
+
+    public bool IsUninitializedZero()
+    {
+        return string.IsNullOrEmpty(weaponName)
+               && kickSnappiness <= 0.01f
+               && recoverySpeed <= 0.01f;
+    }
+
+    public static PersistentRecoilProfile CreateIdealPistol()
+    {
+        return new PersistentRecoilProfile
+        {
+            weaponName = "Tabanca (Pistol)",
+            pitchKick = 0.75f,
+            yawKick = 0.25f,
+            dualHandYawBias = 0.65f,
+            kickSnappiness = 34f,
+            recoveryRatio = 0.0f,
+            recoverySpeed = 9f
+        };
+    }
+
+    public static PersistentRecoilProfile CreateIdealShotgun()
+    {
+        return new PersistentRecoilProfile
+        {
+            weaponName = "Pompali (Shotgun)",
+            pitchKick = 2.15f,
+            yawKick = 0.55f,
+            dualHandYawBias = 0.65f,
+            kickSnappiness = 28f,
+            recoveryRatio = 0.0f,
+            recoverySpeed = 7f
+        };
+    }
+
+    public static PersistentRecoilProfile CreateIdealRifle()
+    {
+        return new PersistentRecoilProfile
+        {
+            weaponName = "Tufek (AK-74)",
+            pitchKick = 0.60f,
+            yawKick = 0.38f,
+            dualHandYawBias = 0.65f,
+            kickSnappiness = 32f,
+            recoveryRatio = 0.0f,
+            recoverySpeed = 9f
+        };
+    }
+
+    public static PersistentRecoilProfile CreateIdealForGun(int gunId)
+    {
+        if (gunId == 2) return CreateIdealShotgun();
+        if (gunId == 3) return CreateIdealRifle();
+        return CreateIdealPistol();
+    }
+
+    public static PersistentRecoilProfile CreateHybridCoDForGun(int gunId)
+    {
+        PersistentRecoilProfile p = CreateIdealForGun(gunId);
+        p.pitchKick = Mathf.Clamp(p.pitchKick * 1.25f, 0f, 6f);
+        p.recoveryRatio = 0.30f;
+        return p;
+    }
+}
+
+/// <summary>
 /// Silah bazlı yürüyüş / koşu kafa sallantısı (Head Bobbing) ve yana yatış profili.
 /// Tabanca, Pompalı ve Tüfek için ayrı frekans, konumsal/açısal salınım ve FOV tepkisi sunar.
 /// </summary>
@@ -82,7 +179,7 @@ public class CameraHeadBobProfile
 
     [Tooltip("A/D yan adım atarken kameranın yana yatma açısı (Derece)")]
     [Range(0f, 6f)]
-    public float strafeRoll = 1.30f;
+    public float strafeRoll = 0f;
 
     [Header("=== YÜRÜYÜŞ (WALK) ===")]
     [Tooltip("Yürüyüş adım hızı (frekans)")]
@@ -150,7 +247,7 @@ public class CameraHeadBobProfile
             weaponName = "Tabanca (Pistol)",
             overallMultiplier = 1.0f,
             bobDamping = 14f,
-            strafeRoll = 1.40f,
+            strafeRoll = 0f,
             walkFrequency = 10.5f,
             walkPosX = 0.018f,
             walkPosY = 0.024f,
@@ -172,7 +269,7 @@ public class CameraHeadBobProfile
             weaponName = "Pompali (Shotgun)",
             overallMultiplier = 1.15f,
             bobDamping = 10f,
-            strafeRoll = 1.10f,
+            strafeRoll = 0f,
             walkFrequency = 8.6f,
             walkPosX = 0.026f,
             walkPosY = 0.036f,
@@ -194,7 +291,7 @@ public class CameraHeadBobProfile
             weaponName = "Tufek (AK-74)",
             overallMultiplier = 1.0f,
             bobDamping = 12f,
-            strafeRoll = 1.30f,
+            strafeRoll = 0f,
             walkFrequency = 9.6f,
             walkPosX = 0.022f,
             walkPosY = 0.030f,
@@ -229,7 +326,7 @@ public class CameraHeadBobProfile
         p.sprintRoll = Mathf.Clamp(p.sprintRoll * 1.35f, 0f, 10f);
         p.sprintPitch = Mathf.Clamp(p.sprintPitch * 1.35f, 0f, 6f);
         p.sprintYaw = Mathf.Clamp(p.sprintYaw * 1.35f, 0f, 4f);
-        p.strafeRoll = Mathf.Clamp(p.strafeRoll * 1.35f, 0f, 6f);
+        p.strafeRoll = 0f;
         p.bobDamping = Mathf.Clamp(p.bobDamping * 0.85f, 3f, 25f);
         return p;
     }
@@ -243,7 +340,7 @@ public class CameraHeadBobProfile
         p.sprintRoll = Mathf.Clamp(p.sprintRoll * 0.60f, 0f, 10f);
         p.sprintPitch = Mathf.Clamp(p.sprintPitch * 0.60f, 0f, 6f);
         p.sprintYaw = Mathf.Clamp(p.sprintYaw * 0.60f, 0f, 4f);
-        p.strafeRoll = Mathf.Clamp(p.strafeRoll * 0.50f, 0f, 6f);
+        p.strafeRoll = 0f;
         p.bobDamping = Mathf.Clamp(p.bobDamping * 1.25f, 3f, 25f);
         return p;
     }
@@ -255,6 +352,7 @@ public class CameraHeadBobProfile
 /// yürüyüş/koşma kafa sallantısı (Lissajous Head Bobbing), dinamik FOV ve hasar görsel efektlerini
 /// LateUpdate'te pürüzsüzce kameraya katmanlar halinde uygular.
 /// </summary>
+[DefaultExecutionOrder(20)]
 [DisallowMultipleComponent]
 [RequireComponent(typeof(Camera))]
 public class CameraShake : MonoBehaviour
@@ -281,6 +379,33 @@ public class CameraShake : MonoBehaviour
     [Tooltip("Reload kamera sarsıntı şiddeti çarpanı")]
     [Range(0f, 2.5f)]
     public float reloadShakeIntensity = 1.0f;
+
+    [Header("=== BLENDER ANİMASYON KAMERA TİTREŞİMİ ===")]
+    [Tooltip("Silah animasyonlarındaki Armature/camera kemiğinden gelen Blender kamera hareketini uygula")]
+    public bool enableAnimationCameraShake = true;
+
+    [Tooltip("Blender animasyon kamera hareketi şiddet çarpanı")]
+    [Range(0f, 2.5f)]
+    public float animCameraShakeIntensity = 1.0f;
+
+    [Tooltip("İki elli tabanca ateşinde Blender kamera kemiği aktifken kodsal (prosedürel) tabanca sarsıntısını kapat")]
+    public bool suppressProceduralPistolFireWhenAnimated = true;
+
+    [Tooltip("Eski prosedürel (kodsal) ateş kamera geri tepme sallantısını aç/kapat (Varsayılan kapalı — Blender kamerası için)")]
+    public bool enableProceduralFireRecoil = false;
+
+    [Tooltip("Kamera sallanırken/geri çekilirken Armature (kollar) kamerayla birlikte yapışık dönmesin — kafa ve kollar bağımsız hareket etsin")]
+    public bool decoupleArmatureFromAnimCamera = true;
+
+    [Tooltip("Animasyonlu kamera posZ hareketini FOV değişimine de yansıt (Kapalı = sadece kamera geri çekilir, FOV sabit kalır)")]
+    public bool enableAnimCameraFovKick = false;
+
+    [Header("=== KALICI ATEŞ GERİ TEPME (CROSSHAIR KAYMASI) ===")]
+    [Tooltip("Ateş edince kamera ve crosshair hafifçe yukarı/yana kayıp yeni yerinde kalır")]
+    public bool enablePersistentFireRecoil = true;
+    public PersistentRecoilProfile tabancaKaliciTepme = PersistentRecoilProfile.CreateIdealPistol();
+    public PersistentRecoilProfile pompaliKaliciTepme = PersistentRecoilProfile.CreateIdealShotgun();
+    public PersistentRecoilProfile tufekKaliciTepme = PersistentRecoilProfile.CreateIdealRifle();
 
     [Header("=== CALL OF DUTY SİLAH GERİ TEPME ŞABLONLARI (PRESETS) ===")]
     [Tooltip("Tabanca (Pistol) için geri tepme, açı ve yay ayarları")]
@@ -432,13 +557,9 @@ public class CameraShake : MonoBehaviour
     public bool SuppressHeadBob { get; set; }
     public bool SuppressSprintFOV { get; set; }
     public float SlowMoVignetteIntensity { get; set; }
-    public Vector3 WallRunPosOffset { get; set; }
-    public Vector3 WallRunRotOffset { get; set; }
-    public float WallRunFOVOffset { get; set; }
     public Vector3 KickPosOffset { get; set; }
     public Vector3 KickRotOffset { get; set; }
     public float KickFOVOffset { get; set; }
-    public bool SuppressHeadBobByWallRun { get; set; }
 
     // --- Dahili Durum Değişkenleri ---
     private float trauma = 0f;
@@ -469,6 +590,7 @@ public class CameraShake : MonoBehaviour
     private Camera targetCamera;
     private float targetConcussiveFOV = 0f;
     private float currentConcussiveFOV = 0f;
+    private float _smoothedDynamicFOV = 75f;
 
     // Screen FX & Vinyet
     private float currentFlashAlpha = 0f;
@@ -479,6 +601,50 @@ public class CameraShake : MonoBehaviour
     private Rigidbody cachedRigidbody;
     private KarakterKontroluDuzeltilmis cachedMoveController;
     private PlayerSlideController cachedSlideController;
+
+    // Blender animasyonlu Armature/camera kemiği sürücüsü
+    private Transform _animCameraBone;
+    private Quaternion _animCamRestLocalRot = Quaternion.identity;
+    private Quaternion _animCamRestInMainCam = Quaternion.identity;
+    private bool _hasAnimCamRest = false;
+    private Quaternion _currentAnimCamRot = Quaternion.identity;
+    private Vector3 _currentAnimCamPos = Vector3.zero;
+    private bool _animCamBoneActiveThisFrame = false;
+    private float _currentAnimCamAngleDeg = 0f;
+    private float _lastPeakAnimCamAngleDeg = 0f;
+    private float _lastPeakHoldTimer = 0f;
+    private string _lastAnimClipName = "";
+    private string _prevAnimClipName = "";
+    private float _prevAnimClipTime = -1f;
+    private Vector3 _prevRawAnimEuler = Vector3.zero;
+    private Vector3 _prevRawAnimPos = Vector3.zero;
+    private Vector3 _interruptCarryEuler = Vector3.zero;
+    private Vector3 _interruptCarryPos = Vector3.zero;
+    private bool _animCamIsLocomotionLoop = false;
+
+    // Kalıcı ateş geri tepme durumu (x = yawRight, y = pitchUp)
+    private Vector2 _pendingAimKick = Vector2.zero;
+    private Vector2 _recoverableAimKick = Vector2.zero;
+    private float _activePersistentSnap = 34f;
+    private float _activePersistentRecoverySpeed = 9f;
+    private float _persistentRecoveryDelay = 0f;
+
+    public bool IsAnimatedCameraBoneActive => _animCamBoneActiveThisFrame;
+    public bool HasResolvedAnimatedCameraBone => _hasAnimCamRest;
+    public bool HasAnimatedCameraDatabase => AnimatedCameraCurveDatabase.LoadedClipCount > 0;
+    public int LoadedAnimCameraClipCount => AnimatedCameraCurveDatabase.LoadedClipCount;
+    public string LastAnimCameraClipName => _lastAnimClipName;
+    public float CurrentAnimCameraAngleDeg => _currentAnimCamAngleDeg;
+    public float LastPeakAnimCameraAngleDeg => _lastPeakAnimCamAngleDeg;
+    public float CurrentAnimCameraArmaturePullbackZ =>
+        (enableAnimationCameraShake && animCameraShakeIntensity > 0.001f)
+            ? Mathf.Clamp(-_currentAnimCamPos.z, -0.15f, 0.45f)
+            : 0f;
+    public Quaternion CurrentAnimCameraRot => _currentAnimCamRot;
+    public Vector3 CurrentAnimCameraPos => _currentAnimCamPos;
+    public bool ShouldDecoupleArmatureThisFrame =>
+        decoupleArmatureFromAnimCamera && enableAnimationCameraShake && _animCamBoneActiveThisFrame;
+    public string AnimatedCameraBoneName => _animCameraBone != null ? _animCameraBone.name : "Bulunamadi";
 
     public Vector3 InitialLocalPos => initialLocalPos;
     private FPSCamera cachedFPSCamera;
@@ -498,6 +664,7 @@ public class CameraShake : MonoBehaviour
         }
 
         EnsureBobProfilesInitialized();
+        EnsurePersistentRecoilProfilesInitialized();
 
         targetCamera = GetComponent<Camera>();
         cachedFPSCamera = GetComponent<FPSCamera>();
@@ -509,6 +676,7 @@ public class CameraShake : MonoBehaviour
             }
             targetCamera.fieldOfView = baseFOV;
         }
+        _smoothedDynamicFOV = baseFOV;
 
         initialLocalPos = transform.localPosition;
         seed = Random.value * 1000f;
@@ -521,13 +689,188 @@ public class CameraShake : MonoBehaviour
         GenerateVignetteTexture();
     }
 
+    private void Start()
+    {
+        ResolveAnimatedCameraBone();
+    }
+
+    private void ResolveAnimatedCameraBone()
+    {
+        if (_hasAnimCamRest && _animCameraBone != null)
+        {
+            return;
+        }
+
+        Transform armsRoot = null;
+        WeaponAnimationSystem animSys = WeaponAnimationSystem.Instance;
+        if (animSys != null && animSys.targetAnimator != null)
+        {
+            armsRoot = animSys.targetAnimator.transform;
+        }
+        else if (cachedPlayer != null && cachedPlayer.Player_Arms_Animator != null)
+        {
+            armsRoot = cachedPlayer.Player_Arms_Animator.transform;
+        }
+
+        if (armsRoot == null)
+        {
+            return;
+        }
+
+        Transform found = armsRoot.Find("Armature/camera");
+        if (found == null)
+        {
+            Transform[] children = armsRoot.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < children.Length; i++)
+            {
+                if (children[i] != null && children[i].name == "camera")
+                {
+                    found = children[i];
+                    break;
+                }
+            }
+        }
+
+        if (found == null)
+        {
+            return;
+        }
+
+        _animCameraBone = found;
+        _animCamRestLocalRot = _animCameraBone.localRotation;
+
+        Quaternion q = _animCamRestLocalRot;
+        Transform cur = _animCameraBone.parent;
+        bool reachedMainCam = false;
+        while (cur != null)
+        {
+            if (cur == transform)
+            {
+                reachedMainCam = true;
+                break;
+            }
+            if (cur.name != "WeaponSwayPivot")
+            {
+                q = cur.localRotation * q;
+            }
+            cur = cur.parent;
+        }
+
+        _animCamRestInMainCam = reachedMainCam
+            ? q
+            : (Quaternion.Inverse(transform.rotation) * _animCameraBone.rotation);
+        _hasAnimCamRest = true;
+    }
+
+    private void UpdateAnimatedCameraBone()
+    {
+        if (_lastPeakHoldTimer > 0f)
+        {
+            _lastPeakHoldTimer -= Time.unscaledDeltaTime;
+            if (_lastPeakHoldTimer <= 0f)
+            {
+                _lastPeakAnimCamAngleDeg = 0f;
+            }
+        }
+
+        bool isDead = cachedPlayer != null && cachedPlayer.IsDead;
+        if (!enableAnimationCameraShake || animCameraShakeIntensity <= 0.001f || isDead)
+        {
+            _currentAnimCamRot = Quaternion.identity;
+            _currentAnimCamPos = Vector3.zero;
+            _animCamBoneActiveThisFrame = false;
+            _currentAnimCamAngleDeg = 0f;
+            _prevAnimClipName = "";
+            _prevAnimClipTime = -1f;
+            _prevRawAnimEuler = Vector3.zero;
+            _prevRawAnimPos = Vector3.zero;
+            _interruptCarryEuler = Vector3.zero;
+            _interruptCarryPos = Vector3.zero;
+            _animCamIsLocomotionLoop = false;
+            return;
+        }
+
+        float carryDecay = Mathf.Exp(-26f * Time.deltaTime);
+        _interruptCarryEuler *= carryDecay;
+        _interruptCarryPos *= carryDecay;
+        if (_interruptCarryEuler.sqrMagnitude < 0.00001f) _interruptCarryEuler = Vector3.zero;
+        if (_interruptCarryPos.sqrMagnitude < 0.00000001f) _interruptCarryPos = Vector3.zero;
+
+        WeaponAnimationSystem animSys = WeaponAnimationSystem.Instance;
+        if (animSys != null && animSys.TryEvaluateActiveCameraPose(out Vector3 animEulerDeg, out Vector3 animPosMeters, out string clipName, out float clipTime, out bool clipIsLooping))
+        {
+            if (!clipIsLooping && clipName == _prevAnimClipName && clipTime < _prevAnimClipTime - 0.008f)
+            {
+                _interruptCarryEuler.x = Mathf.Clamp(_interruptCarryEuler.x + _prevRawAnimEuler.x, -1.5f, 1.5f);
+                _interruptCarryEuler.y = Mathf.Clamp(_interruptCarryEuler.y + _prevRawAnimEuler.y, -1.5f, 1.5f);
+                _interruptCarryEuler.z = Mathf.Clamp(_interruptCarryEuler.z + _prevRawAnimEuler.z, -1.5f, 1.5f);
+                _interruptCarryPos = Vector3.ClampMagnitude(_interruptCarryPos + _prevRawAnimPos, 0.015f);
+            }
+
+            _prevAnimClipName = clipName;
+            _prevAnimClipTime = clipTime;
+            _prevRawAnimEuler = animEulerDeg;
+            _prevRawAnimPos = animPosMeters;
+
+            Vector3 scaledEuler = (animEulerDeg + _interruptCarryEuler) * animCameraShakeIntensity;
+            scaledEuler.x = Mathf.Clamp(scaledEuler.x, -25f, 25f);
+            scaledEuler.y = Mathf.Clamp(scaledEuler.y, -25f, 25f);
+            scaledEuler.z = Mathf.Clamp(scaledEuler.z, -25f, 25f);
+
+            Vector3 scaledPos = (animPosMeters + _interruptCarryPos) * animCameraShakeIntensity;
+            scaledPos.x = Mathf.Clamp(scaledPos.x, -0.08f, 0.08f);
+            scaledPos.y = Mathf.Clamp(scaledPos.y, -0.08f, 0.08f);
+            scaledPos.z = Mathf.Clamp(scaledPos.z, -0.45f, 0.45f);
+
+            _currentAnimCamRot = Quaternion.Euler(scaledEuler);
+            _currentAnimCamPos = scaledPos;
+            _lastAnimClipName = clipName;
+            _currentAnimCamAngleDeg = scaledEuler.magnitude;
+            _animCamBoneActiveThisFrame = _currentAnimCamAngleDeg > 0.01f || _currentAnimCamPos.sqrMagnitude > 0.000001f;
+            _animCamIsLocomotionLoop = clipIsLooping && _animCamBoneActiveThisFrame;
+            if (_currentAnimCamAngleDeg >= _lastPeakAnimCamAngleDeg)
+            {
+                _lastPeakAnimCamAngleDeg = _currentAnimCamAngleDeg;
+                _lastPeakHoldTimer = 2.5f;
+            }
+            return;
+        }
+
+        _prevAnimClipName = "";
+        _prevAnimClipTime = -1f;
+        _prevRawAnimEuler = Vector3.zero;
+        _prevRawAnimPos = Vector3.zero;
+        _animCamIsLocomotionLoop = false;
+
+        if (_interruptCarryEuler.sqrMagnitude > 0.0001f || _interruptCarryPos.sqrMagnitude > 0.0000001f)
+        {
+            Vector3 scaledCarryEuler = _interruptCarryEuler * animCameraShakeIntensity;
+            _currentAnimCamRot = Quaternion.Euler(scaledCarryEuler);
+            _currentAnimCamPos = _interruptCarryPos * animCameraShakeIntensity;
+            _currentAnimCamAngleDeg = scaledCarryEuler.magnitude;
+            _animCamBoneActiveThisFrame = true;
+            return;
+        }
+
+        _currentAnimCamRot = Quaternion.identity;
+        _currentAnimCamPos = Vector3.zero;
+        _animCamBoneActiveThisFrame = false;
+        _currentAnimCamAngleDeg = 0f;
+        _animCamIsLocomotionLoop = false;
+    }
+
     private void OnValidate()
     {
         EnsureBobProfilesInitialized();
+        EnsurePersistentRecoilProfilesInitialized();
         if (targetCamera == null) targetCamera = GetComponent<Camera>();
         if (targetCamera != null)
         {
             targetCamera.fieldOfView = baseFOV;
+        }
+        if (WeaponSwaySystem.Instance != null)
+        {
+            WeaponSwaySystem.Instance.ClearAnimatedCameraDecoupling();
         }
         FPSCamera fpsCam = GetComponent<FPSCamera>();
         if (fpsCam != null)
@@ -549,6 +892,7 @@ public class CameraShake : MonoBehaviour
     public CameraHeadBobProfile GetBobProfile(int gunId)
     {
         EnsureBobProfilesInitialized();
+        EnsurePersistentRecoilProfilesInitialized();
         if (gunId == 2) return pompaliBobProfili;
         if (gunId == 3) return tufekBobProfili;
         return tabancaBobProfili;
@@ -569,9 +913,43 @@ public class CameraShake : MonoBehaviour
         tufekBobProfili = CameraHeadBobProfile.CreateIdealRifle();
     }
 
+    public void EnsurePersistentRecoilProfilesInitialized()
+    {
+        if (tabancaKaliciTepme == null || tabancaKaliciTepme.IsUninitializedZero())
+            tabancaKaliciTepme = PersistentRecoilProfile.CreateIdealPistol();
+        if (pompaliKaliciTepme == null || pompaliKaliciTepme.IsUninitializedZero())
+            pompaliKaliciTepme = PersistentRecoilProfile.CreateIdealShotgun();
+        if (tufekKaliciTepme == null || tufekKaliciTepme.IsUninitializedZero())
+            tufekKaliciTepme = PersistentRecoilProfile.CreateIdealRifle();
+    }
+
+    public PersistentRecoilProfile GetPersistentRecoilProfile(int gunId)
+    {
+        EnsurePersistentRecoilProfilesInitialized();
+        if (gunId == 2) return pompaliKaliciTepme;
+        if (gunId == 3) return tufekKaliciTepme;
+        return tabancaKaliciTepme;
+    }
+
+    public void SetPersistentRecoilProfile(int gunId, PersistentRecoilProfile profile)
+    {
+        if (profile == null) return;
+        if (gunId == 2) pompaliKaliciTepme = profile;
+        else if (gunId == 3) tufekKaliciTepme = profile;
+        else tabancaKaliciTepme = profile;
+    }
+
+    public void ResetPersistentRecoilProfilesToIdeal()
+    {
+        tabancaKaliciTepme = PersistentRecoilProfile.CreateIdealPistol();
+        pompaliKaliciTepme = PersistentRecoilProfile.CreateIdealShotgun();
+        tufekKaliciTepme = PersistentRecoilProfile.CreateIdealRifle();
+    }
+
     public void SetBaseFOV(float newFov)
     {
         baseFOV = Mathf.Clamp(newFov, 45f, 105f);
+        _smoothedDynamicFOV = baseFOV;
         if (cachedFPSCamera == null) cachedFPSCamera = GetComponent<FPSCamera>();
         if (cachedFPSCamera != null)
         {
@@ -604,17 +982,37 @@ public class CameraShake : MonoBehaviour
         _reloadCurrentPos = Vector3.zero;
         targetConcussiveFOV = 0f;
         currentConcussiveFOV = 0f;
+        _smoothedDynamicFOV = baseFOV;
         currentFlashAlpha = 0f;
         KickPosOffset = Vector3.zero;
         KickRotOffset = Vector3.zero;
         KickFOVOffset = 0f;
+        _currentAnimCamRot = Quaternion.identity;
+        _currentAnimCamPos = Vector3.zero;
+        _animCamBoneActiveThisFrame = false;
+        _currentAnimCamAngleDeg = 0f;
+        _prevAnimClipName = "";
+        _prevAnimClipTime = -1f;
+        _prevRawAnimEuler = Vector3.zero;
+        _prevRawAnimPos = Vector3.zero;
+        _interruptCarryEuler = Vector3.zero;
+        _interruptCarryPos = Vector3.zero;
+        _animCamIsLocomotionLoop = false;
+        _pendingAimKick = Vector2.zero;
+        _recoverableAimKick = Vector2.zero;
+        _persistentRecoveryDelay = 0f;
 
         transform.localPosition = initialLocalPos;
         float basePitch = cachedFPSCamera != null ? cachedFPSCamera.CurrentPitch : 0f;
-        transform.localRotation = Quaternion.Euler(basePitch, 0f, 0f);
+        float baseYaw = cachedFPSCamera != null ? cachedFPSCamera.CurrentLocalYawOffset : 0f;
+        transform.localRotation = Quaternion.Euler(basePitch, baseYaw, 0f);
         if (targetCamera != null)
         {
             targetCamera.fieldOfView = baseFOV;
+        }
+        if (WeaponSwaySystem.Instance != null)
+        {
+            WeaponSwaySystem.Instance.ClearAnimatedCameraDecoupling();
         }
     }
 
@@ -699,13 +1097,20 @@ public class CameraShake : MonoBehaviour
             _lastShakeRotOffset.z = maxAngularOffset.z * shakeFactor * (Mathf.PerlinNoise(seed + 7.2f, time) * 2f - 1f);
         }
 
+        // 4B. Blender Animasyon Kamera Kemiği (Armature/camera) katkısı
+        UpdateAnimatedCameraBone();
+
+        // 4C. Kalıcı ateş geri tepmesini kamera bakış açısına işle (crosshair yeni yerinde kalır)
+        UpdatePersistentAimKick(dt);
+
         // 5. Kameraya yerel rotasyon ve pozisyonu birleştirip uygula
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + ExternalPosOffset + WallRunPosOffset + KickPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + WallRunRotOffset + KickRotOffset;
+        Quaternion baseRot = (cachedFPSCamera != null) ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f) : transform.localRotation;
+        Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
+        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset;
+        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
-        Quaternion baseRot = (cachedFPSCamera != null) ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, 0f, 0f) : transform.localRotation;
-        transform.localRotation = baseRot * Quaternion.Euler(totalRotOffset);
+        transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
 
         // 6. Dinamik FOV güncellemesi
         float fovDt = (Time.timeScale > 0.0001f) ? Mathf.Min(Time.unscaledDeltaTime, 0.05f) : 0f;
@@ -728,14 +1133,28 @@ public class CameraShake : MonoBehaviour
     /// </summary>
     public Ray GetVisualAimRay()
     {
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + ExternalPosOffset + WallRunPosOffset + KickPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + WallRunRotOffset + KickRotOffset;
+        Quaternion baseRot = (cachedFPSCamera != null)
+            ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f)
+            : transform.localRotation;
+        Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
+        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset;
+        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
-        Quaternion baseRot = (cachedFPSCamera != null)
-            ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, 0f, 0f)
-            : transform.localRotation;
-        transform.localRotation = baseRot * Quaternion.Euler(totalRotOffset);
+        transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
+
+        // 5B. Kafa (Kamera) ve Kollar (Armature) bağımsızlığı: aynı karede sıfır gecikmeli ters dönüşüm
+        if (WeaponSwaySystem.Instance != null)
+        {
+            if (decoupleArmatureFromAnimCamera && enableAnimationCameraShake && _animCamBoneActiveThisFrame)
+            {
+                WeaponSwaySystem.Instance.ApplyAnimatedCameraDecoupling(_currentAnimCamRot, _currentAnimCamPos);
+            }
+            else
+            {
+                WeaponSwaySystem.Instance.ClearAnimatedCameraDecoupling();
+            }
+        }
 
         Camera cam = targetCamera != null ? targetCamera : GetComponent<Camera>();
         if (cam != null)
@@ -769,7 +1188,8 @@ public class CameraShake : MonoBehaviour
         float activeDamping = profile != null ? Mathf.Max(1f, profile.bobDamping) : 12f;
         bool isDead = cachedPlayer != null && cachedPlayer.IsDead;
 
-        if (!enableHeadBob || SuppressHeadBob || SuppressHeadBobByWallRun || isDead || profile == null)
+        if (!enableHeadBob || SuppressHeadBob || isDead || profile == null
+            || (enableAnimationCameraShake && animCameraShakeIntensity > 0.001f && _animCamIsLocomotionLoop))
         {
             float offBlend = 1f - Mathf.Exp(-activeDamping * dt);
             currentBobPos = Vector3.Lerp(currentBobPos, Vector3.zero, offBlend);
@@ -841,12 +1261,6 @@ public class CameraShake : MonoBehaviour
             bobTimer = 0f;
         }
 
-        if (allowInput)
-        {
-            float strafeAirScale = isGrounded ? 1f : 0.45f;
-            targetBobRot.z += -h * profile.strafeRoll * strafeAirScale * mult;
-        }
-
         float blend = 1f - Mathf.Exp(-activeDamping * dt);
         currentBobPos = Vector3.Lerp(currentBobPos, targetBobPos, blend);
         currentBobRot = Vector3.Lerp(currentBobRot, targetBobRot, blend);
@@ -857,10 +1271,19 @@ public class CameraShake : MonoBehaviour
     /// </summary>
     private void UpdateDynamicFOV(float dt)
     {
+        float animCamFovOffset = (enableAnimationCameraShake && enableAnimCameraFovKick)
+            ? Mathf.Clamp(-_currentAnimCamPos.z * 85f, -2.5f, 7.5f)
+            : 0f;
+
         if (!enableDynamicFOV || targetCamera == null)
         {
             targetConcussiveFOV = 0f;
             currentConcussiveFOV = 0f;
+            _smoothedDynamicFOV = baseFOV;
+            if (targetCamera != null)
+            {
+                targetCamera.fieldOfView = Mathf.Clamp(baseFOV + animCamFovOffset, 35f, 120f);
+            }
             return;
         }
 
@@ -885,8 +1308,9 @@ public class CameraShake : MonoBehaviour
 
         float effectiveBaseFOV = baseFOV;
 
-        float targetFOV = effectiveBaseFOV + (isSprinting ? sprintFOVOffset : 0f) + SlideFOVOffset + WallRunFOVOffset + KickFOVOffset + SlowMoFOVOffset + currentConcussiveFOV;
-        targetCamera.fieldOfView = Mathf.Lerp(targetCamera.fieldOfView, targetFOV, 1f - Mathf.Exp(-fovTransitionSpeed * dt));
+        float targetFOV = effectiveBaseFOV + (isSprinting ? sprintFOVOffset : 0f) + SlideFOVOffset + KickFOVOffset + SlowMoFOVOffset + currentConcussiveFOV;
+        _smoothedDynamicFOV = Mathf.Lerp(_smoothedDynamicFOV, targetFOV, 1f - Mathf.Exp(-fovTransitionSpeed * dt));
+        targetCamera.fieldOfView = Mathf.Clamp(_smoothedDynamicFOV + animCamFovOffset, 35f, 120f);
     }
 
     /// <summary>
@@ -995,6 +1419,17 @@ public class CameraShake : MonoBehaviour
         if (!enableReloadCameraShake || reloadShakeIntensity <= 0.001f)
             return;
 
+        if (enableAnimationCameraShake
+            && animCameraShakeIntensity > 0.001f
+            && (cachedPlayer == null || !cachedPlayer.Dual_Weapon_Mode)
+            && (type == ReloadImpulseType.PistolMagOut
+                || type == ReloadImpulseType.PistolMagIn
+                || type == ReloadImpulseType.PistolRack)
+            && AnimatedCameraCurveDatabase.HasClip("Pistol_Reload_Fixed"))
+        {
+            return;
+        }
+
         float s = reloadShakeIntensity * Mathf.Max(0f, customScale);
         Vector3 rot = Vector3.zero;
         Vector3 pos = Vector3.zero;
@@ -1058,11 +1493,131 @@ public class CameraShake : MonoBehaviour
         _reloadTargetPos = Vector3.ClampMagnitude(_reloadTargetPos + pos * s, 0.05f);
     }
 
+    private void ApplyPersistentAimKick(int gunId, bool isLeftHand)
+    {
+        if (!enablePersistentFireRecoil) return;
+
+        PersistentRecoilProfile p = GetPersistentRecoilProfile(gunId);
+        if (p == null) return;
+
+        float pitchUp = p.pitchKick * Random.Range(0.88f, 1.12f);
+        float yawRight;
+
+        bool isDual = cachedPlayer != null && cachedPlayer.Dual_Weapon_Mode;
+        if (isDual && p.dualHandYawBias > 0.01f)
+        {
+            float handSign = isLeftHand ? -1f : 1f;
+            float randYaw = Random.Range(-p.yawKick, p.yawKick);
+            float biasedYaw = handSign * p.yawKick * Random.Range(0.45f, 1.0f);
+            yawRight = Mathf.Lerp(randYaw, biasedYaw, Mathf.Clamp01(p.dualHandYawBias));
+        }
+        else
+        {
+            yawRight = Random.Range(-p.yawKick, p.yawKick);
+        }
+
+        _pendingAimKick += new Vector2(yawRight, pitchUp);
+        _pendingAimKick = new Vector2(
+            Mathf.Clamp(_pendingAimKick.x, -12f, 12f),
+            Mathf.Clamp(_pendingAimKick.y, -6f, 16f));
+
+        if (p.recoveryRatio > 0.001f)
+        {
+            float rec = Mathf.Clamp01(p.recoveryRatio);
+            _recoverableAimKick += new Vector2(yawRight * rec, pitchUp * rec);
+            _recoverableAimKick = new Vector2(
+                Mathf.Clamp(_recoverableAimKick.x, -12f, 12f),
+                Mathf.Clamp(_recoverableAimKick.y, -6f, 16f));
+            _persistentRecoveryDelay = 0.065f;
+        }
+        else
+        {
+            _recoverableAimKick = Vector2.zero;
+        }
+
+        _activePersistentSnap = Mathf.Clamp(p.kickSnappiness, 8f, 60f);
+        _activePersistentRecoverySpeed = Mathf.Clamp(p.recoverySpeed, 2f, 25f);
+    }
+
+    private void UpdatePersistentAimKick(float dt)
+    {
+        if (cachedFPSCamera == null || dt <= 0.00001f || Time.timeScale <= 0.0001f)
+            return;
+
+        if (cachedPlayer != null && cachedPlayer.IsDead)
+        {
+            _pendingAimKick = Vector2.zero;
+            _recoverableAimKick = Vector2.zero;
+            _persistentRecoveryDelay = 0f;
+            return;
+        }
+
+        // Oyuncu fareyi ters yöne çektiyse otomatik geri dönüşü anında iptal et
+        Vector2 playerLook = cachedFPSCamera.LastLookDelta;
+        if (_recoverableAimKick.y > 0f && playerLook.y < -0.001f)
+        {
+            _recoverableAimKick.y = Mathf.Max(0f, _recoverableAimKick.y + playerLook.y);
+        }
+        else if (_recoverableAimKick.y < 0f && playerLook.y > 0.001f)
+        {
+            _recoverableAimKick.y = Mathf.Min(0f, _recoverableAimKick.y + playerLook.y);
+        }
+
+        if (Mathf.Abs(_recoverableAimKick.x) > 0.0001f
+            && Mathf.Abs(playerLook.x) > 0.001f
+            && Mathf.Sign(playerLook.x) == -Mathf.Sign(_recoverableAimKick.x))
+        {
+            _recoverableAimKick.x = Mathf.MoveTowards(_recoverableAimKick.x, 0f, Mathf.Abs(playerLook.x));
+        }
+
+        if (_pendingAimKick.sqrMagnitude > 0.000001f)
+        {
+            float t = 1f - Mathf.Exp(-_activePersistentSnap * dt);
+            Vector2 step = _pendingAimKick * t;
+            if ((_pendingAimKick - step).sqrMagnitude < 0.000004f)
+            {
+                step = _pendingAimKick;
+            }
+            _pendingAimKick -= step;
+            cachedFPSCamera.AddAimKick(step.y, step.x);
+        }
+
+        if (_persistentRecoveryDelay > 0f)
+        {
+            _persistentRecoveryDelay = Mathf.Max(0f, _persistentRecoveryDelay - dt);
+        }
+        else if (_recoverableAimKick.sqrMagnitude > 0.000001f)
+        {
+            float rt = 1f - Mathf.Exp(-_activePersistentRecoverySpeed * dt);
+            Vector2 recStep = _recoverableAimKick * rt;
+            if ((_recoverableAimKick - recStep).sqrMagnitude < 0.000004f)
+            {
+                recStep = _recoverableAimKick;
+            }
+            _recoverableAimKick -= recStep;
+            cachedFPSCamera.AddAimKick(-recStep.y, -recStep.x);
+        }
+    }
+
     /// <summary>
     /// Tabanca (Pistol): Inspector'daki tabancaProfili değerlerini uygular
     /// </summary>
     public void ShakePistol(bool isLeftHand = false)
     {
+        ApplyPersistentAimKick(1, isLeftHand);
+        if (!enableProceduralFireRecoil)
+        {
+            return;
+        }
+        if (!isLeftHand
+            && enableAnimationCameraShake
+            && animCameraShakeIntensity > 0.001f
+            && suppressProceduralPistolFireWhenAnimated
+            && (HasAnimatedCameraDatabase || _hasAnimCamRest)
+            && (cachedPlayer == null || !cachedPlayer.Dual_Weapon_Mode))
+        {
+            return;
+        }
         ApplyRecoilProfile(tabancaProfili, isLeftHand);
     }
 
@@ -1071,6 +1626,11 @@ public class CameraShake : MonoBehaviour
     /// </summary>
     public void ShakeShotgun(bool isLeftHand = false)
     {
+        ApplyPersistentAimKick(2, isLeftHand);
+        if (!enableProceduralFireRecoil)
+        {
+            return;
+        }
         ApplyRecoilProfile(pompaliProfili, isLeftHand);
     }
 
@@ -1079,6 +1639,11 @@ public class CameraShake : MonoBehaviour
     /// </summary>
     public void ShakeRifle(bool isLeftHand = false)
     {
+        ApplyPersistentAimKick(3, isLeftHand);
+        if (!enableProceduralFireRecoil)
+        {
+            return;
+        }
         ApplyRecoilProfile(tufekProfili, isLeftHand);
     }
 

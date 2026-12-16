@@ -102,6 +102,9 @@ public class WeaponVFXManager : MonoBehaviour
     private readonly Dictionary<Material, Material> _urpRepairedMats = new Dictionary<Material, Material>();
     private readonly List<Material> _ownedRepairedMaterials = new List<Material>();
     private const string PrefsKey = "WeaponVFXManager_ConfigV1";
+    private string _startupBaselineJson = "";
+    private float _saveFeedbackTimer = 0f;
+    private string _saveFeedbackMessage = "";
 
     [Serializable]
     private class VfxSaveData
@@ -135,6 +138,20 @@ public class WeaponVFXManager : MonoBehaviour
         if (PlayerPrefs.HasKey(PrefsKey))
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
+        }
+        _startupBaselineJson = ExportToJson();
+    }
+
+    void OnDisable()
+    {
+        if (_flashLightRoutine != null)
+        {
+            StopCoroutine(_flashLightRoutine);
+            _flashLightRoutine = null;
+        }
+        if (_flashLight != null)
+        {
+            _flashLight.enabled = false;
         }
     }
 
@@ -220,12 +237,38 @@ public class WeaponVFXManager : MonoBehaviour
         _flashLightRoutine = null;
     }
 
+    private static bool IsBlockedImpactSurface(Collider hitCollider)
+    {
+        if (hitCollider == null) return false;
+        if (hitCollider.gameObject.layer == 2) return true;
+        if (hitCollider.CompareTag("Enemy")) return true;
+
+        string colName = hitCollider.name;
+        if (colName.StartsWith("CS_Blood", StringComparison.Ordinal)
+            || colName.StartsWith("Blood", StringComparison.Ordinal)
+            || colName.StartsWith("_BodyBulletWound", StringComparison.Ordinal)
+            || colName.StartsWith("_Gore", StringComparison.Ordinal)
+            || colName.StartsWith("_Severed", StringComparison.Ordinal)
+            || colName.StartsWith("_PoppedHelmet", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return hitCollider.GetComponentInParent<EnemyHealth>() != null
+            || hitCollider.GetComponentInParent<EnemyHitbox>() != null
+            || hitCollider.GetComponentInParent<EnemyRagdollController>() != null
+            || hitCollider.GetComponentInParent<EnemyAI>() != null
+            || hitCollider.GetComponentInParent<EnemyGoreSystem>() != null
+            || hitCollider.GetComponentInParent<EnemyWeaponSocket>() != null
+            || hitCollider.GetComponentInParent<Player1>() != null;
+    }
+
     /// <summary>
     /// Merminin çarptığı zemine göre kıvılcım, alev ve delik sticker'ı (decal) yerleştirir.
     /// </summary>
     public void TriggerImpact(Vector3 hitPoint, Vector3 hitNormal, Collider hitCollider, int gunType)
     {
-        if (hitCollider != null && hitCollider.GetComponentInParent<EnemyHealth>() != null)
+        if (IsBlockedImpactSurface(hitCollider))
             return;
 
         GameObject prefab = impactConcretePrefab;
@@ -299,6 +342,12 @@ public class WeaponVFXManager : MonoBehaviour
 
         if (weaponObj != null && weaponObj.activeInHierarchy)
         {
+            WeaponMuzzlePoint muzzlePoint = weaponObj.GetComponentInChildren<WeaponMuzzlePoint>(true);
+            if (muzzlePoint != null)
+            {
+                return muzzlePoint.transform;
+            }
+
             foreach (Transform t in weaponObj.GetComponentsInChildren<Transform>(true))
             {
                 string name = t.name.ToLower();
@@ -326,6 +375,11 @@ public class WeaponVFXManager : MonoBehaviour
     // =========================================================================
     void Update()
     {
+        if (_saveFeedbackTimer > 0f)
+        {
+            _saveFeedbackTimer -= Time.unscaledDeltaTime;
+        }
+
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
             if (_showMenu) _showMenu = false;
@@ -400,8 +454,14 @@ public class WeaponVFXManager : MonoBehaviour
         impactScale = GUILayout.HorizontalSlider(impactScale, 0.5f, 2.5f);
         GUILayout.EndHorizontal();
 
-        GUILayout.Space(14);
-        GUILayout.BeginHorizontal();
+        if (_saveFeedbackTimer > 0f && !string.IsNullOrEmpty(_saveFeedbackMessage))
+        {
+            GUI.color = new Color(0.45f, 1f, 0.55f);
+            GUILayout.Label($"<b>{_saveFeedbackMessage}</b>");
+            GUI.color = Color.white;
+        }
+
+        GUILayout.Space(10);
         GUI.color = new Color(1f, 0.4f, 0.2f);
         if (GUILayout.Button("🔥 ATEŞ ET (TEST ET)"))
         {
@@ -411,10 +471,23 @@ public class WeaponVFXManager : MonoBehaviour
         }
         GUI.color = Color.white;
 
+        GUILayout.Space(4);
+        GUILayout.BeginHorizontal();
+        GUI.color = new Color(0.35f, 0.85f, 0.45f);
+        if (GUILayout.Button("💾 KAYDET"))
+        {
+            SaveSettings();
+        }
+
+        GUI.color = new Color(0.95f, 0.75f, 0.30f);
+        if (GUILayout.Button("🔄 SIFIRLA"))
+        {
+            ResetToLastSaved();
+        }
+
+        GUI.color = Color.white;
         if (GUILayout.Button("KAPAT [F10]"))
         {
-            PlayerPrefs.SetString(PrefsKey, ExportToJson());
-            PlayerPrefs.Save();
             _showMenu = false;
             if (!WeaponSwaySystem.IsMenuOpen
                 && !RifleAnimationTweakUI.IsMenuOpen
@@ -431,6 +504,28 @@ public class WeaponVFXManager : MonoBehaviour
         GUILayout.EndHorizontal();
 
         GUI.DragWindow(new Rect(0, 0, 10000, 25));
+    }
+
+    public void SaveSettings()
+    {
+        string json = ExportToJson();
+        _startupBaselineJson = json;
+        PlayerPrefs.SetString(PrefsKey, json);
+        PlayerPrefs.Save();
+        _saveFeedbackMessage = "✓ VFX ayarları kaydedildi!";
+        _saveFeedbackTimer = 2.5f;
+    }
+
+    public void ResetToLastSaved()
+    {
+        string savedJson = PlayerPrefs.HasKey(PrefsKey) ? PlayerPrefs.GetString(PrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedJson)) savedJson = _startupBaselineJson;
+        if (!string.IsNullOrEmpty(savedJson))
+        {
+            ImportFromJson(savedJson);
+        }
+        _saveFeedbackMessage = "✓ Son kaydedilen VFX ayarlarına döndürüldü!";
+        _saveFeedbackTimer = 2.5f;
     }
 
     public string ExportToJson()

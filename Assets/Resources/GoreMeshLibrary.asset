@@ -1,0 +1,472 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f5c4082a52be4f86b90ad30b1235ca97, type: 3}
+  m_Name: GoreMeshLibrary
+  m_EditorClassIdentifier: 
+  fleshSkeletonMat: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+  cleanSkeletonMat: {fileID: 2100000, guid: c86c8d2a70bd8d14a80d94067647eebf, type: 2}
+  fleshHeapMat: {fileID: 2100000, guid: 5aea57a236cb01d449086fb29d386c17, type: 2}
+  maleBodyMat: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+  maleBodyMat02: {fileID: 2100000, guid: 1d3ecb026c2563745b58d8da16ee0700, type: 2}
+  femaleBodyMat01: {fileID: 2100000, guid: fb2fb2e497f1e07498b59d91350c4300, type: 2}
+  femaleBodyMat02: {fileID: 2100000, guid: c01bd7dea0f0e134993b7928e3fedce1, type: 2}
+  severedUpperArm:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 63beb5617418ec0438c8da9cc0da1699, type: 3}
+    - {fileID: 919132149155446097, guid: bf39b7c009757e548aa9e8b7cc0f0803, type: 3}
+    - {fileID: 919132149155446097, guid: 241a031e3dad16641a2b9440227aa272, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  severedLowerArmOrHand:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 67d6e02e4b557f14c98502df298f970a, type: 3}
+    - {fileID: 919132149155446097, guid: c0cabfc0b224c8d42bf61bf625c75eda, type: 3}
+    - {fileID: 919132149155446097, guid: 260e4dbac941915439c8fd1c79cd67a0, type: 3}
+    - {fileID: 919132149155446097, guid: 4cc575274b097b74fbd1ccc859f3a093, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  severedUpperLeg:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 1890d03cc5585b04284966a74cc308c1, type: 3}
+    - {fileID: 919132149155446097, guid: b9145d5022f142b4cb97eb7060eb7703, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  severedLowerLegOrFoot:
+    prefabs:
+    - {fileID: 919132149155446097, guid: e2208fad64f368d42a7726f6a451ff2a, type: 3}
+    - {fileID: 919132149155446097, guid: bd83be55481861d428ad2392474cee44, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  neckStumpMeat:
+    prefabs:
+    - {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+    - {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 5aea57a236cb01d449086fb29d386c17, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  armStumpMeat:
+    prefabs:
+    - {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+    - {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+    - {fileID: 919132149155446097, guid: 35a99b097f8ba0f43a741f5d69421e7c, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 5aea57a236cb01d449086fb29d386c17, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  legStumpMeat:
+    prefabs:
+    - {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+    - {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+    - {fileID: 919132149155446097, guid: 35a99b097f8ba0f43a741f5d69421e7c, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 5aea57a236cb01d449086fb29d386c17, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  armBoneTip:
+    prefabs:
+    - {fileID: 919132149155446097, guid: a59fcba64801b9c43b89c3464f7f1315, type: 3}
+    - {fileID: 919132149155446097, guid: 9ae81402d92d24d45bd0445bb3e02b3f, type: 3}
+    - {fileID: 919132149155446097, guid: e6a25625b6fbe2a42a4b849a8c0bbe8f, type: 3}
+    - {fileID: 919132149155446097, guid: 5395b255815b49d4d98f57031bd5cfdd, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  legBoneTip:
+    prefabs:
+    - {fileID: 919132149155446097, guid: dcea10fb9a218f342b45ab75878bbbba, type: 3}
+    - {fileID: 919132149155446097, guid: 133d5a3f766aeb1429b65a2b6f227b31, type: 3}
+    - {fileID: 919132149155446097, guid: 58c3796a595334a4b81b57ce139f273e, type: 3}
+    - {fileID: 919132149155446097, guid: 92bff6fc4184c5c48be0dd8a10f1409b, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  neckBoneTip:
+    prefabs:
+    - {fileID: 919132149155446097, guid: d5651bfff63588e40841c91ea5ea36d7, type: 3}
+    - {fileID: 919132149155446097, guid: e6a25625b6fbe2a42a4b849a8c0bbe8f, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 0.9
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  headshotGibs:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 1282be720cc58c4408bbeb346fda10c2, type: 3}
+    - {fileID: 919132149155446097, guid: 72971a9237d22f2469d4e12d0801ff59, type: 3}
+    - {fileID: 919132149155446097, guid: 1309846ca9363af45a803bf00195f96e, type: 3}
+    - {fileID: 919132149155446097, guid: af043362d4e4c8449ab8df3d6b6e27e6, type: 3}
+    - {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+    - {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+    - {fileID: 919132149155446097, guid: 35a99b097f8ba0f43a741f5d69421e7c, type: 3}
+    - {fileID: 919132149155446097, guid: d5651bfff63588e40841c91ea5ea36d7, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionSkull:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 5dcefd23924dee545bf42327e48a08aa, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionJaw:
+    prefabs:
+    - {fileID: 919132149155446097, guid: d5651bfff63588e40841c91ea5ea36d7, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionRibcage:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 232978f398065a64e8bd7dc56b967502, type: 3}
+    - {fileID: 919132149155446097, guid: 0b77f21c1a7cdb54aa57da731d10c6f8, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionPelvis:
+    prefabs:
+    - {fileID: 919132149155446097, guid: f50504551a6d9ca40be47218e69989f6, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionLongBones:
+    prefabs:
+    - {fileID: 919132149155446097, guid: a59fcba64801b9c43b89c3464f7f1315, type: 3}
+    - {fileID: 919132149155446097, guid: dcea10fb9a218f342b45ab75878bbbba, type: 3}
+    - {fileID: 919132149155446097, guid: 58c3796a595334a4b81b57ce139f273e, type: 3}
+    - {fileID: 919132149155446097, guid: 133d5a3f766aeb1429b65a2b6f227b31, type: 3}
+    - {fileID: 919132149155446097, guid: 92bff6fc4184c5c48be0dd8a10f1409b, type: 3}
+    - {fileID: 919132149155446097, guid: 9ae81402d92d24d45bd0445bb3e02b3f, type: 3}
+    - {fileID: 919132149155446097, guid: e6a25625b6fbe2a42a4b849a8c0bbe8f, type: 3}
+    - {fileID: 919132149155446097, guid: 387f095c2934081479a0fc981a957bff, type: 3}
+    - {fileID: 919132149155446097, guid: 1e6dff5aa92e10d40ba094ec95d795ec, type: 3}
+    - {fileID: 919132149155446097, guid: 31bb1a21968bc4140a8169e9bdf61b50, type: 3}
+    - {fileID: 919132149155446097, guid: 2ae7e4d800b73ad488792ae29ddc347a, type: 3}
+    - {fileID: 919132149155446097, guid: 5395b255815b49d4d98f57031bd5cfdd, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionMeatChunks:
+    prefabs:
+    - {fileID: 919132149155446097, guid: e2208fad64f368d42a7726f6a451ff2a, type: 3}
+    - {fileID: 919132149155446097, guid: 67d6e02e4b557f14c98502df298f970a, type: 3}
+    - {fileID: 919132149155446097, guid: bd83be55481861d428ad2392474cee44, type: 3}
+    - {fileID: 919132149155446097, guid: 4cc575274b097b74fbd1ccc859f3a093, type: 3}
+    - {fileID: 919132149155446097, guid: c0cabfc0b224c8d42bf61bf625c75eda, type: 3}
+    - {fileID: 919132149155446097, guid: 260e4dbac941915439c8fd1c79cd67a0, type: 3}
+    - {fileID: 919132149155446097, guid: 1282be720cc58c4408bbeb346fda10c2, type: 3}
+    - {fileID: 919132149155446097, guid: 72971a9237d22f2469d4e12d0801ff59, type: 3}
+    - {fileID: 919132149155446097, guid: bf39b7c009757e548aa9e8b7cc0f0803, type: 3}
+    - {fileID: 919132149155446097, guid: 241a031e3dad16641a2b9440227aa272, type: 3}
+    - {fileID: 919132149155446097, guid: 1309846ca9363af45a803bf00195f96e, type: 3}
+    - {fileID: 919132149155446097, guid: af043362d4e4c8449ab8df3d6b6e27e6, type: 3}
+    - {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+    - {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+    - {fileID: 919132149155446097, guid: 35a99b097f8ba0f43a741f5d69421e7c, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: bfc9c0f06db70c949b1863eddd4cbddf, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  explosionFloorHeaps:
+    prefabs:
+    - {fileID: 919132149155446097, guid: cf8018ed8d9b32a408806b4f52d00436, type: 3}
+    - {fileID: 919132149155446097, guid: a605f6f95bd55d046ab8c8b3b13e802a, type: 3}
+    - {fileID: 919132149155446097, guid: a88bab830e37f02408edeb0987f9c80e, type: 3}
+    - {fileID: 919132149155446097, guid: 45dfefc8d8ae52f41abb20ffaac34d8a, type: 3}
+    - {fileID: 919132149155446097, guid: 24b02d3a06b275c408cac2e9a6a518bb, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 5aea57a236cb01d449086fb29d386c17, type: 2}
+    scaleMultiplier: 1
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  damagedHeadReplacement:
+    prefabs:
+    - {fileID: 919132149155446097, guid: 5dcefd23924dee545bf42327e48a08aa, type: 3}
+    overrideMaterial: {fileID: 2100000, guid: 30fdd9b715179db47a138584848a14bf, type: 2}
+    scaleMultiplier: 2.4955666
+    rotationOffset: {x: 0, y: 0, z: 0}
+    positionOffset: {x: 0, y: 0, z: 0}
+    enabled: 1
+  catalogModels:
+  - category: Erkek Uzuv
+    displayName: 02_Kopuk_Ayak_Parmakli_A
+    prefab: {fileID: 919132149155446097, guid: e2208fad64f368d42a7726f6a451ff2a, type: 3}
+  - category: Erkek Uzuv
+    displayName: 03_Kopuk_El_A
+    prefab: {fileID: 919132149155446097, guid: 67d6e02e4b557f14c98502df298f970a, type: 3}
+  - category: Erkek Uzuv
+    displayName: 04_Kopuk_Bacak_A
+    prefab: {fileID: 919132149155446097, guid: 1890d03cc5585b04284966a74cc308c1, type: 3}
+  - category: Erkek Uzuv
+    displayName: 05_Kopuk_Ayak_Parmakli_B
+    prefab: {fileID: 919132149155446097, guid: bd83be55481861d428ad2392474cee44, type: 3}
+  - category: Erkek Uzuv
+    displayName: 06_Kopuk_Bacak_Yarali_B
+    prefab: {fileID: 919132149155446097, guid: b9145d5022f142b4cb97eb7060eb7703, type: 3}
+  - category: Erkek Uzuv
+    displayName: 07_Kopuk_Kol_Tam
+    prefab: {fileID: 919132149155446097, guid: 63beb5617418ec0438c8da9cc0da1699, type: 3}
+  - category: Erkek Uzuv
+    displayName: 08_Kopuk_El_Parmaksiz
+    prefab: {fileID: 919132149155446097, guid: 4cc575274b097b74fbd1ccc859f3a093, type: 3}
+  - category: Erkek Uzuv
+    displayName: 09_Kopuk_El_Parmakli_B
+    prefab: {fileID: 919132149155446097, guid: c0cabfc0b224c8d42bf61bf625c75eda, type: 3}
+  - category: Erkek Uzuv
+    displayName: 10_Kopuk_Kafa
+    prefab: {fileID: 919132149155446097, guid: d4a7a4b311af8f343a57f4cd96e412f9, type: 3}
+  - category: Erkek Uzuv
+    displayName: 11_Kopuk_El_C
+    prefab: {fileID: 919132149155446097, guid: 260e4dbac941915439c8fd1c79cd67a0, type: 3}
+  - category: Erkek Uzuv
+    displayName: 12_Kopuk_Parmak_A
+    prefab: {fileID: 919132149155446097, guid: 1282be720cc58c4408bbeb346fda10c2, type: 3}
+  - category: Erkek Uzuv
+    displayName: 13_Kopuk_Parmak_B
+    prefab: {fileID: 919132149155446097, guid: 72971a9237d22f2469d4e12d0801ff59, type: 3}
+  - category: Erkek Uzuv
+    displayName: 14_Elsiz_Kol_A
+    prefab: {fileID: 919132149155446097, guid: bf39b7c009757e548aa9e8b7cc0f0803, type: 3}
+  - category: Erkek Uzuv
+    displayName: 15_Elsiz_Kol_B
+    prefab: {fileID: 919132149155446097, guid: 241a031e3dad16641a2b9440227aa272, type: 3}
+  - category: Erkek Uzuv
+    displayName: 16_Kopuk_Parmak_C
+    prefab: {fileID: 919132149155446097, guid: 1309846ca9363af45a803bf00195f96e, type: 3}
+  - category: Erkek Uzuv
+    displayName: 17_Kopuk_Kulak
+    prefab: {fileID: 919132149155446097, guid: af043362d4e4c8449ab8df3d6b6e27e6, type: 3}
+  - category: Erkek Uzuv
+    displayName: "kolsuz bacaks\u0131z erkek v\xFCcudu"
+    prefab: {fileID: 919132149155446097, guid: 1fbd2f8f0a4149f449d3d1d12075e298, type: 3}
+  - category: "\u0130skelet"
+    displayName: 01_Kafatasi_Ezilmis
+    prefab: {fileID: 919132149155446097, guid: 5dcefd23924dee545bf42327e48a08aa, type: 3}
+  - category: "\u0130skelet"
+    displayName: 02_Kirik_Cene_Disli
+    prefab: {fileID: 919132149155446097, guid: d5651bfff63588e40841c91ea5ea36d7, type: 3}
+  - category: "\u0130skelet"
+    displayName: 03_Legen_Kemigi_Pelvis
+    prefab: {fileID: 919132149155446097, guid: f50504551a6d9ca40be47218e69989f6, type: 3}
+  - category: "\u0130skelet"
+    displayName: 04_Gogus_Kafesi_Omurgali
+    prefab: {fileID: 919132149155446097, guid: 232978f398065a64e8bd7dc56b967502, type: 3}
+  - category: "\u0130skelet"
+    displayName: 05_Gogus_Kafesi_Tam
+    prefab: {fileID: 919132149155446097, guid: 0b77f21c1a7cdb54aa57da731d10c6f8, type: 3}
+  - category: "\u0130skelet"
+    displayName: 06_Ikili_Onkol_Bilek_Kemigi_A
+    prefab: {fileID: 919132149155446097, guid: e6a25625b6fbe2a42a4b849a8c0bbe8f, type: 3}
+  - category: "\u0130skelet"
+    displayName: 07_El_Kemikleri_Tam
+    prefab: {fileID: 919132149155446097, guid: 387f095c2934081479a0fc981a957bff, type: 3}
+  - category: "\u0130skelet"
+    displayName: 08_Uzun_Kemik_Kol_A
+    prefab: {fileID: 919132149155446097, guid: a59fcba64801b9c43b89c3464f7f1315, type: 3}
+  - category: "\u0130skelet"
+    displayName: 09_Uzun_Femur_Bacak_A
+    prefab: {fileID: 919132149155446097, guid: dcea10fb9a218f342b45ab75878bbbba, type: 3}
+  - category: "\u0130skelet"
+    displayName: 10_Ikili_Uzun_Kemik_A
+    prefab: {fileID: 919132149155446097, guid: 58c3796a595334a4b81b57ce139f273e, type: 3}
+  - category: "\u0130skelet"
+    displayName: 11_Ayak_Kemikleri_A
+    prefab: {fileID: 919132149155446097, guid: 1e6dff5aa92e10d40ba094ec95d795ec, type: 3}
+  - category: "\u0130skelet"
+    displayName: 12_Klasik_Femur_Bacak_B
+    prefab: {fileID: 919132149155446097, guid: 133d5a3f766aeb1429b65a2b6f227b31, type: 3}
+  - category: "\u0130skelet"
+    displayName: 13_Ikili_Uzun_Kemik_B
+    prefab: {fileID: 919132149155446097, guid: 92bff6fc4184c5c48be0dd8a10f1409b, type: 3}
+  - category: "\u0130skelet"
+    displayName: 14_Ayak_Parmak_Kemikleri_B
+    prefab: {fileID: 919132149155446097, guid: 31bb1a21968bc4140a8169e9bdf61b50, type: 3}
+  - category: "\u0130skelet"
+    displayName: 15_El_Parmak_Kemikleri_B
+    prefab: {fileID: 919132149155446097, guid: 2ae7e4d800b73ad488792ae29ddc347a, type: 3}
+  - category: "\u0130skelet"
+    displayName: 16_Klasik_Kol_Kemigi_B
+    prefab: {fileID: 919132149155446097, guid: 9ae81402d92d24d45bd0445bb3e02b3f, type: 3}
+  - category: "\u0130skelet"
+    displayName: 17_Ikili_Kisa_Onkol_Kemigi_B
+    prefab: {fileID: 919132149155446097, guid: 5395b255815b49d4d98f57031bd5cfdd, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 01_Et_Yigini_Buyuk_A
+    prefab: {fileID: 919132149155446097, guid: cf8018ed8d9b32a408806b4f52d00436, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 02_Et_Yigini_Buyuk_B
+    prefab: {fileID: 919132149155446097, guid: a605f6f95bd55d046ab8c8b3b13e802a, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 03_Et_Yigini_Buyuk_C
+    prefab: {fileID: 919132149155446097, guid: a88bab830e37f02408edeb0987f9c80e, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 04_Et_Parcasi_Kucuk_A
+    prefab: {fileID: 919132149155446097, guid: cc8d02f205b87ce4f9dab848962a0e01, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 05_Et_Parcasi_Kucuk_B
+    prefab: {fileID: 919132149155446097, guid: 22bc72ef03a584949b7d8eec33a77e4e, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 06_Et_Parcasi_Kucuk_C
+    prefab: {fileID: 919132149155446097, guid: 35a99b097f8ba0f43a741f5d69421e7c, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 07_Et_Yigini_Buyuk_D
+    prefab: {fileID: 919132149155446097, guid: 45dfefc8d8ae52f41abb20ffaac34d8a, type: 3}
+  - category: "Et Y\u0131\u011F\u0131n\u0131"
+    displayName: 08_Et_Yigini_Buyuk_E
+    prefab: {fileID: 919132149155446097, guid: 24b02d3a06b275c408cac2e9a6a518bb, type: 3}
+  - category: Hayvan
+    displayName: finger 2
+    prefab: {fileID: 919132149155446097, guid: b54f986988d84764686e2d21cc737a4d, type: 3}
+  - category: Hayvan
+    displayName: finger
+    prefab: {fileID: 919132149155446097, guid: b0112ff976932914eb4105c69e534120, type: 3}
+  - category: Hayvan
+    displayName: "kolsuz bacaks\u0131z kad\u0131n bedeni"
+    prefab: {fileID: 919132149155446097, guid: 194b47ffc0962174b80aaa9f4aac1867, type: 3}
+  - category: Hayvan
+    displayName: kopuk ayak
+    prefab: {fileID: 919132149155446097, guid: 7ff7c56861f5ebc478fa2f0d82457b85, type: 3}
+  - category: Hayvan
+    displayName: kopuk el
+    prefab: {fileID: 919132149155446097, guid: 29a153d63f4143043a8d33b99b864495, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kad\u0131n aya\u011F\u0131"
+    prefab: {fileID: 919132149155446097, guid: 9452a8c746792a14d9e260e399c67c58, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kad\u0131n bacag\u0131"
+    prefab: {fileID: 919132149155446097, guid: 4968be21d45bccd43b81f74954ea8560, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kad\u0131n baca\u011F\u0131"
+    prefab: {fileID: 919132149155446097, guid: 0ad2cf4b8ba0e9d42b2ac649ca9b660e, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kad\u0131n eli"
+    prefab: {fileID: 919132149155446097, guid: d87262e8e5dca0f499829fdf0d09dafd, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kad\u0131n kolu"
+    prefab: {fileID: 919132149155446097, guid: e4c6f0533f80e924992e8c8bf47235cf, type: 3}
+  - category: Hayvan
+    displayName: kopuk kafa
+    prefab: {fileID: 919132149155446097, guid: 05b4a761b30d4c1428c5a3cd1861a418, type: 3}
+  - category: Hayvan
+    displayName: "kopuk kol kad\u0131n"
+    prefab: {fileID: 919132149155446097, guid: 9c25cffe849f85449bdbd977637c8594, type: 3}
+  - category: Hayvan
+    displayName: "kopuk parmak kad\u0131n"
+    prefab: {fileID: 919132149155446097, guid: 8dc5e729a3024ab4e8462c8f50a1a1de, type: 3}
+  - category: Hayvan
+    displayName: kopuk parmak
+    prefab: {fileID: 919132149155446097, guid: 0059545e795ab544eadddb3bb1db8767, type: 3}
+  - category: Hayvan
+    displayName: parmak
+    prefab: {fileID: 919132149155446097, guid: 7a9931f6410c67e45b179b0f9dbab78d, type: 3}
+  - category: Hayvan
+    displayName: "parmaks\u0131z hand"
+    prefab: {fileID: 919132149155446097, guid: f727656d603937443901ade2eeb3a8d5, type: 3}
+  - category: Hayvan
+    displayName: animal_bones_heap_01
+    prefab: {fileID: 919132149155446097, guid: 4601286829a1ef24ca0cb01b153488f2, type: 3}
+  - category: Hayvan
+    displayName: animal_bones_heap_02
+    prefab: {fileID: 919132149155446097, guid: 963853622d566204f8b663dcf7b8b91e, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_01
+    prefab: {fileID: 919132149155446097, guid: b7ee493635229674f9dbaf81d8f54169, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_02
+    prefab: {fileID: 919132149155446097, guid: 9a55205f04098b54cb4ccc5b309e5fee, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_03
+    prefab: {fileID: 919132149155446097, guid: f32f1adced9a213409600a988a55b644, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_04
+    prefab: {fileID: 919132149155446097, guid: 84834d9f582a308488e2926e20f6f3c6, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_05
+    prefab: {fileID: 919132149155446097, guid: dd5885096d8a03f4eaa25110aad2346f, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_06
+    prefab: {fileID: 919132149155446097, guid: 8151b5693a1079846b96cdc46954fc84, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_07
+    prefab: {fileID: 919132149155446097, guid: 1eecd6ccd4b0646438ca5c6fdc4781e1, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_08
+    prefab: {fileID: 919132149155446097, guid: 930fa51c052568f478eb03f28d69402d, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_09
+    prefab: {fileID: 919132149155446097, guid: f0b8fbbc46389fd4e8909fc63737f512, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_10
+    prefab: {fileID: 919132149155446097, guid: 3b6d89dc972151c4f83a118871458eca, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_11
+    prefab: {fileID: 919132149155446097, guid: 6107453f6f7883e419e6db4a8f18aa64, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_12
+    prefab: {fileID: 919132149155446097, guid: 7a634b7815549d64aad3bb5abb760c4c, type: 3}
+  - category: Hayvan
+    displayName: animal_bone_13
+    prefab: {fileID: 919132149155446097, guid: 92b3520f464009748b1504e18dd00843, type: 3}
+  - category: Hayvan
+    displayName: skull_01
+    prefab: {fileID: 919132149155446097, guid: 6089e9de509a4e0468b88d205ae70600, type: 3}
+  - category: Hayvan
+    displayName: skull_02
+    prefab: {fileID: 919132149155446097, guid: a7c627765a787a749ae6d50c91dd48a4, type: 3}
+  - category: Hayvan
+    displayName: skull_03
+    prefab: {fileID: 919132149155446097, guid: f37c8501910691c438aa0f14353596d4, type: 3}
+  - category: Hayvan
+    displayName: skull_04
+    prefab: {fileID: 919132149155446097, guid: 1baae53b8a502e6489bf665b5209bb6e, type: 3}
+  - category: Hayvan
+    displayName: skull_05
+    prefab: {fileID: 919132149155446097, guid: 2343f0784eb11994c8b796fb39dcdcd9, type: 3}
+  - category: Hayvan
+    displayName: skull_06
+    prefab: {fileID: 919132149155446097, guid: 07f02dd5336167b4dba0c1d4935cd781, type: 3}
+  - category: Hayvan
+    displayName: skull_07
+    prefab: {fileID: 919132149155446097, guid: d612ff72c08dec642b9d2396e535f7df, type: 3}
+  hasCorrectedMaleAnatV5: 1
+  hasVerifiedAllSlotsV8: 1

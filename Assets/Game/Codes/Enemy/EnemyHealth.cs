@@ -324,10 +324,6 @@ public class EnemyHealth : MonoBehaviour, IDamageable
 
         if (_visual != null)
         {
-            Color flashCol = info.isHeadshot
-                ? new Color(1.0f, 0.16f, 0.10f, 1f)
-                : new Color(1.0f, 0.12f, 0.10f, 1f);
-            _visual.FlashHit(flashCol, 0.10f);
             _visual.SpawnHitSparks(
                 info.hitPoint,
                 info.hitNormal,
@@ -339,6 +335,14 @@ public class EnemyHealth : MonoBehaviour, IDamageable
 
         bool isAlreadyDowned = _ragdoll != null && _ragdoll.IsDownedInRagdoll;
         bool isKick = info.weaponId == PlayerKickController.KickWeaponId || info.weaponId == PlayerKickController.KickHazardWeaponId;
+
+        if (!isKick)
+        {
+            Transform woundBone = _ragdoll != null
+                ? _ragdoll.ResolveVisualBoneForHit(info.hitBoneBody, info.hitBoneName, info.hitPoint)
+                : transform;
+            EnemyBloodVFXSystem.EnsureInstance().SpawnBodyBulletWound(gameObject, woundBone, info.hitPoint, info.hitNormal);
+        }
 
         if (enableBulletSpecialFallReactions && !isAlreadyDowned && !IsInPendingSpecialFall && info.hitZone == EnemyHitZone.Groin)
         {
@@ -621,7 +625,7 @@ public class EnemyHealth : MonoBehaviour, IDamageable
             blood.SpawnCorpseBloodPool(torso, transform.position);
         }
 
-        if (corpseLifetime > 0.05f)
+        if (corpseLifetime > 0.05f && !GoreTestArenaController.IsArenaPersistenceActive)
         {
             Destroy(gameObject, corpseLifetime);
         }

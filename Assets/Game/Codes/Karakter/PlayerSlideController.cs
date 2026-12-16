@@ -471,8 +471,6 @@ public class PlayerSlideController : MonoBehaviour
 
     private void StartSlide(Vector3 direction, float horizontalInput, float currentHorizSpeed)
     {
-        PlayerWallRunController.Instance?.CancelAirMomentum();
-
         _isSliding = true;
         _isForcedCrouch = false;
         _endSlideRequested = false;

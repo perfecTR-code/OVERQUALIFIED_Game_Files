@@ -16,6 +16,12 @@ public class FPSWeaponSocket : MonoBehaviour
     public Vector3 rotationOffset = new Vector3(-85f, -90f, 0f);
     public Vector3 scaleOffset    = new Vector3(0.05f, 0.05f, 0.05f);
 
+    [Header("Çift Silah (Bağımsız Animasyon) İnce Ayarı")]
+    [Tooltip("Çift silah modunda bağımsız .blend animasyonu açıkken silahı elin içine oturtmak için (metre cinsinden: 0.01 = 1 cm)")]
+    public Vector3 dualPositionOffset = Vector3.zero;
+    public Vector3 dualRotationOffset = Vector3.zero;
+    public Vector3 dualScaleMultiplier = Vector3.one;
+
     [System.NonSerialized]
     public bool suspendedByDualAnimation = false;
 
@@ -45,8 +51,12 @@ public class FPSWeaponSocket : MonoBehaviour
 
     public void EnsureParentedToHand()
     {
+        if (suspendedByDualAnimation) return;
+
+        string desiredBone = string.IsNullOrWhiteSpace(targetBoneName) ? "hand_L.R" : targetBoneName.Trim();
+
         // Hedef kemiğe zaten bağlıysa tekrar arama yapma
-        if (transform.parent != null && transform.parent.name.Equals(targetBoneName, System.StringComparison.OrdinalIgnoreCase))
+        if (transform.parent != null && transform.parent.name.Equals(desiredBone, System.StringComparison.OrdinalIgnoreCase))
             return;
 
         GameObject charGo = GameObject.Find("Character");
@@ -55,26 +65,13 @@ public class FPSWeaponSocket : MonoBehaviour
             Transform[] all = charGo.GetComponentsInChildren<Transform>(true);
             Transform targetBone = null;
 
-            // 1. Önce tam hedef kemik ismini ara (ör: "hand_L.R" veya "hand_L.L")
+            // Sadece tam hedef kemik ismini ara (ör: "hand_L.R" veya "hand_L.L"); yanlışlıkla diğer ele sıçrama yapma!
             foreach (var t in all)
             {
-                if (t.name.Equals(targetBoneName, System.StringComparison.OrdinalIgnoreCase))
+                if (t.name.Equals(desiredBone, System.StringComparison.OrdinalIgnoreCase))
                 {
                     targetBone = t;
                     break;
-                }
-            }
-
-            // 2. Bulamazsa sadece deforming el kemiklerini ara (Asla IK kemiği alma!)
-            if (targetBone == null)
-            {
-                foreach (var t in all)
-                {
-                    if (t.name.Equals("hand_L.R", System.StringComparison.OrdinalIgnoreCase))
-                    {
-                        targetBone = t;
-                        break;
-                    }
                 }
             }
 
@@ -86,13 +83,14 @@ public class FPSWeaponSocket : MonoBehaviour
         }
     }
 
-    // Animator kemik override'larını LateUpdate'te düzeltiriz
+    // Animator kemik override'larını yalnızca Play Mode'da LateUpdate'te uygula (Edit Mode'da Scene Gizmo'larıyla savaşma)
     void LateUpdate()
     {
-        if (suspendedByDualAnimation) return;
+        if (!Application.isPlaying || suspendedByDualAnimation) return;
 
         // Çalışma anında hedef kemikten koptuysa yeniden bağla
-        if (Application.isPlaying && (transform.parent == null || !transform.parent.name.Equals(targetBoneName, System.StringComparison.OrdinalIgnoreCase)))
+        string desiredBone = string.IsNullOrWhiteSpace(targetBoneName) ? "hand_L.R" : targetBoneName.Trim();
+        if (transform.parent == null || !transform.parent.name.Equals(desiredBone, System.StringComparison.OrdinalIgnoreCase))
         {
             EnsureParentedToHand();
         }
@@ -102,17 +100,63 @@ public class FPSWeaponSocket : MonoBehaviour
 
     void OnValidate()
     {
+        if (suspendedByDualAnimation) return;
         ApplyOffsets();
+    }
+
+    private static bool IsFiniteVector(Vector3 v)
+    {
+        return !float.IsNaN(v.x) && !float.IsInfinity(v.x)
+            && !float.IsNaN(v.y) && !float.IsInfinity(v.y)
+            && !float.IsNaN(v.z) && !float.IsInfinity(v.z);
     }
 
     public void ApplyOffsets()
     {
-        transform.localPosition    = positionOffset;
-        transform.localEulerAngles = rotationOffset;
-        if (scaleOffset != Vector3.zero)
+        if (suspendedByDualAnimation) return;
+
+        if (IsFiniteVector(positionOffset))
+        {
+            transform.localPosition = positionOffset;
+        }
+        if (IsFiniteVector(rotationOffset))
+        {
+            transform.localEulerAngles = rotationOffset;
+        }
+        if (IsFiniteVector(scaleOffset)
+            && Mathf.Abs(scaleOffset.x) > 0.0001f
+            && Mathf.Abs(scaleOffset.y) > 0.0001f
+            && Mathf.Abs(scaleOffset.z) > 0.0001f)
         {
             transform.localScale = scaleOffset;
         }
+    }
+
+    [ContextMenu("Scene Transform -> Socket Offset'e Kaydet")]
+    public void CaptureOffsetsFromCurrentTransform()
+    {
+        if (suspendedByDualAnimation)
+        {
+            Debug.LogWarning("[FPSWeaponSocket] Bağımsız Çift El animasyonu aktifken Scene transform sokete kopyalanamaz; Dual İnce Ayar alanlarını kullanın.");
+            return;
+        }
+
+        positionOffset = transform.localPosition;
+        rotationOffset = transform.localEulerAngles;
+        if (Mathf.Abs(transform.localScale.x) > 0.0001f
+            && Mathf.Abs(transform.localScale.y) > 0.0001f
+            && Mathf.Abs(transform.localScale.z) > 0.0001f)
+        {
+            scaleOffset = transform.localScale;
+        }
+    }
+
+    [ContextMenu("Dual Ince Ayari Sifirla")]
+    public void ResetDualOffsets()
+    {
+        dualPositionOffset = Vector3.zero;
+        dualRotationOffset = Vector3.zero;
+        dualScaleMultiplier = Vector3.one;
     }
 
     public void DisableColliders()

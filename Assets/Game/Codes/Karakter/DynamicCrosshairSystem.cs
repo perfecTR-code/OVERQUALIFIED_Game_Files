@@ -240,12 +240,12 @@ public class DynamicCrosshairSystem : MonoBehaviour
     public bool enableSway = true;
     [Tooltip("Kapali = Kamera saga dondugunde crosshair de saga oynar (CoD hissi)")]
     public bool invertSwayDirection = false;
-    public bool showOutline = true;
+    public bool showOutline = false;
     [Tooltip("0: Donen + Genisleyen | 1: Nefes Alan + Solan | 2: Nokta + Mini Bar")]
     [Range(0, 2)] public int reloadReactionMode = 0;
     [Tooltip("0: Beyaz | 1: Neon Yesil | 2: Turkuaz | 3: Altin Sari | 4: Turuncu")]
     [Range(0, 4)] public int colorPresetIndex = 0;
-    [Range(0.2f, 1.0f)] public float globalOpacity = 0.92f;
+    [Range(0.2f, 1.0f)] public float globalOpacity = 1.0f;
     public bool loadSavedSettingsOnStart = true;
 
     [Header("=== SILAH BAZLI CROSSHAIR PROFILLERI ===")]
@@ -260,10 +260,10 @@ public class DynamicCrosshairSystem : MonoBehaviour
         public bool enableCrosshair = true;
         public bool enableSway = true;
         public bool invertSwayDirection = false;
-        public bool showOutline = true;
+        public bool showOutline = false;
         public int reloadReactionMode = 0;
         public int colorPresetIndex = 0;
-        public float globalOpacity = 0.92f;
+        public float globalOpacity = 1.0f;
         public CrosshairWeaponProfile pistol;
         public CrosshairWeaponProfile shotgun;
         public CrosshairWeaponProfile rifle;
@@ -293,6 +293,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
     private float _reloadBlend;
     private float _reloadAngle;
     private float _testReloadTimer;
+    private string _startupBaselineJson = "";
 
     private void Awake()
     {
@@ -309,6 +310,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
+        _startupBaselineJson = ExportToJson();
     }
 
     private void Start()
@@ -415,10 +417,9 @@ public class DynamicCrosshairSystem : MonoBehaviour
         float bloomSpeed = _targetFireBloom > _currentFireBloom ? p.bloomExpandSpeed : p.bloomRecoverySpeed;
         _currentFireBloom = Mathf.Lerp(_currentFireBloom, _targetFireBloom, 1f - Mathf.Exp(-bloomSpeed * dt));
 
-        // 2. Hareket, Kosu, Kayma, Duvar & Tekme Acilmasi + Kosu Salinimi
+        // 2. Hareket, Kosu, Kayma & Tekme Acilmasi + Kosu Salinimi
         bool isGrounded = _slideController == null || _slideController.IsGrounded;
         bool isSliding = PlayerSlideController.IsSlidingActive;
-        bool isWallRunning = PlayerWallRunController.IsWallRunningActive;
         bool isKicking = PlayerKickController.IsKickingActive;
 
         float horizSpeed = _rb != null ? new Vector2(_rb.linearVelocity.x, _rb.linearVelocity.z).magnitude : 0f;
@@ -432,11 +433,11 @@ public class DynamicCrosshairSystem : MonoBehaviour
                && horizSpeed > 2.5f);
 
         float targetMoveBloom = 0f;
-        if (!isGrounded && !isWallRunning)
+        if (!isGrounded)
         {
             targetMoveBloom += p.airBloom;
         }
-        if (isSliding || isWallRunning)
+        if (isSliding)
         {
             targetMoveBloom += p.slideBloom;
         }
@@ -650,23 +651,19 @@ public class DynamicCrosshairSystem : MonoBehaviour
         Color baseCol = GetCrosshairBaseColor();
         Color lineCol = new Color(baseCol.r, baseCol.g, baseCol.b, lineAlpha);
         Color dotCol = new Color(baseCol.r, baseCol.g, baseCol.b, dotAlpha);
-        Color outlineLineCol = new Color(0f, 0f, 0f, lineAlpha * 0.78f);
-        Color outlineDotCol = new Color(0f, 0f, 0f, dotAlpha * 0.82f);
+
+        bool isTwoHandPistol = (gunId == 1) && (_player == null || !_player.Dual_Weapon_Mode);
 
         Color prevColor = GUI.color;
         Matrix4x4 prevMatrix = GUI.matrix;
 
-        // 1. '+' Kollari (Reload Mod 0'da doner)
+        // 1. '+' Kollari (Reload Mod 0'da doner, 2 elli tabancada ust kol gizli)
         if (Mathf.Abs(_reloadAngle) > 0.05f)
         {
             GUIUtility.RotateAroundPivot(_reloadAngle, new Vector2(cx, cy));
         }
 
-        if (showOutline)
-        {
-            DrawCrossArms(cx, cy, gap, len, thick, outlineLineCol, expandOutline: 1f);
-        }
-        DrawCrossArms(cx, cy, gap, len, thick, lineCol, expandOutline: 0f);
+        DrawCrossArms(cx, cy, gap, len, thick, lineCol, hideTopArm: isTwoHandPistol);
 
         GUI.matrix = prevMatrix;
 
@@ -678,10 +675,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
             float barY = cy + 12f;
             float fillPhase = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7.5f);
 
-            GUI.color = new Color(0f, 0f, 0f, 0.75f * _reloadBlend);
-            GUI.DrawTexture(new Rect(cx - barW * 0.5f - 1f, barY - 1f, barW + 2f, barH + 2f), Texture2D.whiteTexture);
-
-            GUI.color = new Color(1f, 0.78f, 0.25f, globalOpacity * _reloadBlend);
+            GUI.color = new Color(baseCol.r, baseCol.g, baseCol.b, globalOpacity * _reloadBlend);
             GUI.DrawTexture(new Rect(cx - barW * 0.5f, barY, barW * Mathf.Lerp(0.20f, 1f, fillPhase), barH), Texture2D.whiteTexture);
         }
 
@@ -689,11 +683,6 @@ public class DynamicCrosshairSystem : MonoBehaviour
         if (p.showCenterDot)
         {
             float d = p.centerDotSize;
-            if (showOutline)
-            {
-                GUI.color = outlineDotCol;
-                GUI.DrawTexture(new Rect(cx - d * 0.5f - 1f, cy - d * 0.5f - 1f, d + 2f, d + 2f), Texture2D.whiteTexture);
-            }
             GUI.color = dotCol;
             GUI.DrawTexture(new Rect(cx - d * 0.5f, cy - d * 0.5f, d, d), Texture2D.whiteTexture);
         }
@@ -702,20 +691,21 @@ public class DynamicCrosshairSystem : MonoBehaviour
         GUI.matrix = prevMatrix;
     }
 
-    private static void DrawCrossArms(float cx, float cy, float gap, float len, float thick, Color col, float expandOutline)
+    private static void DrawCrossArms(float cx, float cy, float gap, float len, float thick, Color col, bool hideTopArm)
     {
         GUI.color = col;
-        float t = thick + expandOutline * 2f;
-        float l = len + expandOutline * 2f;
 
-        // Ust kol
-        GUI.DrawTexture(new Rect(cx - t * 0.5f, cy - gap - len - expandOutline, t, l), Texture2D.whiteTexture);
+        // Ust kol (2 elli tabancada gizlenir)
+        if (!hideTopArm)
+        {
+            GUI.DrawTexture(new Rect(cx - thick * 0.5f, cy - gap - len, thick, len), Texture2D.whiteTexture);
+        }
         // Alt kol
-        GUI.DrawTexture(new Rect(cx - t * 0.5f, cy + gap - expandOutline, t, l), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(cx - thick * 0.5f, cy + gap, thick, len), Texture2D.whiteTexture);
         // Sol kol
-        GUI.DrawTexture(new Rect(cx - gap - len - expandOutline, cy - t * 0.5f, l, t), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(cx - gap - len, cy - thick * 0.5f, len, thick), Texture2D.whiteTexture);
         // Sag kol
-        GUI.DrawTexture(new Rect(cx + gap - expandOutline, cy - t * 0.5f, l, t), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(cx + gap, cy - thick * 0.5f, len, thick), Texture2D.whiteTexture);
     }
 
     public void ForceResetOnDeath()
@@ -762,7 +752,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
             enableCrosshair = enableCrosshair,
             enableSway = enableSway,
             invertSwayDirection = invertSwayDirection,
-            showOutline = showOutline,
+            showOutline = false,
             reloadReactionMode = Mathf.Clamp(reloadReactionMode, 0, 2),
             colorPresetIndex = Mathf.Clamp(colorPresetIndex, 0, 4),
             globalOpacity = Mathf.Clamp(globalOpacity, 0.2f, 1.0f),
@@ -792,10 +782,10 @@ public class DynamicCrosshairSystem : MonoBehaviour
         enableCrosshair = data.enableCrosshair;
         enableSway = data.enableSway;
         invertSwayDirection = data.invertSwayDirection;
-        showOutline = data.showOutline;
+        showOutline = false;
         reloadReactionMode = Mathf.Clamp(data.reloadReactionMode, 0, 2);
         colorPresetIndex = Mathf.Clamp(data.colorPresetIndex, 0, 4);
-        globalOpacity = data.globalOpacity > 0.01f ? Mathf.Clamp(data.globalOpacity, 0.2f, 1.0f) : 0.92f;
+        globalOpacity = data.globalOpacity > 0.01f ? Mathf.Clamp(data.globalOpacity, 0.2f, 1.0f) : 1.0f;
 
         tabancaProfili = SanitizeProfile(data.pistol, 1);
         pompaliProfili = SanitizeProfile(data.shotgun, 2);
@@ -847,6 +837,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
     public void SaveSettings()
     {
         string json = ExportToJson();
+        _startupBaselineJson = json;
         PlayerPrefs.SetString(PrefsKey, json);
         PlayerPrefs.Save();
 
@@ -855,15 +846,28 @@ public class DynamicCrosshairSystem : MonoBehaviour
 #endif
     }
 
+    public void RevertToLastSaved()
+    {
+        string savedJson = PlayerPrefs.HasKey(PrefsKey) ? PlayerPrefs.GetString(PrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedJson))
+        {
+            savedJson = _startupBaselineJson;
+        }
+        if (!string.IsNullOrEmpty(savedJson))
+        {
+            ImportFromJson(savedJson);
+        }
+    }
+
     public void ResetAllToCoDModern()
     {
         enableCrosshair = true;
         enableSway = true;
         invertSwayDirection = false;
-        showOutline = true;
+        showOutline = false;
         reloadReactionMode = 0;
         colorPresetIndex = 0;
-        globalOpacity = 0.92f;
+        globalOpacity = 1.0f;
         tabancaProfili = CrosshairWeaponProfile.CreateCoDModernPistol();
         pompaliProfili = CrosshairWeaponProfile.CreateCoDModernShotgun();
         tufekProfili = CrosshairWeaponProfile.CreateCoDModernRifle();

@@ -310,13 +310,12 @@ public class PlayerKickController : MonoBehaviour
         _nextKickAllowedTime = Time.time + Mathf.Max(0.15f, kickCooldown);
 
         bool isSliding = PlayerSlideController.IsSlidingActive;
-        bool isWallRunning = PlayerWallRunController.IsWallRunningActive;
         bool isAirborne = PlayerSlideController.Instance != null && !PlayerSlideController.Instance.IsGrounded;
         float horizSpeed = _playerRb != null
             ? new Vector3(_playerRb.linearVelocity.x, 0f, _playerRb.linearVelocity.z).magnitude
             : 0f;
 
-        bool hasMomentumBonus = isSliding || isWallRunning || isAirborne || horizSpeed >= momentumSpeedThreshold;
+        bool hasMomentumBonus = isSliding || isAirborne || horizSpeed >= momentumSpeedThreshold;
         _currentDamageScale = hasMomentumBonus ? momentumDamageMultiplier : 1.0f;
         _currentMomentumScale = hasMomentumBonus ? momentumKnockbackMultiplier : 1.0f;
 
@@ -580,8 +579,7 @@ public class PlayerKickController : MonoBehaviour
         if (hitStaticWall && !hitEnemy && !hitPropOrDoor && wallRecoilSpeed > 0.1f && _playerRb != null)
         {
             bool isGrounded = PlayerSlideController.Instance == null || PlayerSlideController.Instance.IsGrounded;
-            bool isWallRunning = PlayerWallRunController.IsWallRunningActive;
-            if (!isGrounded && !isWallRunning)
+            if (!isGrounded)
             {
                 Vector3 horizNormal = new Vector3(staticWallNormal.x, 0f, staticWallNormal.z);
                 if (horizNormal.sqrMagnitude < 0.01f)

@@ -159,6 +159,7 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
         _overlayCamera.allowMSAA = _baseCamera.allowMSAA;
         _overlayCamera.depth = _baseCamera.depth + 1f;
         _overlayCamera.enabled = _baseCamera.enabled;
+        _overlayCamera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
 
         _overlayCameraData = _overlayCamera.GetUniversalAdditionalCameraData();
         if (_overlayCameraData == null)
@@ -314,9 +315,18 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
         if (root.GetComponent<EnemyHealth>() != null) return;
         if (root.GetComponent<Player1>() != null) return;
 
-        if (root.GetComponent<Light>() == null && root.gameObject.layer != layer)
+        if (root.GetComponent<Light>() == null)
         {
-            root.gameObject.layer = layer;
+            if (root.gameObject.layer != layer)
+            {
+                root.gameObject.layer = layer;
+            }
+
+            Renderer rend = root.GetComponent<Renderer>();
+            if (rend != null && !(rend is ParticleSystemRenderer) && rend.motionVectorGenerationMode != MotionVectorGenerationMode.Object)
+            {
+                rend.motionVectorGenerationMode = MotionVectorGenerationMode.Object;
+            }
         }
 
         int childCount = root.childCount;

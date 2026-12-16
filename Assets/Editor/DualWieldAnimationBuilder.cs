@@ -13,7 +13,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class DualWieldAnimationBuilder
 {
-    private const string SessionKey = "DualWieldAnimsBuilt_V3";
+    private const string SessionKey = "DualWieldAnimsBuilt_V5";
     private const string OutputFolder = "Assets/Resources/DualWieldAnims";
 
     private enum FilterSide
@@ -55,7 +55,11 @@ public static class DualWieldAnimationBuilder
     {
         // ==================== LEFT HAND (PISTOL) ====================
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend", "Left_Pistol_Fire", FilterSide.Left, 1, false),
-        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend", "Left_Pistol_Idle", FilterSide.Left, 1, true, staticFrameZeroIdle: true),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Idle.blend", "Left_Pistol_Idle", FilterSide.Left, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Sprint.blend", "Left_Pistol_Walk", FilterSide.Left, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Sprint (Gemini Tarafindan Yapildi).blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running_Preparation (Gemini Tarafindan Yapildi).blend", "Left_Pistol_RunPrep", FilterSide.Left, 1, false),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running (Gemini Tarafindan Yapildi).blend", "Left_Pistol_Run", FilterSide.Left, 1, true),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running_Preparation(After) (Gemini Tarafindan Yapildi).blend", "Left_Pistol_RunAfter", FilterSide.Left, 1, false),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Reload.blend", "Left_Pistol_Reload", FilterSide.Left, 1, false),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip_Unequip.blend", "Left_Pistol_Equip", FilterSide.Left, 1, false),
 
@@ -71,14 +75,18 @@ public static class DualWieldAnimationBuilder
 
         // ==================== LEFT HAND (SHOTGUN) ====================
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Hold.blend", "Left_Shotgun_Idle", FilterSide.Left, 2, true),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_Preparation (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_RunPrep", FilterSide.Left, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_Prototype (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_Run", FilterSide.Left, 2, true),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_After (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_RunAfter", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Fire.blend", "Left_Shotgun_Fire", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload.blend", "Left_Shotgun_Reload", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload_Preparation(After And Before).blend", "Left_Shotgun_ReloadPrep", FilterSide.Left, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload_Preparation(After) (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_ReloadPrepAfter", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Equip_Unequip.blend", "Left_Shotgun_Equip", FilterSide.Left, 2, false),
 
         // ==================== RIGHT HAND (PISTOL) ====================
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend", "Right_Pistol_Fire", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire.blend"),
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend", "Right_Pistol_Idle", FilterSide.Right, 1, true, staticFrameZeroIdle: true, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire.blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Idle.blend", "Right_Pistol_Idle", FilterSide.Right, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Sprint.blend", "Right_Pistol_Walk", FilterSide.Right, 1, true),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation.blend", "Right_Pistol_RunPrep", FilterSide.Right, 1, false),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running.blend", "Right_Pistol_Run", FilterSide.Right, 1, true),
@@ -98,7 +106,10 @@ public static class DualWieldAnimationBuilder
 
         // ==================== RIGHT HAND (SHOTGUN) ====================
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Fire.blend", "Right_Shotgun_Fire", FilterSide.Right, 2, false),
-        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Fire.blend", "Right_Shotgun_Idle", FilterSide.Right, 2, true, staticFrameZeroIdle: true),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Hold (Gemini Tarafindan Yapildi).blend", "Right_Shotgun_Idle", FilterSide.Right, 2, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Fire.blend"),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Running_Preparation.blend", "Right_Shotgun_RunPrep", FilterSide.Right, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Running_Prototype.blend", "Right_Shotgun_Run", FilterSide.Right, 2, true),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Running_After (Gemini Tarafindan Yapildi).blend", "Right_Shotgun_RunAfter", FilterSide.Right, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Preparation(Before).blend", "Right_Shotgun_ReloadPrepBefore", FilterSide.Right, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Reload.blend", "Right_Shotgun_Reload", FilterSide.Right, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Reload_Preparation(After).blend", "Right_Shotgun_ReloadPrepAfter", FilterSide.Right, 2, false),

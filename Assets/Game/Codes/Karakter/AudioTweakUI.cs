@@ -82,7 +82,6 @@ public class AudioTweakUI : MonoBehaviour
 
     private WeaponAudioSystem _audioSystem;
     private PlayerSlideController _slideCtrl;
-    private PlayerWallRunController _wallRunCtrl;
     private PlayerKickController _kickCtrl;
     private SlowMotionController _slowMoCtrl;
     private CombatFeedbackUI _combatUI;
@@ -122,6 +121,7 @@ public class AudioTweakUI : MonoBehaviour
     private Vector2 _dropdownScroll = Vector2.zero;
     private float _saveFeedbackTimer = 0f;
     private string _saveFeedbackMessage = "";
+    private string _startupBaselineJson = "";
 
     private void Awake()
     {
@@ -143,6 +143,7 @@ public class AudioTweakUI : MonoBehaviour
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
+        _startupBaselineJson = ExportToJson();
     }
 
     private void OnDisable()
@@ -173,7 +174,6 @@ public class AudioTweakUI : MonoBehaviour
     {
         if (_audioSystem == null) _audioSystem = GetComponent<WeaponAudioSystem>() ?? WeaponAudioSystem.Instance ?? FindFirstObjectByType<WeaponAudioSystem>();
         if (_slideCtrl == null) _slideCtrl = GetComponent<PlayerSlideController>() ?? PlayerSlideController.Instance ?? FindFirstObjectByType<PlayerSlideController>();
-        if (_wallRunCtrl == null) _wallRunCtrl = GetComponent<PlayerWallRunController>() ?? PlayerWallRunController.Instance ?? FindFirstObjectByType<PlayerWallRunController>();
         if (_kickCtrl == null) _kickCtrl = GetComponent<PlayerKickController>() ?? PlayerKickController.Instance ?? FindFirstObjectByType<PlayerKickController>();
         if (_slowMoCtrl == null) _slowMoCtrl = GetComponent<SlowMotionController>() ?? SlowMotionController.Instance ?? FindFirstObjectByType<SlowMotionController>();
         if (_combatUI == null) _combatUI = GetComponent<CombatFeedbackUI>() ?? CombatFeedbackUI.Instance ?? FindFirstObjectByType<CombatFeedbackUI>();
@@ -291,13 +291,6 @@ public class AudioTweakUI : MonoBehaviour
         if (_slideCtrl != null)
         {
             AddSlot("slide", "Kayma (Slide)", 2, "ParkourAndSlowMo", true, null, () => _slideCtrl.customSlideClip, c => _slideCtrl.customSlideClip = c, () => _slideCtrl.ProceduralSlideClip, () => _slideCtrl.slideAudioVolume);
-        }
-
-        if (_wallRunCtrl != null)
-        {
-            AddSlot("wallAttach", "Duvara Tutunma", 2, "ParkourAndSlowMo", true, null, () => _wallRunCtrl.customWallAttachClip, c => _wallRunCtrl.customWallAttachClip = c, () => _wallRunCtrl.ProceduralWallAttachClip, () => _wallRunCtrl.parkourAudioVolume);
-            AddSlot("wallJump", "Duvardan Ziplama", 2, "ParkourAndSlowMo", true, null, () => _wallRunCtrl.customWallJumpClip, c => _wallRunCtrl.customWallJumpClip = c, () => _wallRunCtrl.ProceduralWallJumpClip, () => _wallRunCtrl.parkourAudioVolume);
-            AddSlot("airJump", "Ekstra Hava Ziplamasi", 2, "ParkourAndSlowMo", true, null, () => _wallRunCtrl.customAirJumpClip, c => _wallRunCtrl.customAirJumpClip = c, () => _wallRunCtrl.ProceduralAirJumpClip, () => _wallRunCtrl.parkourAudioVolume);
         }
 
         if (_kickCtrl != null)
@@ -452,7 +445,6 @@ public class AudioTweakUI : MonoBehaviour
             data.impactVolume = _audioSystem.impactVolume;
         }
         if (_slideCtrl != null) data.slideVolume = _slideCtrl.slideAudioVolume;
-        if (_wallRunCtrl != null) data.parkourVolume = _wallRunCtrl.parkourAudioVolume;
         if (_kickCtrl != null) data.kickVolume = _kickCtrl.kickAudioVolume;
         if (_slowMoCtrl != null) data.slowMoVolume = _slowMoCtrl.transitionAudioVolume;
         if (_combatUI != null) data.hitmarkerVolume = _combatUI.hitmarkerVolume;
@@ -517,7 +509,6 @@ public class AudioTweakUI : MonoBehaviour
             _audioSystem.impactVolume = Mathf.Clamp01(data.impactVolume);
         }
         if (_slideCtrl != null) _slideCtrl.slideAudioVolume = Mathf.Clamp01(data.slideVolume);
-        if (_wallRunCtrl != null) _wallRunCtrl.parkourAudioVolume = Mathf.Clamp01(data.parkourVolume);
         if (data.version >= 2 && _kickCtrl != null) _kickCtrl.kickAudioVolume = Mathf.Clamp01(data.kickVolume);
         if (_slowMoCtrl != null) _slowMoCtrl.transitionAudioVolume = Mathf.Clamp01(data.slowMoVolume);
         if (_combatUI != null) _combatUI.hitmarkerVolume = Mathf.Clamp01(data.hitmarkerVolume);
@@ -543,6 +534,7 @@ public class AudioTweakUI : MonoBehaviour
     public void SaveSettings()
     {
         string json = ExportToJson();
+        _startupBaselineJson = json;
         PlayerPrefs.SetString(PrefsKey, json);
         PlayerPrefs.Save();
 
@@ -558,35 +550,17 @@ public class AudioTweakUI : MonoBehaviour
         CacheReferences();
         EnsureLibraryAndSlotsInitialized();
 
-        for (int i = 0; i < _slots.Count; i++)
+        string savedJson = PlayerPrefs.HasKey(PrefsKey) ? PlayerPrefs.GetString(PrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedJson))
         {
-            SoundSlot slot = _slots[i];
-            slot.setter?.Invoke(slot.allowProcedural ? null : slot.originalClip);
+            savedJson = _startupBaselineJson;
+        }
+        if (!string.IsNullOrEmpty(savedJson))
+        {
+            ImportFromJson(savedJson);
         }
 
-        if (_audioSystem != null)
-        {
-            _audioSystem.pistolVolume = 0.90f;
-            _audioSystem.shotgunVolume = 1.0f;
-            _audioSystem.rifleVolume = 0.85f;
-            _audioSystem.turretVolume = 0.95f;
-            _audioSystem.handlingVolume = 0.80f;
-            _audioSystem.footstepVolume = 0.70f;
-            _audioSystem.impactVolume = 0.85f;
-        }
-        if (_slideCtrl != null) _slideCtrl.slideAudioVolume = 0.42f;
-        if (_wallRunCtrl != null) _wallRunCtrl.parkourAudioVolume = 0.45f;
-        if (_kickCtrl != null) _kickCtrl.kickAudioVolume = 0.85f;
-        if (_slowMoCtrl != null) _slowMoCtrl.transitionAudioVolume = 0.42f;
-        if (_combatUI != null) _combatUI.hitmarkerVolume = 0.55f;
-
-        string json = ExportToJson();
-        PlayerPrefs.SetString(PrefsKey, json);
-        PlayerPrefs.Save();
-#if UNITY_EDITOR
-        UnityEditor.SessionState.SetString(EditorPendingSaveKey, json);
-#endif
-        _saveFeedbackMessage = "✓ Tum sesler proje varsayilanina donduruldu!";
+        _saveFeedbackMessage = "✓ Son kaydedilen ses ayarlarina donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 
@@ -813,7 +787,7 @@ public class AudioTweakUI : MonoBehaviour
         }
 
         GUI.color = new Color(0.95f, 0.75f, 0.30f);
-        if (GUILayout.Button("🔄 VARSAYILANA DON", GUILayout.Height(28)))
+        if (GUILayout.Button("🔄 SON KAYDA DON", GUILayout.Height(28)))
         {
             ResetAllToOriginal();
         }
@@ -864,7 +838,6 @@ public class AudioTweakUI : MonoBehaviour
         {
             if (_audioSystem != null) DrawVolumeSlider("Ayak & Inis Seviyesi", ref _audioSystem.footstepVolume);
             if (_slideCtrl != null) DrawVolumeSlider("Kayma (Slide) Seviyesi", ref _slideCtrl.slideAudioVolume);
-            if (_wallRunCtrl != null) DrawVolumeSlider("Parkur (Wall-Run/Jump) Seviyesi", ref _wallRunCtrl.parkourAudioVolume);
             if (_kickCtrl != null) DrawVolumeSlider("Tekme (Kick) Seviyesi", ref _kickCtrl.kickAudioVolume);
             if (_slowMoCtrl != null) DrawVolumeSlider("Slow-Mo Gecis Seviyesi", ref _slowMoCtrl.transitionAudioVolume);
         }

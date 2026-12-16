@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 
 /// <summary>
 /// Moduler Gore, Uzuv Kopmasi, Kafa Patlamasi, Kanama & RDR2 Can Cekisme Ses Altyapisi.
@@ -23,12 +24,16 @@ public class EnemyGoreSystem : MonoBehaviour
     {
         public Transform anchor;
         public Vector3 localSprayDir;
+        public float totalDuration;
         public float remainingDuration;
         public float nextPulseIn;
     }
 
     [Header("=== GORE & UZUV KOPMA AYARLARI ===")]
     public bool enableGore = true;
+
+    [Tooltip("Satin alinan 3D Gore Asset kutuphanesini (GoreMeshLibrary) kullan")]
+    public bool use3dGoreAssetLibrary = true;
 
     [Tooltip("Pompalı ile kol/bacağa isabette anında uzuv kopma olasılığı")]
     [Range(0f, 1f)]
@@ -45,6 +50,17 @@ public class EnemyGoreSystem : MonoBehaviour
     [Tooltip("Tabanca/tüfek ile aynı uzuvda bu kadar hasar birikirse uzuv kopar")]
     public float limbSeverDamageThreshold = 38f;
 
+    [Tooltip("Kopuk uzuvdan dışarıya arter kanı fışkırma süresi (sn)")]
+    [Range(2f, 30f)]
+    public float severedLimbBleedDuration = 11.5f;
+
+    [Tooltip("Performans için sadece kamera görüşündeyken/yakınındayken fışkırsın")]
+    public bool bleedOnlyWhenCameraSees = true;
+
+    [Tooltip("Kamera görünürlük mesafe sınırı (m)")]
+    [Range(6f, 40f)]
+    public float bleedVisibleMaxDistance = 20.0f;
+
     [Header("=== RDR2 CAN ÇEKİŞME (AGONY BLEEDOUT) ===")]
     public bool enableRdr2Agony = true;
 
@@ -55,6 +71,14 @@ public class EnemyGoreSystem : MonoBehaviour
     [Tooltip("Yerde can çekişme süresi aralığı (saniye)")]
     public Vector2 agonyDurationRange = new Vector2(3.8f, 5.8f);
 
+    [Header("=== CANLI BOYUT ÇARPANLARI (F4 SENKRON) ===")]
+    [Range(0.4f, 2.5f)] public float damagedHeadScale = 1.0f;
+    [Range(0.4f, 2.5f)] public float severedArmScale = 1.0f;
+    [Range(0.4f, 2.5f)] public float severedLegScale = 1.0f;
+    [Range(0.4f, 2.5f)] public float stumpMeatScale = 1.0f;
+    [Range(0.4f, 2.5f)] public float stumpBoneScale = 1.0f;
+    [Range(0.4f, 2.5f)] public float explosionGibScale = 1.0f;
+
     [Header("=== GORE & CAN ÇEKİŞME SESLERİ (ASSET SWAP SLOTLARI) ===")]
     public AudioClip[] agonyGroanClips;
     public AudioClip[] goreSquishClips;
@@ -62,11 +86,13 @@ public class EnemyGoreSystem : MonoBehaviour
     public float goreAudioVolume = 0.75f;
 
     public bool HasAnySeveredLimb => _severedLimbs.Count > 0;
+    public bool IsFullBodyExploded => _isFullBodyExploded;
 
     private Animator _animator;
     private EnemyVisualBridge _visual;
     private EnemyRagdollController _ragdoll;
     private AudioSource _audioSource;
+    private bool _isFullBodyExploded = false;
 
     private readonly HashSet<GoreLimb> _severedLimbs = new HashSet<GoreLimb>();
     private readonly List<Transform> _shrunkenBones = new List<Transform>(8);
@@ -74,10 +100,6 @@ public class EnemyGoreSystem : MonoBehaviour
     private readonly float[] _limbDamage = new float[6];
     private string _lastHitBoneName = "";
 
-    private static Material _sharedMeatMat;
-    private static Material _sharedBoneMat;
-    private static Material _sharedSwatLimbMat;
-    private static Material _sharedHelmetMat;
     private static AudioClip _procGoreSquishClip;
 
     private void Awake()
@@ -105,6 +127,7 @@ public class EnemyGoreSystem : MonoBehaviour
 
     public void ResetGoreState()
     {
+        _isFullBodyExploded = false;
         _severedLimbs.Clear();
         _shrunkenBones.Clear();
         _activeStumps.Clear();
@@ -131,18 +154,51 @@ public class EnemyGoreSystem : MonoBehaviour
 
             emitter.remainingDuration -= dt;
             emitter.nextPulseIn -= dt;
+            float lifeRatio = emitter.totalDuration > 0.01f
+                ? Mathf.Clamp01(emitter.remainingDuration / emitter.totalDuration)
+                : 0f;
+
             if (emitter.nextPulseIn <= 0f)
             {
-                emitter.nextPulseIn = Random.Range(0.28f, 0.48f);
-                Vector3 sprayDir = emitter.anchor.TransformDirection(emitter.localSprayDir);
-                EnemyBloodVFXSystem blood = EnemyBloodVFXSystem.EnsureInstance();
-                if (blood != null && blood.enableBloodVfx)
+                if (lifeRatio > 0.55f)
                 {
-                    blood.SpawnArterialPulse(emitter.anchor.position, sprayDir);
+                    emitter.nextPulseIn = Random.Range(0.22f, 0.38f);
+                }
+                else if (lifeRatio > 0.20f)
+                {
+                    emitter.nextPulseIn = Random.Range(0.38f, 0.65f);
+                }
+                else
+                {
+                    emitter.nextPulseIn = Random.Range(0.65f, 1.05f);
+                }
+
+                if (!bleedOnlyWhenCameraSees || IsStumpVisibleToCamera(emitter.anchor.position))
+                {
+                    Vector3 sprayDir = emitter.anchor.TransformDirection(emitter.localSprayDir);
+                    EnemyBloodVFXSystem blood = EnemyBloodVFXSystem.EnsureInstance();
+                    if (blood != null && blood.enableBloodVfx)
+                    {
+                        float intensity = Mathf.Lerp(0.35f, 1.15f, lifeRatio);
+                        blood.SpawnArterialPulse(emitter.anchor.position, sprayDir, intensity);
+                    }
                 }
             }
             _activeStumps[i] = emitter;
         }
+    }
+
+    private bool IsStumpVisibleToCamera(Vector3 worldPos)
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return true;
+
+        float maxDist = Mathf.Max(2f, bleedVisibleMaxDistance);
+        if ((worldPos - cam.transform.position).sqrMagnitude > maxDist * maxDist)
+            return false;
+
+        Vector3 vp = cam.WorldToViewportPoint(worldPos);
+        return vp.z >= -0.4f && vp.x >= -0.18f && vp.x <= 1.18f && vp.y >= -0.18f && vp.y <= 1.18f;
     }
 
     private void LateUpdate()
@@ -168,8 +224,9 @@ public class EnemyGoreSystem : MonoBehaviour
         {
             StumpEmitter emitter = _activeStumps[i];
             if (emitter.anchor == null) continue;
+            if (bleedOnlyWhenCameraSees && !IsStumpVisibleToCamera(emitter.anchor.position)) continue;
             Vector3 sprayDir = emitter.anchor.TransformDirection(emitter.localSprayDir);
-            blood.SpawnArterialPulse(emitter.anchor.position, sprayDir);
+            blood.SpawnArterialPulse(emitter.anchor.position, sprayDir, 1.0f);
         }
     }
 
@@ -249,6 +306,13 @@ public class EnemyGoreSystem : MonoBehaviour
         bool isRifle = info.weaponId == 3;
         bool isKick = info.weaponId == PlayerKickController.KickWeaponId || info.weaponId == PlayerKickController.KickHazardWeaponId;
 
+        if (GoreTestArenaController.IsInstantDismemberActive && !isKick)
+        {
+            severedLimb = limb;
+            forceFatalFromSever = !GoreTestArenaController.IsKeepDummyStandingActive;
+            return true;
+        }
+
         if (limb == GoreLimb.Head)
         {
             if (!isLethal || isKick) return false;
@@ -302,7 +366,10 @@ public class EnemyGoreSystem : MonoBehaviour
         float dmgAdd = weaponId == 2 ? 40f : (weaponId == 3 ? 22f : 28f);
         _limbDamage[(int)limb] += dmgAdd;
 
-        if (weaponId == 2 || _limbDamage[(int)limb] >= limbSeverDamageThreshold || (limb == GoreLimb.Head && Random.value <= 0.7f))
+        if (GoreTestArenaController.IsInstantDismemberActive
+            || weaponId == 2
+            || _limbDamage[(int)limb] >= limbSeverDamageThreshold
+            || (limb == GoreLimb.Head && Random.value <= 0.7f))
         {
             SeverLimb(limb, hitPoint, hitDir, weaponId);
             if (_ragdoll != null)
@@ -341,6 +408,36 @@ public class EnemyGoreSystem : MonoBehaviour
         PlayGoreImpactAudio();
     }
 
+    /// <summary>
+    /// F4 Gore Haritasi test butonu icin belirli bir uzvu/kafayi tek tikla koparir.
+    /// </summary>
+    public void ForceSeverRegionForTest(GoreLimb limb, bool upperCut)
+    {
+        if (!enableGore || limb == GoreLimb.None) return;
+
+        switch (limb)
+        {
+            case GoreLimb.Head:
+                _lastHitBoneName = "Rag_Head";
+                break;
+            case GoreLimb.LeftArm:
+                _lastHitBoneName = upperCut ? "Rag_UpperArmL" : "Rag_LowerArmL";
+                break;
+            case GoreLimb.RightArm:
+                _lastHitBoneName = upperCut ? "Rag_UpperArmR" : "Rag_LowerArmR";
+                break;
+            case GoreLimb.LeftLeg:
+                _lastHitBoneName = upperCut ? "Rag_ThighL" : "Rag_ShinL";
+                break;
+            case GoreLimb.RightLeg:
+                _lastHitBoneName = upperCut ? "Rag_ThighR" : "Rag_ShinR";
+                break;
+        }
+
+        Vector3 origin = transform.position + Vector3.up * 1.15f;
+        SeverLimb(limb, origin, -transform.forward, 2);
+    }
+
     private void ExecuteHeadExplosion(Vector3 hitPoint, Vector3 safeDir)
     {
         Transform headBone = GetHumanBone(HumanBodyBones.Head, "Head");
@@ -348,8 +445,7 @@ public class EnemyGoreSystem : MonoBehaviour
         if (neckBone == null) neckBone = GetHumanBone(HumanBodyBones.UpperChest, "Spine_02");
         if (neckBone == null) neckBone = GetHumanBone(HumanBodyBones.Chest, "Spine_01");
 
-        // 1. Vurulan kask / şapka / gözlük / maske aksesuarlarını gizle ve kaskı fırlat
-        bool hadVisibleHelmet = false;
+        // 1. Vurulan kask / şapka / gözlük / maske aksesuarlarını gizle (prosedürel küre üretme)
         SkinnedMeshRenderer[] smrs = GetComponentsInChildren<SkinnedMeshRenderer>(true);
         for (int i = 0; i < smrs.Length; i++)
         {
@@ -357,14 +453,9 @@ public class EnemyGoreSystem : MonoBehaviour
             if (smr == null) continue;
             string n = smr.gameObject.name;
 
-            if (n.Contains("Helmet"))
-            {
-                if (smr.enabled && smr.gameObject.activeInHierarchy) hadVisibleHelmet = true;
-                smr.enabled = false;
-            }
-            else if (n.Contains("Hair") || n.Contains("Mask") || n.Contains("Glasse") ||
-                     n.Contains("EarPhone") || n.Contains("Hat") || n.Contains("Head") ||
-                     n.Contains("TelegraphOrb"))
+            if (n.Contains("Helmet") || n.Contains("Hair") || n.Contains("Mask") ||
+                n.Contains("Glasse") || n.Contains("EarPhone") || n.Contains("Hat") ||
+                n.Contains("Head") || n.Contains("TelegraphOrb"))
             {
                 smr.enabled = false;
             }
@@ -373,25 +464,49 @@ public class EnemyGoreSystem : MonoBehaviour
         if (headBone != null)
         {
             ShrinkBone(headBone);
-            Vector3 helmPos = headBone.position + Vector3.up * 0.14f;
-            if (hadVisibleHelmet)
-            {
-                SpawnPoppedHelmet(helmPos, safeDir);
-            }
         }
 
-        // 2. Boyun kesik kütüğü + fışkıran arter kanı
-        if (neckBone != null)
+        // 2. Hasarlı / yüzü göçmüş kafa değişimi (küre / kütük yok, doğrudan boyun üstüne takılır)
+        GoreMeshLibrary lib = use3dGoreAssetLibrary ? GoreMeshLibrary.Load() : null;
+        GoreSlotConfig headRep = lib != null ? lib.GetSlot(GoreSlotType.DamagedHeadReplacement) : null;
+        Transform attachParent = neckBone != null ? neckBone : transform;
+
+        if (headRep != null && headRep.enabled && GoreMeshLibrary.PickRandom(headRep) != null && attachParent != null)
         {
-            Vector3 stumpOrigin = headBone != null ? Vector3.Lerp(neckBone.position, headBone.position, 0.55f) : neckBone.position + Vector3.up * 0.08f;
-            Transform stumpTr = CreateStumpVisual(neckBone, stumpOrigin, Vector3.up, 0.068f, showBoneTip: true);
-            _activeStumps.Add(new StumpEmitter
+            Vector3 headUp = transform.up.sqrMagnitude > 0.001f ? transform.up.normalized : Vector3.up;
+            Vector3 headFwd = Vector3.ProjectOnPlane(transform.forward, headUp);
+            if (headFwd.sqrMagnitude < 0.001f) headFwd = transform.forward;
+            Quaternion headWorldRot = Quaternion.LookRotation(headFwd.normalized, headUp);
+            Vector3 headCenterPos = (headBone != null
+                ? headBone.position
+                : (neckBone != null ? neckBone.position + headUp * 0.08f : transform.position + headUp * 1.62f))
+                + headUp * 0.10f;
+
+            GameObject headHolder = InstantiateSlotVisual(
+                headRep,
+                null,
+                attachParent,
+                headCenterPos,
+                headWorldRot,
+                GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.DamagedHeadReplacement),
+                damagedHeadScale,
+                alignLongAxisToZ: false,
+                alignLongAxisToY: false,
+                castShadows: true);
+
+            if (headHolder != null)
             {
-                anchor = stumpTr,
-                localSprayDir = Vector3.up,
-                remainingDuration = 3.2f,
-                nextPulseIn = 0.05f
-            });
+                headHolder.name = "_GoreDamagedHead";
+                float neckDur = Mathf.Max(2f, severedLimbBleedDuration * 0.90f);
+                _activeStumps.Add(new StumpEmitter
+                {
+                    anchor = headHolder.transform,
+                    localSprayDir = Vector3.up,
+                    totalDuration = neckDur,
+                    remainingDuration = neckDur,
+                    nextPulseIn = 0.05f
+                });
+            }
         }
 
         // 3. Havaya savrulan 7 et / kemik parçası (gibs)
@@ -500,10 +615,10 @@ public class EnemyGoreSystem : MonoBehaviour
 
         // 1. Fiziksel kopmuş uzvu fırlat (kemik küçülmeden önce)
         float limbLength = childTipBone != null
-            ? Mathf.Clamp(Vector3.Distance(cutPos, childTipBone.position) + (isArm ? 0.14f : 0.16f), 0.28f, 0.55f)
-            : (isArm ? 0.34f : 0.44f);
+            ? Mathf.Clamp(Vector3.Distance(cutPos, childTipBone.position) + (isArm ? 0.16f : 0.18f), 0.30f, 0.60f)
+            : (isArm ? 0.36f : 0.46f);
         float limbRadius = isArm ? 0.068f : 0.088f;
-        SpawnSeveredLimbProp(cutPos, limbDir, limbLength, limbRadius, safeDir);
+        SpawnSeveredLimbProp(cutPos, limbDir, limbLength, limbRadius, safeDir, isArm, upperCut);
 
         // 2. Görsel kemiği gizle
         ShrinkBone(boneToHide);
@@ -511,12 +626,14 @@ public class EnemyGoreSystem : MonoBehaviour
         // 3. Ekleme kanlı kesik kütük + nabız gibi fışkıran damar ekle
         if (stumpParent != null)
         {
-            Transform stumpTr = CreateStumpVisual(stumpParent, cutPos, limbDir, isArm ? 0.056f : 0.072f, showBoneTip: true);
+            Transform stumpTr = CreateStumpVisual(stumpParent, cutPos, limbDir, isArm ? 0.056f : 0.072f, showBoneTip: true, limb: limb);
+            float limbDur = Mathf.Max(2f, severedLimbBleedDuration);
             _activeStumps.Add(new StumpEmitter
             {
                 anchor = stumpTr,
                 localSprayDir = Vector3.forward,
-                remainingDuration = 4.2f,
+                totalDuration = limbDur,
+                remainingDuration = limbDur,
                 nextPulseIn = 0.06f
             });
         }
@@ -551,7 +668,7 @@ public class EnemyGoreSystem : MonoBehaviour
                 Mathf.Max(0.001f, Mathf.Abs(worldScale.x)),
                 Mathf.Max(0.001f, Mathf.Abs(worldScale.y)),
                 Mathf.Max(0.001f, Mathf.Abs(worldScale.z)));
-            child.gameObject.layer = 2;
+            SetLayerRecursive(child, 2);
 
             Collider existingCol = child.GetComponent<Collider>();
             if (existingCol == null)
@@ -570,13 +687,36 @@ public class EnemyGoreSystem : MonoBehaviour
             rb.AddTorque(Random.insideUnitSphere * 8f, ForceMode.Impulse);
 
             IgnorePlayerCollisions(child.gameObject);
-            Destroy(child.gameObject, 22f);
+            if (!GoreTestArenaController.IsArenaPersistenceActive)
+            {
+                Destroy(child.gameObject, 22f);
+            }
         }
     }
 
     private void ShrinkBone(Transform bone)
     {
         if (bone == null) return;
+
+        DecalProjector[] projectors = bone.GetComponentsInChildren<DecalProjector>(true);
+        for (int i = 0; i < projectors.Length; i++)
+        {
+            DecalProjector proj = projectors[i];
+            if (proj == null) continue;
+            if (proj.gameObject.name == "_BodyBulletWound")
+            {
+                Destroy(proj.gameObject);
+            }
+            else if (proj.transform.parent != null && proj.transform.parent.name == "_BodyBulletWound")
+            {
+                Destroy(proj.transform.parent.gameObject);
+            }
+            else
+            {
+                proj.enabled = false;
+            }
+        }
+
         bone.localScale = new Vector3(0.0001f, 0.0001f, 0.0001f);
         if (!_shrunkenBones.Contains(bone))
         {
@@ -584,158 +724,554 @@ public class EnemyGoreSystem : MonoBehaviour
         }
     }
 
-    private Transform CreateStumpVisual(Transform parentBone, Vector3 worldPos, Vector3 worldOutDir, float radius, bool showBoneTip)
+    private static void SetLayerRecursive(Transform root, int layer)
+    {
+        if (root == null) return;
+        root.gameObject.layer = layer;
+        for (int i = 0; i < root.childCount; i++)
+        {
+            SetLayerRecursive(root.GetChild(i), layer);
+        }
+    }
+
+    /// <summary>
+    /// Dusmani patlayici ile tamamen parcalara ayirir (Kafatasi, Cene, Kaburga, Pelvis, Kemikler, Et Yiginlari + Kan Patlamasi).
+    /// </summary>
+    public void TriggerFullBodyExplosion(Vector3 explosionOrigin, float explosionForce = 10.5f)
+    {
+        if (!enableGore || _isFullBodyExploded) return;
+        _isFullBodyExploded = true;
+
+        EnsureAnimatorReference();
+        Transform hips = GetHumanBone(HumanBodyBones.Hips, "Hips");
+        Transform chest = GetHumanBone(HumanBodyBones.Chest, "Spine_01");
+
+        Vector3 centerPos = hips != null
+            ? hips.position + Vector3.up * 0.18f
+            : (chest != null ? chest.position : transform.position + Vector3.up * 0.95f);
+
+        Vector3 rawDir = centerPos - explosionOrigin;
+        Vector3 blastDir = rawDir.sqrMagnitude > 0.01f ? rawDir.normalized : Vector3.up;
+
+        DropSwatWeaponToGround(blastDir);
+
+        EnemyHealth eh = GetComponent<EnemyHealth>();
+        if (eh != null && !eh.IsDead && !eh.isImmortal)
+        {
+            eh.TakeDamage(new DamageInfo
+            {
+                amount = eh.CurrentHealth + 999f,
+                hitPoint = centerPos,
+                hitNormal = -blastDir,
+                hitDirection = blastDir,
+                impulseForce = explosionForce,
+                weaponId = 2,
+                isHeadshot = false,
+                hitZone = EnemyHitZone.Chest,
+                instigator = null
+            });
+        }
+
+        if (_ragdoll != null)
+        {
+            _ragdoll.StopAgonyImmediately();
+        }
+        _activeStumps.Clear();
+
+        EnemyAI ai = GetComponent<EnemyAI>();
+        if (ai != null) ai.enabled = false;
+
+        UnityEngine.AI.NavMeshAgent agent = GetComponent<UnityEngine.AI.NavMeshAgent>();
+        if (agent != null) agent.enabled = false;
+
+        if (_animator != null) _animator.enabled = false;
+
+        Renderer[] rends = GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < rends.Length; i++)
+        {
+            if (rends[i] != null) rends[i].enabled = false;
+        }
+
+        Collider[] cols = GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < cols.Length; i++)
+        {
+            if (cols[i] != null) cols[i].enabled = false;
+        }
+
+        Rigidbody[] rbs = GetComponentsInChildren<Rigidbody>(true);
+        for (int i = 0; i < rbs.Length; i++)
+        {
+            if (rbs[i] != null) rbs[i].isKinematic = true;
+        }
+
+        SpawnExplosionGibBurst(centerPos, blastDir, explosionForce, use3dGoreAssetLibrary, explosionGibScale);
+        PlayGoreImpactAudio();
+    }
+
+    /// <summary>
+    /// Sahnede dusman olmadiginda veya test butonunda bagimsiz patlama gib onizlemesi uretir.
+    /// </summary>
+    public static void SpawnStandaloneExplosionGibPreview(Vector3 centerPos, Vector3 blastDir, float explosionForce = 10.5f)
+    {
+        Vector3 safeDir = blastDir.sqrMagnitude > 0.001f ? blastDir.normalized : Vector3.up;
+        SpawnExplosionGibBurst(centerPos, safeDir, explosionForce, true, 1.0f);
+    }
+
+    private static void SpawnExplosionGibBurst(Vector3 centerPos, Vector3 blastDir, float explosionForce, bool useLibrary, float runtimeScaleMul)
+    {
+        GoreMeshLibrary lib = useLibrary ? GoreMeshLibrary.Load() : null;
+
+        EnemyBloodVFXSystem blood = EnemyBloodVFXSystem.EnsureInstance();
+        bool hasFloor = EnemyBloodVFXSystem.TryFindStaticSurfaceHit(
+            centerPos + Vector3.up * 0.45f,
+            Vector3.down,
+            4.5f,
+            out RaycastHit floorHit);
+
+        if (blood != null && blood.enableBloodVfx)
+        {
+            blood.SpawnGoreExplosion(centerPos, blastDir, isHeadExplosion: true);
+            blood.SpawnCorpseBloodPool(null, hasFloor ? floorHit.point : centerPos);
+        }
+
+        if (lib == null) return;
+
+        float forceScale = Mathf.Clamp(explosionForce * 0.85f, 5.5f, 16f);
+
+        // 1. Kafatasi + Cene
+        GoreSlotConfig skullSlot = lib.GetSlot(GoreSlotType.ExplosionSkull);
+        SpawnExplosionSlotGibProp(skullSlot, centerPos + Vector3.up * 0.45f, GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionSkull), runtimeScaleMul, 1.1f, blastDir, forceScale * 1.1f);
+
+        GoreSlotConfig jawSlot = lib.GetSlot(GoreSlotType.ExplosionJaw);
+        SpawnExplosionSlotGibProp(jawSlot, centerPos + Vector3.up * 0.35f, GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionJaw), runtimeScaleMul, 0.4f, blastDir, forceScale);
+
+        // 2. Kaburga Kafesi + Pelvis
+        GoreSlotConfig ribSlot = lib.GetSlot(GoreSlotType.ExplosionRibcage);
+        SpawnExplosionSlotGibProp(ribSlot, centerPos + Vector3.up * 0.22f, GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionRibcage), runtimeScaleMul, 1.8f, blastDir, forceScale * 0.82f);
+
+        GoreSlotConfig pelvisSlot = lib.GetSlot(GoreSlotType.ExplosionPelvis);
+        SpawnExplosionSlotGibProp(pelvisSlot, centerPos + Vector3.down * 0.08f, GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionPelvis), runtimeScaleMul, 1.4f, blastDir, forceScale * 0.85f);
+
+        // 3. 5 Uzun/Cesitli Kemik
+        GoreSlotConfig boneSlot = lib.GetSlot(GoreSlotType.ExplosionLongBones);
+        float boneBase = GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionLongBones);
+        for (int i = 0; i < 5; i++)
+        {
+            SpawnExplosionSlotGibProp(boneSlot, centerPos + Random.insideUnitSphere * 0.18f, boneBase * Random.Range(0.85f, 1.25f), runtimeScaleMul, 0.65f, blastDir, forceScale);
+        }
+
+        // 4. 6 Ucan Kanli Et & Uzuv Parcasi
+        GoreSlotConfig meatSlot = lib.GetSlot(GoreSlotType.ExplosionMeatChunks);
+        float meatBase = GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionMeatChunks);
+        for (int i = 0; i < 6; i++)
+        {
+            SpawnExplosionSlotGibProp(meatSlot, centerPos + Random.insideUnitSphere * 0.20f, meatBase * Random.Range(0.75f, 1.30f), runtimeScaleMul, 0.5f, blastDir, forceScale * Random.Range(0.85f, 1.25f));
+        }
+
+        // 5. Zemine Yayilan 1-2 Buyuk Et Yigini
+        GoreSlotConfig heapSlot = lib.GetSlot(GoreSlotType.ExplosionFloorHeaps);
+        if (heapSlot != null && heapSlot.enabled)
+        {
+            float heapBase = GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.ExplosionFloorHeaps);
+            int heapCount = Random.Range(1, 3);
+            for (int h = 0; h < heapCount; h++)
+            {
+                GameObject heapPrefab = GoreMeshLibrary.PickRandom(heapSlot);
+                if (heapPrefab == null) continue;
+
+                Vector3 offsetXZ = new Vector3(Random.Range(-0.75f, 0.75f), 0f, Random.Range(-0.75f, 0.75f));
+                if (EnemyBloodVFXSystem.TryFindStaticSurfaceHit(centerPos + offsetXZ + Vector3.up * 0.5f, Vector3.down, 4.5f, out RaycastHit heapHit))
+                {
+                    Quaternion rot = Quaternion.FromToRotation(Vector3.up, heapHit.normal) * Quaternion.Euler(0f, Random.Range(0f, 360f), 0f);
+                    GameObject heapGo = InstantiateSlotVisual(
+                        heapSlot,
+                        heapPrefab,
+                        null,
+                        heapHit.point + heapHit.normal * 0.02f,
+                        rot,
+                        heapBase * Random.Range(0.85f, 1.18f),
+                        runtimeScaleMul,
+                        alignLongAxisToZ: false,
+                        alignLongAxisToY: false,
+                        castShadows: true);
+                    if (heapGo != null)
+                    {
+                        heapGo.name = "_ExplosionFleshHeap";
+                        GorePhysicsPiece.SetupSolidFittedPhysics(heapGo, heapGo, 0f, isStaticFloorHeap: true);
+                        if (!GoreTestArenaController.IsArenaPersistenceActive)
+                        {
+                            Destroy(heapGo, 36f);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void SpawnExplosionSlotGibProp(
+        GoreSlotConfig slot,
+        Vector3 spawnPos,
+        float baseTargetMaxDim,
+        float runtimeScaleMul,
+        float mass,
+        Vector3 blastDir,
+        float blastSpeed)
+    {
+        if (slot == null || !slot.enabled) return;
+        GameObject prefab = GoreMeshLibrary.PickRandom(slot);
+        if (prefab == null) return;
+
+        GameObject gibRoot = new GameObject("_ExplosionGib3D");
+        gibRoot.transform.position = spawnPos;
+        gibRoot.transform.rotation = Random.rotation;
+
+        GameObject visualHolder = InstantiateSlotVisual(
+            slot,
+            prefab,
+            gibRoot.transform,
+            spawnPos,
+            gibRoot.transform.rotation,
+            baseTargetMaxDim,
+            runtimeScaleMul,
+            alignLongAxisToZ: false,
+            alignLongAxisToY: false,
+            castShadows: true);
+
+        GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, visualHolder, mass, isStaticFloorHeap: false);
+        Rigidbody rb = gibRoot.GetComponent<Rigidbody>();
+
+        Vector3 tossDir = (blastDir * 0.45f + Vector3.up * Random.Range(0.40f, 0.95f) + Random.insideUnitSphere * 0.78f).normalized;
+        if (rb != null)
+        {
+            rb.AddForce(tossDir * (blastSpeed * Random.Range(0.75f, 1.25f)), ForceMode.VelocityChange);
+            rb.AddTorque(Random.insideUnitSphere * Random.Range(9f, 20f), ForceMode.VelocityChange);
+        }
+
+        if (!GoreTestArenaController.IsArenaPersistenceActive)
+        {
+            Destroy(gibRoot, 26f);
+        }
+    }
+
+    public static GameObject InstantiateSlotVisual(
+        GoreSlotConfig slot,
+        GameObject explicitPrefab,
+        Transform parent,
+        Vector3 worldPos,
+        Quaternion worldRot,
+        float baseTargetMaxDim,
+        float runtimeScaleMul,
+        bool alignLongAxisToZ,
+        bool alignLongAxisToY,
+        bool castShadows)
+    {
+        GameObject prefab = explicitPrefab != null ? explicitPrefab : GoreMeshLibrary.PickRandom(slot);
+        if (prefab == null) return null;
+
+        float slotScale = slot != null ? Mathf.Clamp(slot.scaleMultiplier, 0.15f, 4.0f) : 1.0f;
+        float finalTargetDim = Mathf.Max(0.01f, baseTargetMaxDim * slotScale * Mathf.Clamp(runtimeScaleMul, 0.25f, 3.0f));
+        Vector3 posOff = slot != null ? slot.positionOffset : Vector3.zero;
+        Vector3 rotOff = slot != null ? slot.rotationOffset : Vector3.zero;
+        Material overrideMat = slot != null ? slot.overrideMaterial : null;
+
+        Quaternion finalWorldRot = worldRot * Quaternion.Euler(rotOff);
+        Vector3 finalWorldPos = worldPos + worldRot * posOff;
+
+        return InstantiateNormalizedGoreVisual(
+            prefab,
+            overrideMat,
+            parent,
+            finalWorldPos,
+            finalWorldRot,
+            finalTargetDim,
+            alignLongAxisToZ,
+            alignLongAxisToY,
+            castShadows);
+    }
+
+    public static GameObject InstantiateNormalizedGoreVisual(
+        GameObject prefab,
+        Material overrideMat,
+        Transform parent,
+        Vector3 worldPos,
+        Quaternion worldRot,
+        float targetMaxDim,
+        bool alignLongAxisToZ,
+        bool alignLongAxisToY,
+        bool castShadows)
+    {
+        if (prefab == null) return null;
+
+        Quaternion prefabRot = prefab.transform.localRotation;
+        Vector3 prefabScale = prefab.transform.localScale;
+
+        GameObject visual = Instantiate(prefab);
+        visual.name = prefab.name + "_Visual";
+        visual.transform.SetParent(null, false);
+        visual.transform.position = Vector3.zero;
+        visual.transform.rotation = prefabRot;
+        visual.transform.localScale = prefabScale;
+        SetLayerRecursive(visual.transform, 2);
+
+        Collider[] cols = visual.GetComponentsInChildren<Collider>(true);
+        for (int i = 0; i < cols.Length; i++)
+        {
+            if (cols[i] != null)
+            {
+                cols[i].enabled = false;
+#if UNITY_EDITOR
+                if (!Application.isPlaying) DestroyImmediate(cols[i]);
+                else
+#endif
+                Destroy(cols[i]);
+            }
+        }
+
+        Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
+        Bounds combinedBounds = new Bounds(Vector3.zero, Vector3.zero);
+        bool hasBounds = false;
+        UnityEngine.Rendering.ShadowCastingMode shadowMode = castShadows
+            ? UnityEngine.Rendering.ShadowCastingMode.On
+            : UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        for (int i = 0; i < renderers.Length; i++)
+        {
+            Renderer r = renderers[i];
+            if (r == null) continue;
+            if (overrideMat != null) r.sharedMaterial = overrideMat;
+            r.shadowCastingMode = shadowMode;
+
+            if (!hasBounds)
+            {
+                combinedBounds = r.bounds;
+                hasBounds = true;
+            }
+            else
+            {
+                combinedBounds.Encapsulate(r.bounds);
+            }
+        }
+
+        Vector3 size = hasBounds ? combinedBounds.size : Vector3.one * 0.1f;
+        Vector3 center = hasBounds ? combinedBounds.center : Vector3.zero;
+        float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        float scaleFactor = maxDim > 0.0001f ? (targetMaxDim / maxDim) : 1f;
+
+        Quaternion alignRot = Quaternion.identity;
+        if (alignLongAxisToZ)
+        {
+            if (size.x >= size.y && size.x >= size.z) alignRot = Quaternion.Euler(0f, 90f, 0f);
+            else if (size.y >= size.x && size.y >= size.z) alignRot = Quaternion.Euler(90f, 0f, 0f);
+        }
+        else if (alignLongAxisToY)
+        {
+            if (size.x >= size.y && size.x >= size.z) alignRot = Quaternion.Euler(0f, 0f, 90f);
+            else if (size.z >= size.x && size.z >= size.y) alignRot = Quaternion.Euler(90f, 0f, 0f);
+        }
+
+        GameObject holder = new GameObject("_GoreVisualHolder");
+        holder.layer = 2;
+        visual.transform.SetParent(holder.transform, false);
+        visual.transform.localRotation = alignRot * prefabRot;
+        visual.transform.localScale = prefabScale * scaleFactor;
+        visual.transform.localPosition = -(alignRot * (center * scaleFactor));
+
+        holder.transform.position = worldPos;
+        holder.transform.rotation = worldRot;
+        if (parent != null)
+        {
+            holder.transform.SetParent(parent, true);
+        }
+
+        return holder;
+    }
+
+    private Transform CreateStumpVisual(Transform parentBone, Vector3 worldPos, Vector3 worldOutDir, float radius, bool showBoneTip, GoreLimb limb = GoreLimb.None)
     {
         Vector3 safeOut = worldOutDir.sqrMagnitude > 0.001f ? worldOutDir.normalized : Vector3.up;
 
         GameObject stumpRoot = new GameObject("_GoreStump");
         stumpRoot.layer = 2;
-        stumpRoot.transform.SetParent(parentBone, true);
         stumpRoot.transform.position = worldPos;
         stumpRoot.transform.rotation = Quaternion.LookRotation(safeOut);
+        stumpRoot.transform.SetParent(parentBone, true);
 
-        // Et kütüğü
-        GameObject meat = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        meat.name = "_MeatCap";
-        meat.layer = 2;
-        Collider mc = meat.GetComponent<Collider>();
-        if (mc != null) Destroy(mc);
-        meat.transform.SetParent(stumpRoot.transform, false);
-        meat.transform.localScale = new Vector3(radius * 2.0f, radius * 2.0f, radius * 1.45f);
-        Renderer meatRend = meat.GetComponent<Renderer>();
-        if (meatRend != null)
+        GoreMeshLibrary lib = use3dGoreAssetLibrary ? GoreMeshLibrary.Load() : null;
+        if (lib == null) return stumpRoot.transform;
+
+        GoreSlotType meatSlotType;
+        GoreSlotType boneSlotType;
+        switch (limb)
         {
-            meatRend.sharedMaterial = GetOrCreateMeatMaterial();
-            meatRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            case GoreLimb.Head:
+                meatSlotType = GoreSlotType.NeckStumpMeat;
+                boneSlotType = GoreSlotType.NeckBoneTip;
+                break;
+            case GoreLimb.LeftLeg:
+            case GoreLimb.RightLeg:
+                meatSlotType = GoreSlotType.LegStumpMeat;
+                boneSlotType = GoreSlotType.LegBoneTip;
+                break;
+            default:
+                meatSlotType = GoreSlotType.ArmStumpMeat;
+                boneSlotType = GoreSlotType.ArmBoneTip;
+                break;
         }
 
-        // Kesik kemik ucu
+        GoreSlotConfig meatSlot = lib.GetSlot(meatSlotType);
+        if (meatSlot != null && meatSlot.enabled)
+        {
+            InstantiateSlotVisual(
+                meatSlot,
+                null,
+                stumpRoot.transform,
+                worldPos,
+                stumpRoot.transform.rotation,
+                radius * 2.55f,
+                stumpMeatScale,
+                alignLongAxisToZ: false,
+                alignLongAxisToY: false,
+                castShadows: false);
+        }
+
         if (showBoneTip)
         {
-            GameObject boneTip = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            boneTip.name = "_BoneTip";
-            boneTip.layer = 2;
-            Collider bc = boneTip.GetComponent<Collider>();
-            if (bc != null) Destroy(bc);
-            boneTip.transform.SetParent(stumpRoot.transform, false);
-            boneTip.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            boneTip.transform.localPosition = new Vector3(0f, 0f, radius * 0.55f);
-            boneTip.transform.localScale = new Vector3(radius * 0.58f, radius * 0.65f, radius * 0.58f);
-            Renderer boneRend = boneTip.GetComponent<Renderer>();
-            if (boneRend != null)
+            GoreSlotConfig boneSlot = lib.GetSlot(boneSlotType);
+            if (boneSlot != null && boneSlot.enabled)
             {
-                boneRend.sharedMaterial = GetOrCreateBoneMaterial();
-                boneRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                InstantiateSlotVisual(
+                    boneSlot,
+                    null,
+                    stumpRoot.transform,
+                    worldPos + safeOut * (radius * 0.60f),
+                    stumpRoot.transform.rotation,
+                    radius * 2.25f,
+                    stumpBoneScale,
+                    alignLongAxisToZ: true,
+                    alignLongAxisToY: false,
+                    castShadows: false);
             }
         }
 
         return stumpRoot.transform;
     }
 
-    private void SpawnSeveredLimbProp(Vector3 pos, Vector3 limbDir, float length, float radius, Vector3 bulletDir)
+    private void SpawnSeveredLimbProp(Vector3 pos, Vector3 limbDir, float length, float radius, Vector3 bulletDir, bool isArm, bool upperCut)
     {
+        GoreMeshLibrary lib = use3dGoreAssetLibrary ? GoreMeshLibrary.Load() : null;
+        if (lib == null) return;
+
+        GoreSlotType limbSlotType;
+        if (isArm)
+        {
+            limbSlotType = upperCut ? GoreSlotType.SeveredUpperArm : GoreSlotType.SeveredLowerArmOrHand;
+        }
+        else
+        {
+            limbSlotType = upperCut ? GoreSlotType.SeveredUpperLeg : GoreSlotType.SeveredLowerLegOrFoot;
+        }
+
+        GoreSlotConfig limbSlot = lib.GetSlot(limbSlotType);
+        if (limbSlot == null || !limbSlot.enabled) return;
+
+        GameObject limbPrefab = GoreMeshLibrary.PickRandom(limbSlot);
+        if (limbPrefab == null) return;
+
+        float baseTargetDim = isArm
+            ? (upperCut ? Mathf.Max(0.56f, length * 1.45f) : Mathf.Max(0.32f, length * 1.15f))
+            : (upperCut ? Mathf.Max(0.70f, length * 1.45f) : Mathf.Max(0.42f, length * 1.15f));
+        float runtimeMul = isArm ? severedArmScale : severedLegScale;
+
         GameObject root = new GameObject("_SeveredLimb");
-        root.layer = 2;
         root.transform.position = pos + limbDir * (length * 0.45f);
         root.transform.rotation = Quaternion.FromToRotation(Vector3.up, limbDir);
 
-        CapsuleCollider cc = root.AddComponent<CapsuleCollider>();
-        cc.direction = 1;
-        cc.radius = radius;
-        cc.height = Mathf.Max(radius * 2.1f, length);
+        GameObject limbHolder = InstantiateSlotVisual(
+            limbSlot,
+            limbPrefab,
+            root.transform,
+            root.transform.position,
+            root.transform.rotation,
+            baseTargetDim,
+            runtimeMul,
+            alignLongAxisToZ: false,
+            alignLongAxisToY: true,
+            castShadows: true);
 
-        Rigidbody rb = root.AddComponent<Rigidbody>();
-        rb.mass = 2.4f;
-        rb.linearDamping = 0.15f;
-        rb.angularDamping = 0.35f;
-        rb.interpolation = RigidbodyInterpolation.Interpolate;
-        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-
-        // Koyu SWAT üniforma uzuv gövdesi
-        GameObject bodyMesh = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-        bodyMesh.name = "LimbMesh";
-        bodyMesh.layer = 2;
-        Collider bmc = bodyMesh.GetComponent<Collider>();
-        if (bmc != null) Destroy(bmc);
-        bodyMesh.transform.SetParent(root.transform, false);
-        bodyMesh.transform.localScale = new Vector3(radius * 1.9f, length * 0.48f, radius * 1.9f);
-        Renderer bodyRend = bodyMesh.GetComponent<Renderer>();
-        if (bodyRend != null) bodyRend.sharedMaterial = GetOrCreateSwatLimbMaterial();
+        GorePhysicsPiece.SetupSolidFittedPhysics(root, limbHolder, 2.4f, isStaticFloorHeap: false);
+        Rigidbody rb = root.GetComponent<Rigidbody>();
 
         // Kopan uçta kanlı et & kemik kapağı
-        CreateStumpVisual(root.transform, root.transform.position - limbDir * (length * 0.40f), -limbDir, radius * 0.92f, showBoneTip: true);
-
-        IgnorePlayerCollisions(root);
+        CreateStumpVisual(
+            root.transform,
+            root.transform.position - limbDir * (length * 0.40f),
+            -limbDir,
+            radius * 0.92f,
+            showBoneTip: true,
+            limb: isArm ? GoreLimb.LeftArm : GoreLimb.LeftLeg);
 
         Vector3 tossDir = (bulletDir * 0.85f + Vector3.up * 0.52f + Random.insideUnitSphere * 0.25f).normalized;
-        rb.AddForce(tossDir * Random.Range(4.8f, 8.2f), ForceMode.VelocityChange);
-        rb.AddTorque(Random.insideUnitSphere * Random.Range(7f, 15f), ForceMode.VelocityChange);
+        if (rb != null)
+        {
+            rb.AddForce(tossDir * Random.Range(4.8f, 8.2f), ForceMode.VelocityChange);
+            rb.AddTorque(Random.insideUnitSphere * Random.Range(7f, 15f), ForceMode.VelocityChange);
+        }
 
-        Destroy(root, 20f);
-    }
-
-    private void SpawnPoppedHelmet(Vector3 pos, Vector3 bulletDir)
-    {
-        GameObject helm = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-        helm.name = "_PoppedHelmet";
-        helm.layer = 2;
-        helm.transform.position = pos;
-        helm.transform.rotation = Random.rotation;
-        helm.transform.localScale = new Vector3(0.24f, 0.19f, 0.27f);
-
-        Renderer rend = helm.GetComponent<Renderer>();
-        if (rend != null) rend.sharedMaterial = GetOrCreateHelmetMaterial();
-
-        Rigidbody rb = helm.AddComponent<Rigidbody>();
-        rb.mass = 1.1f;
-        rb.interpolation = RigidbodyInterpolation.Interpolate;
-        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
-
-        IgnorePlayerCollisions(helm);
-        Vector3 toss = (bulletDir * 0.55f + Vector3.up * 0.85f + Random.insideUnitSphere * 0.35f).normalized;
-        rb.AddForce(toss * Random.Range(5.5f, 9.0f), ForceMode.VelocityChange);
-        rb.AddTorque(Random.insideUnitSphere * 16f, ForceMode.VelocityChange);
-
-        Destroy(helm, 18f);
+        if (!GoreTestArenaController.IsArenaPersistenceActive)
+        {
+            Destroy(root, 20f);
+        }
     }
 
     private void SpawnMeatGibs(Vector3 origin, Vector3 bulletDir, int count, bool isHeadExplosion)
     {
-        Material meatMat = GetOrCreateMeatMaterial();
-        Material boneMat = GetOrCreateBoneMaterial();
+        GoreMeshLibrary lib = use3dGoreAssetLibrary ? GoreMeshLibrary.Load() : null;
+        if (lib == null) return;
+
+        GoreSlotConfig slot = lib.GetSlot(GoreSlotType.HeadshotGibs);
+        if (slot == null || !slot.enabled) return;
+
+        float baseSize = GoreMeshLibrary.GetSlotDefaultBaseSize(GoreSlotType.HeadshotGibs);
+        float gibScaleMul = isHeadExplosion ? explosionGibScale : 1.0f;
 
         for (int i = 0; i < count; i++)
         {
-            bool isBone = i % 3 == 2;
-            GameObject gib = GameObject.CreatePrimitive(isBone ? PrimitiveType.Cube : PrimitiveType.Sphere);
-            gib.name = isBone ? "_GoreBoneChunk" : "_GoreMeatChunk";
-            gib.layer = 2;
-            gib.transform.position = origin + Random.insideUnitSphere * 0.08f;
-            gib.transform.rotation = Random.rotation;
+            GameObject gibPrefab = GoreMeshLibrary.PickRandom(slot);
+            if (gibPrefab == null) continue;
 
-            float s = isHeadExplosion ? Random.Range(0.055f, 0.11f) : Random.Range(0.045f, 0.085f);
-            gib.transform.localScale = isBone
-                ? new Vector3(s * 0.65f, s * 0.65f, s * 1.45f)
-                : new Vector3(s, s * Random.Range(0.75f, 1.3f), s * Random.Range(0.8f, 1.2f));
+            float itemBase = baseSize * Random.Range(0.72f, 1.32f);
+            Vector3 spawnPos = origin + Random.insideUnitSphere * 0.08f;
 
-            Renderer rend = gib.GetComponent<Renderer>();
-            if (rend != null)
-            {
-                rend.sharedMaterial = isBone ? boneMat : meatMat;
-                rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            }
+            GameObject gibRoot = new GameObject("_GoreGib3D");
+            gibRoot.transform.position = spawnPos;
+            gibRoot.transform.rotation = Random.rotation;
 
-            Rigidbody rb = gib.AddComponent<Rigidbody>();
-            rb.mass = 0.25f;
-            rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            GameObject gibHolder = InstantiateSlotVisual(
+                slot,
+                gibPrefab,
+                gibRoot.transform,
+                spawnPos,
+                gibRoot.transform.rotation,
+                itemBase,
+                gibScaleMul,
+                alignLongAxisToZ: false,
+                alignLongAxisToY: false,
+                castShadows: false);
 
-            IgnorePlayerCollisions(gib);
+            GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, gibHolder, 0.35f, isStaticFloorHeap: false);
+            Rigidbody rb = gibRoot.GetComponent<Rigidbody>();
 
             Vector3 dir = (bulletDir * 0.65f + Vector3.up * Random.Range(0.25f, 0.85f) + Random.insideUnitSphere * 0.65f).normalized;
-            rb.AddForce(dir * Random.Range(3.2f, isHeadExplosion ? 9.5f : 6.5f), ForceMode.VelocityChange);
-            rb.AddTorque(Random.insideUnitSphere * 14f, ForceMode.VelocityChange);
+            if (rb != null)
+            {
+                rb.AddForce(dir * Random.Range(3.2f, isHeadExplosion ? 9.5f : 6.5f), ForceMode.VelocityChange);
+                rb.AddTorque(Random.insideUnitSphere * 14f, ForceMode.VelocityChange);
+            }
 
-            Destroy(gib, 16f);
+            if (!GoreTestArenaController.IsArenaPersistenceActive)
+            {
+                Destroy(gibRoot, 18f);
+            }
         }
     }
 
@@ -822,83 +1358,6 @@ public class EnemyGoreSystem : MonoBehaviour
             if (found != null) return found;
         }
         return null;
-    }
-
-    private static Material GetOrCreateMeatMaterial()
-    {
-        if (_sharedMeatMat != null) return _sharedMeatMat;
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
-        if (shader == null) return null;
-
-        _sharedMeatMat = new Material(shader)
-        {
-            name = "_GoreMeatMat",
-            hideFlags = HideFlags.DontSave
-        };
-        Color meatCol = new Color(0.38f, 0.015f, 0.015f, 1f);
-        if (_sharedMeatMat.HasProperty("_BaseColor")) _sharedMeatMat.SetColor("_BaseColor", meatCol);
-        if (_sharedMeatMat.HasProperty("_Color")) _sharedMeatMat.SetColor("_Color", meatCol);
-        if (_sharedMeatMat.HasProperty("_Smoothness")) _sharedMeatMat.SetFloat("_Smoothness", 0.88f);
-        if (_sharedMeatMat.HasProperty("_Metallic")) _sharedMeatMat.SetFloat("_Metallic", 0.05f);
-        return _sharedMeatMat;
-    }
-
-    private static Material GetOrCreateBoneMaterial()
-    {
-        if (_sharedBoneMat != null) return _sharedBoneMat;
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
-        if (shader == null) return null;
-
-        _sharedBoneMat = new Material(shader)
-        {
-            name = "_GoreBoneMat",
-            hideFlags = HideFlags.DontSave
-        };
-        Color boneCol = new Color(0.86f, 0.80f, 0.70f, 1f);
-        if (_sharedBoneMat.HasProperty("_BaseColor")) _sharedBoneMat.SetColor("_BaseColor", boneCol);
-        if (_sharedBoneMat.HasProperty("_Color")) _sharedBoneMat.SetColor("_Color", boneCol);
-        if (_sharedBoneMat.HasProperty("_Smoothness")) _sharedBoneMat.SetFloat("_Smoothness", 0.45f);
-        return _sharedBoneMat;
-    }
-
-    private static Material GetOrCreateSwatLimbMaterial()
-    {
-        if (_sharedSwatLimbMat != null) return _sharedSwatLimbMat;
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
-        if (shader == null) return null;
-
-        _sharedSwatLimbMat = new Material(shader)
-        {
-            name = "_GoreSwatLimbMat",
-            hideFlags = HideFlags.DontSave
-        };
-        Color swatCol = new Color(0.11f, 0.13f, 0.17f, 1f);
-        if (_sharedSwatLimbMat.HasProperty("_BaseColor")) _sharedSwatLimbMat.SetColor("_BaseColor", swatCol);
-        if (_sharedSwatLimbMat.HasProperty("_Color")) _sharedSwatLimbMat.SetColor("_Color", swatCol);
-        if (_sharedSwatLimbMat.HasProperty("_Smoothness")) _sharedSwatLimbMat.SetFloat("_Smoothness", 0.25f);
-        return _sharedSwatLimbMat;
-    }
-
-    private static Material GetOrCreateHelmetMaterial()
-    {
-        if (_sharedHelmetMat != null) return _sharedHelmetMat;
-        Shader shader = Shader.Find("Universal Render Pipeline/Lit");
-        if (shader == null) shader = Shader.Find("Standard");
-        if (shader == null) return null;
-
-        _sharedHelmetMat = new Material(shader)
-        {
-            name = "_GoreHelmetMat",
-            hideFlags = HideFlags.DontSave
-        };
-        Color helmCol = new Color(0.08f, 0.09f, 0.11f, 1f);
-        if (_sharedHelmetMat.HasProperty("_BaseColor")) _sharedHelmetMat.SetColor("_BaseColor", helmCol);
-        if (_sharedHelmetMat.HasProperty("_Color")) _sharedHelmetMat.SetColor("_Color", helmCol);
-        if (_sharedHelmetMat.HasProperty("_Smoothness")) _sharedHelmetMat.SetFloat("_Smoothness", 0.38f);
-        return _sharedHelmetMat;
     }
 
     private static AudioClip GetOrCreateProceduralSquishClip()

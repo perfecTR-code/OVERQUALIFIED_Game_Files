@@ -110,6 +110,7 @@ public class WeaponWallAvoidance : MonoBehaviour
 {
     public static WeaponWallAvoidance Instance { get; private set; }
     public static bool IsWeaponBlockedStatic => Instance != null && Instance.IsWeaponBlocked;
+    public static bool ShouldShootFromMuzzleStatic => Instance != null && Instance.ShouldShootFromMuzzle;
 
     [Header("=== GENEL KONTROL ===")]
     [Tooltip("Duvara yaklasinca silahi yukari kaldirma sistemini ac/kapat")]
@@ -117,6 +118,15 @@ public class WeaponWallAvoidance : MonoBehaviour
 
     [Tooltip("Kapali = Silah kaldirilmisken ates/reload yapilabilir | Acik = Cok yakinken ates engellenir")]
     public bool blockFireWhenNearWall = false;
+
+    [Tooltip("Acik = Silah engele yaklasip yukari kalktiginda mermi silah ucundaki MuzzlePoint'ten namlu yonune ateslenir")]
+    public bool shootFromMuzzleWhenRaised = true;
+
+    [Tooltip("Merminin kameradan degil MuzzlePoint'ten cikmaya baslayacagi minimum duvar kalkma orani (0..1)")]
+    [Range(0.05f, 0.90f)]
+    public float muzzleFireThreshold = 0.15f;
+
+    public bool ShouldShootFromMuzzle => enableWallAvoidance && shootFromMuzzleWhenRaised && ObstructionFactor >= muzzleFireThreshold;
 
     [Tooltip("Ekranda anlik duvar mesafesi ve kalkma yuzdesi HUD'unu goster")]
     public bool showLiveDistanceHud = false;

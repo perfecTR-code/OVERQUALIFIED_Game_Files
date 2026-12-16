@@ -1,6 +1,129 @@
 using System;
 using UnityEngine;
 
+[Serializable]
+public class WeaponStateSwayConfig
+{
+    [Tooltip("Bu state'te kamera saga/sola cevirildiginde namlunun yatay donus acisi (Yaw - Derece)")]
+    [Range(0f, 28f)]
+    public float lookRotYaw = 7.5f;
+
+    [Tooltip("Bu state'te namlunun ulasabilecegi maksimum yatay donus acisi (Max Yaw - Derece)")]
+    [Range(0f, 35f)]
+    public float maxLookRotYaw = 18f;
+
+    [Tooltip("Bu state'te yukari/asagi bakarken namlunun dikey egim acisi (Pitch - Derece)")]
+    [Range(0f, 20f)]
+    public float lookRotPitch = 3.0f;
+
+    [Tooltip("Bu state'te kamerayi cevirirken bilek yatisi acisi (Roll - Derece)")]
+    [Range(0f, 22f)]
+    public float lookRotRoll = 4.0f;
+
+    [Tooltip("Bu state'te bodycam serbest namlu donus carpani")]
+    [Range(0f, 2.0f)]
+    public float bodycamDriftScale = 0.85f;
+
+    [Tooltip("Bu state'te yay tepki / toparlanma hiz carpani")]
+    [Range(0.3f, 2.5f)]
+    public float responseSpeedScale = 1.0f;
+
+    public WeaponStateSwayConfig Clone()
+    {
+        return (WeaponStateSwayConfig)MemberwiseClone();
+    }
+
+    public void CopyFrom(WeaponStateSwayConfig other)
+    {
+        if (other == null) return;
+        lookRotYaw = other.lookRotYaw;
+        maxLookRotYaw = other.maxLookRotYaw;
+        lookRotPitch = other.lookRotPitch;
+        lookRotRoll = other.lookRotRoll;
+        bodycamDriftScale = other.bodycamDriftScale;
+        responseSpeedScale = other.responseSpeedScale;
+    }
+
+    public bool IsUninitializedZero()
+    {
+        return lookRotYaw <= 0.001f
+               && maxLookRotYaw <= 0.001f
+               && lookRotPitch <= 0.001f
+               && lookRotRoll <= 0.001f
+               && responseSpeedScale <= 0.001f;
+    }
+
+    public static WeaponStateSwayConfig CreateDefault(int gunId, WeaponLiveState state)
+    {
+        float gunScale = gunId == 2 ? 1.28f : (gunId == 3 ? 1.12f : 1.0f);
+        float speedOffset = gunId == 2 ? 0.90f : (gunId == 3 ? 0.96f : 1.0f);
+
+        switch (state)
+        {
+            case WeaponLiveState.Walk:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(8.8f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(20f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(3.4f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(4.8f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 0.95f,
+                    responseSpeedScale = 0.95f * speedOffset
+                };
+            case WeaponLiveState.Run:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(11.5f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(24f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(4.2f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(6.2f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 1.10f,
+                    responseSpeedScale = 0.85f * speedOffset
+                };
+            case WeaponLiveState.Fire:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(5.0f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(13f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(2.2f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(2.8f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 0.45f,
+                    responseSpeedScale = 1.20f * speedOffset
+                };
+            case WeaponLiveState.Reload:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(3.2f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(9f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(1.6f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(2.0f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 0.30f,
+                    responseSpeedScale = 1.00f * speedOffset
+                };
+            case WeaponLiveState.Equip:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(4.5f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(12f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(2.2f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(2.8f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 0.40f,
+                    responseSpeedScale = 1.00f * speedOffset
+                };
+            default:
+                return new WeaponStateSwayConfig
+                {
+                    lookRotYaw = Mathf.Clamp(7.5f * gunScale, 0f, 28f),
+                    maxLookRotYaw = Mathf.Clamp(18f * gunScale, 0f, 35f),
+                    lookRotPitch = Mathf.Clamp(3.0f * gunScale, 0f, 20f),
+                    lookRotRoll = Mathf.Clamp(4.0f * gunScale, 0f, 22f),
+                    bodycamDriftScale = 0.85f,
+                    responseSpeedScale = 1.00f * speedOffset
+                };
+        }
+    }
+}
+
 /// <summary>
 /// Tek bir silah tipine ozel prosedurel sallanma (Weapon Sway) profili.
 /// Kamera donus eylemsizligi, Bodycam serbest namlu kaymasi, strafe yatisi,
@@ -130,117 +253,224 @@ public class WeaponSwayProfile
     [Range(0f, 1f)]
     public float actionSwayMultiplier = 0.40f;
 
+    [Header("=== NAMLU ROTASYONU & STATE BAZLI KONTROL ===")]
+    public bool hasStateConfigs = true;
+
+    [Tooltip("Namlunun etrafinda donecegi kabza/tutma noktasi derinligi (Metre). 0.30-0.42 arasi silahi yana kaydirmadan sadece ucu dondurur")]
+    [Range(0f, 0.65f)]
+    public float barrelPivotDepth = 0.36f;
+
+    [Tooltip("Acik = WASD hareketlerinde silah yana/ileri kaymaz, sadece namlu rotasyonu uygulanir")]
+    public bool lockWasdLateralPosition = true;
+
+    public WeaponStateSwayConfig stateIdle = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Idle);
+    public WeaponStateSwayConfig stateWalk = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Walk);
+    public WeaponStateSwayConfig stateRun = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Run);
+    public WeaponStateSwayConfig stateFire = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Fire);
+    public WeaponStateSwayConfig stateReload = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Reload);
+    public WeaponStateSwayConfig stateEquip = WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Equip);
+
+    public static float GetDefaultBarrelPivotDepth(int gunId)
+    {
+        if (gunId == 2) return 0.40f;
+        if (gunId == 3) return 0.38f;
+        return 0.36f;
+    }
+
+    public void EnsureStateConfigs(int gunId)
+    {
+        if (stateIdle == null || stateIdle.IsUninitializedZero()) stateIdle = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Idle);
+        if (stateWalk == null || stateWalk.IsUninitializedZero()) stateWalk = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Walk);
+        if (stateRun == null || stateRun.IsUninitializedZero()) stateRun = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Run);
+        if (stateFire == null || stateFire.IsUninitializedZero()) stateFire = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Fire);
+        if (stateReload == null || stateReload.IsUninitializedZero()) stateReload = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Reload);
+        if (stateEquip == null || stateEquip.IsUninitializedZero()) stateEquip = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Equip);
+    }
+
+    public void UpgradeLegacyIfNeeded(int gunId)
+    {
+        if (!hasStateConfigs)
+        {
+            stateIdle = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Idle);
+            stateWalk = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Walk);
+            stateRun = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Run);
+            stateFire = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Fire);
+            stateReload = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Reload);
+            stateEquip = WeaponStateSwayConfig.CreateDefault(gunId, WeaponLiveState.Equip);
+            barrelPivotDepth = GetDefaultBarrelPivotDepth(gunId);
+            lockWasdLateralPosition = true;
+            lookPosX = 0f;
+            strafePosX = 0f;
+            forwardPosZ = 0f;
+            strafeYawOffset = 0f;
+            hasStateConfigs = true;
+        }
+        else
+        {
+            EnsureStateConfigs(gunId);
+            barrelPivotDepth = Mathf.Clamp(barrelPivotDepth, 0f, 0.65f);
+        }
+    }
+
+    public WeaponStateSwayConfig GetStateConfig(WeaponLiveState state)
+    {
+        EnsureStateConfigs(1);
+        switch (state)
+        {
+            case WeaponLiveState.Walk: return stateWalk;
+            case WeaponLiveState.Run: return stateRun;
+            case WeaponLiveState.Fire: return stateFire;
+            case WeaponLiveState.Reload: return stateReload;
+            case WeaponLiveState.Equip: return stateEquip;
+            default: return stateIdle;
+        }
+    }
+
+    public void ApplyStateConfigToAllStates(WeaponStateSwayConfig source)
+    {
+        if (source == null) return;
+        EnsureStateConfigs(1);
+        stateIdle.CopyFrom(source);
+        stateWalk.CopyFrom(source);
+        stateRun.CopyFrom(source);
+        stateFire.CopyFrom(source);
+        stateReload.CopyFrom(source);
+        stateEquip.CopyFrom(source);
+    }
+
     public WeaponSwayProfile Clone()
     {
-        return (WeaponSwayProfile)MemberwiseClone();
+        WeaponSwayProfile copy = (WeaponSwayProfile)MemberwiseClone();
+        copy.stateIdle = stateIdle != null ? stateIdle.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Idle);
+        copy.stateWalk = stateWalk != null ? stateWalk.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Walk);
+        copy.stateRun = stateRun != null ? stateRun.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Run);
+        copy.stateFire = stateFire != null ? stateFire.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Fire);
+        copy.stateReload = stateReload != null ? stateReload.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Reload);
+        copy.stateEquip = stateEquip != null ? stateEquip.Clone() : WeaponStateSwayConfig.CreateDefault(1, WeaponLiveState.Equip);
+        return copy;
     }
 
     public static WeaponSwayProfile CreateIdealPistol()
     {
-        return new WeaponSwayProfile
+        WeaponSwayProfile p = new WeaponSwayProfile
         {
             weaponName = "Tabanca (Pistol)",
             overallIntensity = 1.0f,
-            lookPosX = 0.022f,
+            lookPosX = 0f,
             maxLookPosX = 0.055f,
-            lookPosY = 0.018f,
+            lookPosY = 0.014f,
             maxLookPosY = 0.045f,
-            turnPullbackZ = 0.22f,
-            lookRotYaw = 4.2f,
-            maxLookRotYaw = 10f,
-            lookRotPitch = 3.2f,
-            maxLookRotPitch = 8f,
-            lookRotRoll = 4.8f,
-            maxLookRotRoll = 11f,
-            bodycamDriftAmount = 0.55f,
-            bodycamMaxAngle = 4.5f,
-            bodycamRecenterSpeed = 6.5f,
-            springFrequency = 17.5f,
+            turnPullbackZ = 0.16f,
+            lookRotYaw = 7.5f,
+            maxLookRotYaw = 18f,
+            lookRotPitch = 3.0f,
+            maxLookRotPitch = 9f,
+            lookRotRoll = 4.0f,
+            maxLookRotRoll = 12f,
+            bodycamDriftAmount = 0.65f,
+            bodycamMaxAngle = 7.5f,
+            bodycamRecenterSpeed = 6.0f,
+            springFrequency = 16.5f,
             springDamping = 0.74f,
-            strafePosX = 0.014f,
-            strafeTiltRoll = 2.6f,
-            strafeYawOffset = 1.2f,
-            forwardPosZ = 0.010f,
-            forwardPitch = 0.8f,
+            strafePosX = 0f,
+            strafeTiltRoll = 2.0f,
+            strafeYawOffset = 0f,
+            forwardPosZ = 0f,
+            forwardPitch = 0.6f,
             jumpSwayAmount = 0.85f,
-            breathPosAmount = 0.0028f,
+            breathPosAmount = 0.0024f,
             breathRotAmount = 0.45f,
             breathSpeed = 1.35f,
             walkBobAmount = 0.35f,
-            actionSwayMultiplier = 0.40f
+            actionSwayMultiplier = 0.40f,
+            hasStateConfigs = true,
+            barrelPivotDepth = 0.36f,
+            lockWasdLateralPosition = true
         };
+        p.EnsureStateConfigs(1);
+        return p;
     }
 
     public static WeaponSwayProfile CreateIdealShotgun()
     {
-        return new WeaponSwayProfile
+        WeaponSwayProfile p = new WeaponSwayProfile
         {
             weaponName = "Pompali (Shotgun)",
-            overallIntensity = 1.15f,
-            lookPosX = 0.038f,
+            overallIntensity = 1.10f,
+            lookPosX = 0f,
             maxLookPosX = 0.090f,
-            lookPosY = 0.030f,
+            lookPosY = 0.022f,
             maxLookPosY = 0.075f,
-            turnPullbackZ = 0.35f,
-            lookRotYaw = 7.2f,
-            maxLookRotYaw = 16f,
-            lookRotPitch = 5.4f,
-            maxLookRotPitch = 12.5f,
-            lookRotRoll = 7.5f,
+            turnPullbackZ = 0.25f,
+            lookRotYaw = 9.6f,
+            maxLookRotYaw = 23f,
+            lookRotPitch = 4.5f,
+            maxLookRotPitch = 13f,
+            lookRotRoll = 6.0f,
             maxLookRotRoll = 16f,
-            bodycamDriftAmount = 1.05f,
-            bodycamMaxAngle = 8.5f,
+            bodycamDriftAmount = 1.00f,
+            bodycamMaxAngle = 10.5f,
             bodycamRecenterSpeed = 3.8f,
             springFrequency = 10.5f,
-            springDamping = 0.58f,
-            strafePosX = 0.024f,
-            strafeTiltRoll = 4.8f,
-            strafeYawOffset = 2.2f,
-            forwardPosZ = 0.018f,
-            forwardPitch = 1.6f,
-            jumpSwayAmount = 1.45f,
-            breathPosAmount = 0.0045f,
-            breathRotAmount = 0.85f,
+            springDamping = 0.60f,
+            strafePosX = 0f,
+            strafeTiltRoll = 3.4f,
+            strafeYawOffset = 0f,
+            forwardPosZ = 0f,
+            forwardPitch = 1.2f,
+            jumpSwayAmount = 1.35f,
+            breathPosAmount = 0.0038f,
+            breathRotAmount = 0.80f,
             breathSpeed = 0.95f,
-            walkBobAmount = 0.65f,
-            actionSwayMultiplier = 0.35f
+            walkBobAmount = 0.60f,
+            actionSwayMultiplier = 0.35f,
+            hasStateConfigs = true,
+            barrelPivotDepth = 0.40f,
+            lockWasdLateralPosition = true
         };
+        p.EnsureStateConfigs(2);
+        return p;
     }
 
     public static WeaponSwayProfile CreateIdealRifle()
     {
-        return new WeaponSwayProfile
+        WeaponSwayProfile p = new WeaponSwayProfile
         {
             weaponName = "Tufek (AK-74)",
             overallIntensity = 1.0f,
-            lookPosX = 0.028f,
+            lookPosX = 0f,
             maxLookPosX = 0.070f,
-            lookPosY = 0.022f,
+            lookPosY = 0.018f,
             maxLookPosY = 0.055f,
-            turnPullbackZ = 0.28f,
-            lookRotYaw = 5.5f,
-            maxLookRotYaw = 13f,
-            lookRotPitch = 4.2f,
-            maxLookRotPitch = 10f,
-            lookRotRoll = 5.8f,
-            maxLookRotRoll = 13f,
-            bodycamDriftAmount = 0.78f,
-            bodycamMaxAngle = 6.2f,
+            turnPullbackZ = 0.20f,
+            lookRotYaw = 8.4f,
+            maxLookRotYaw = 20f,
+            lookRotPitch = 3.6f,
+            maxLookRotPitch = 11f,
+            lookRotRoll = 5.0f,
+            maxLookRotRoll = 14f,
+            bodycamDriftAmount = 0.80f,
+            bodycamMaxAngle = 8.5f,
             bodycamRecenterSpeed = 4.8f,
             springFrequency = 13.5f,
-            springDamping = 0.66f,
-            strafePosX = 0.018f,
-            strafeTiltRoll = 3.6f,
-            strafeYawOffset = 1.6f,
-            forwardPosZ = 0.014f,
-            forwardPitch = 1.1f,
-            jumpSwayAmount = 1.10f,
-            breathPosAmount = 0.0035f,
-            breathRotAmount = 0.60f,
+            springDamping = 0.68f,
+            strafePosX = 0f,
+            strafeTiltRoll = 2.6f,
+            strafeYawOffset = 0f,
+            forwardPosZ = 0f,
+            forwardPitch = 0.9f,
+            jumpSwayAmount = 1.05f,
+            breathPosAmount = 0.0030f,
+            breathRotAmount = 0.55f,
             breathSpeed = 1.15f,
-            walkBobAmount = 0.48f,
-            actionSwayMultiplier = 0.40f
+            walkBobAmount = 0.45f,
+            actionSwayMultiplier = 0.40f,
+            hasStateConfigs = true,
+            barrelPivotDepth = 0.38f,
+            lockWasdLateralPosition = true
         };
+        p.EnsureStateConfigs(3);
+        return p;
     }
 
     public static WeaponSwayProfile CreateIdealForGun(int gunId)
@@ -250,24 +480,41 @@ public class WeaponSwayProfile
         return CreateIdealPistol();
     }
 
+    private static void ScaleAllStateConfigs(WeaponSwayProfile p, float rotScale, float driftScale, float speedScale)
+    {
+        if (p == null) return;
+        WeaponStateSwayConfig[] arr = { p.stateIdle, p.stateWalk, p.stateRun, p.stateFire, p.stateReload, p.stateEquip };
+        for (int i = 0; i < arr.Length; i++)
+        {
+            WeaponStateSwayConfig s = arr[i];
+            if (s == null) continue;
+            s.lookRotYaw = Mathf.Clamp(s.lookRotYaw * rotScale, 0f, 28f);
+            s.maxLookRotYaw = Mathf.Clamp(s.maxLookRotYaw * rotScale, 0f, 35f);
+            s.lookRotPitch = Mathf.Clamp(s.lookRotPitch * rotScale, 0f, 20f);
+            s.lookRotRoll = Mathf.Clamp(s.lookRotRoll * rotScale, 0f, 22f);
+            s.bodycamDriftScale = Mathf.Clamp(s.bodycamDriftScale * driftScale, 0f, 2.0f);
+            s.responseSpeedScale = Mathf.Clamp(s.responseSpeedScale * speedScale, 0.3f, 2.5f);
+        }
+    }
+
     public static WeaponSwayProfile CreateHeavyBodycamForGun(int gunId)
     {
         WeaponSwayProfile p = CreateIdealForGun(gunId);
-        p.overallIntensity = Mathf.Clamp(p.overallIntensity * 1.25f, 0f, 2.5f);
-        p.lookPosX = Mathf.Clamp(p.lookPosX * 1.35f, 0f, 0.12f);
-        p.lookPosY = Mathf.Clamp(p.lookPosY * 1.35f, 0f, 0.12f);
-        p.lookRotYaw = Mathf.Clamp(p.lookRotYaw * 1.45f, 0f, 18f);
+        p.overallIntensity = Mathf.Clamp(p.overallIntensity * 1.20f, 0f, 2.5f);
+        p.lookPosY = Mathf.Clamp(p.lookPosY * 1.25f, 0f, 0.12f);
+        p.lookRotYaw = Mathf.Clamp(p.lookRotYaw * 1.40f, 0f, 18f);
         p.lookRotPitch = Mathf.Clamp(p.lookRotPitch * 1.35f, 0f, 15f);
-        p.lookRotRoll = Mathf.Clamp(p.lookRotRoll * 1.45f, 0f, 18f);
-        p.maxLookRotYaw = Mathf.Clamp(p.maxLookRotYaw * 1.35f, 1f, 25f);
+        p.lookRotRoll = Mathf.Clamp(p.lookRotRoll * 1.40f, 0f, 18f);
+        p.maxLookRotYaw = Mathf.Clamp(p.maxLookRotYaw * 1.35f, 1f, 35f);
         p.maxLookRotPitch = Mathf.Clamp(p.maxLookRotPitch * 1.35f, 1f, 22f);
         p.maxLookRotRoll = Mathf.Clamp(p.maxLookRotRoll * 1.35f, 1f, 25f);
-        p.bodycamDriftAmount = Mathf.Clamp(p.bodycamDriftAmount * 1.65f, 0f, 2.0f);
+        p.bodycamDriftAmount = Mathf.Clamp(p.bodycamDriftAmount * 1.60f, 0f, 2.0f);
         p.bodycamMaxAngle = Mathf.Clamp(p.bodycamMaxAngle * 1.45f, 0f, 15f);
         p.bodycamRecenterSpeed = Mathf.Clamp(p.bodycamRecenterSpeed * 0.65f, 1f, 15f);
         p.springFrequency = Mathf.Clamp(p.springFrequency * 0.72f, 4f, 30f);
         p.springDamping = Mathf.Clamp(p.springDamping * 0.84f, 0.35f, 1.4f);
         p.walkBobAmount = Mathf.Clamp(p.walkBobAmount * 1.35f, 0f, 2.0f);
+        ScaleAllStateConfigs(p, 1.35f, 1.45f, 0.85f);
         return p;
     }
 
@@ -275,15 +522,15 @@ public class WeaponSwayProfile
     {
         WeaponSwayProfile p = CreateIdealForGun(gunId);
         p.overallIntensity = Mathf.Clamp(p.overallIntensity * 0.90f, 0f, 2.5f);
-        p.lookPosX = Mathf.Clamp(p.lookPosX * 0.82f, 0f, 0.12f);
-        p.lookPosY = Mathf.Clamp(p.lookPosY * 0.82f, 0f, 0.12f);
+        p.lookPosY = Mathf.Clamp(p.lookPosY * 0.80f, 0f, 0.12f);
         p.lookRotYaw = Mathf.Clamp(p.lookRotYaw * 0.78f, 0f, 18f);
         p.lookRotPitch = Mathf.Clamp(p.lookRotPitch * 0.78f, 0f, 15f);
         p.lookRotRoll = Mathf.Clamp(p.lookRotRoll * 0.85f, 0f, 18f);
-        p.bodycamDriftAmount = Mathf.Clamp(p.bodycamDriftAmount * 0.35f, 0f, 2.0f);
+        p.bodycamDriftAmount = Mathf.Clamp(p.bodycamDriftAmount * 0.40f, 0f, 2.0f);
         p.bodycamRecenterSpeed = Mathf.Clamp(p.bodycamRecenterSpeed * 1.6f, 1f, 15f);
         p.springFrequency = Mathf.Clamp(p.springFrequency * 1.35f, 4f, 30f);
         p.springDamping = Mathf.Clamp(p.springDamping * 1.15f, 0.35f, 1.4f);
+        ScaleAllStateConfigs(p, 0.78f, 0.45f, 1.25f);
         return p;
     }
 }
@@ -328,6 +575,11 @@ public class WeaponSwaySystem : MonoBehaviour
     public WeaponSwayProfile pompaliProfili = WeaponSwayProfile.CreateIdealShotgun();
     public WeaponSwayProfile tufekProfili = WeaponSwayProfile.CreateIdealRifle();
 
+    [Header("=== IKI ELLI TABANCA PROSEDUREL ATES TITREMESI ===")]
+    public bool pistolTremorEnabled = true;
+    [Range(0f, 2.5f)] public float pistolFireTremorIntensity = 1.15f;
+    [Range(18f, 60f)] public float pistolFireTremorFrequency = 38f;
+
     [Header("=== CANLI AYAR MENUSU (IN-GAME UI - F9) ===")]
     [Tooltip("Oyun ici kontrol panelini acma/kapatma tusu")]
     public KeyCode menuToggleKey = KeyCode.F9;
@@ -356,6 +608,20 @@ public class WeaponSwaySystem : MonoBehaviour
         public bool hasReloadShakeSettings = false;
         public bool enableReloadCameraShake = true;
         public float reloadShakeIntensity = 1.0f;
+        public bool hasAnimCameraShakeSettings = false;
+        public bool enableAnimationCameraShake = true;
+        public float animCameraShakeIntensity = 1.0f;
+        public bool suppressProceduralPistolFireWhenAnimated = true;
+        public bool hasAnimCameraDecoupleSettings = false;
+        public bool decoupleArmatureFromAnimCamera = true;
+        public bool enableAnimCameraFovKick = false;
+        public bool hasProceduralFireRecoilToggle = false;
+        public bool enableProceduralFireRecoil = false;
+        public bool hasPersistentFireRecoilSettings = false;
+        public bool enablePersistentFireRecoil = true;
+        public PersistentRecoilProfile pistolPersistentRecoil;
+        public PersistentRecoilProfile shotgunPersistentRecoil;
+        public PersistentRecoilProfile riflePersistentRecoil;
         public CameraHeadBobProfile pistolBob;
         public CameraHeadBobProfile shotgunBob;
         public CameraHeadBobProfile rifleBob;
@@ -366,6 +632,11 @@ public class WeaponSwaySystem : MonoBehaviour
         public float jumpVelocity = 12f;
         public float crouchSpeedMultiplier = 0.55f;
         public float sprintRecoveryCooldown = 0.35f;
+        public bool hasMovementWeightSettings = false;
+        public float groundAcceleration = 55f;
+        public float groundDeceleration = 68f;
+        public float strafeSpeedMultiplier = 0.88f;
+        public float airAcceleration = 22f;
 
         // Kamera & Fare
         public float mouseSensitivity = 126f;
@@ -428,11 +699,13 @@ public class WeaponSwaySystem : MonoBehaviour
     private Transform _armsRoot;
     private Transform _swayPivot;
     private Vector3 _basePivotLocalPos;
+    private Vector3 _lastPreDecoupleLocalPos;
+    private Quaternion _lastPreDecoupleLocalRot = Quaternion.identity;
+    private bool _hasPreDecoupleTransform = false;
     private FPSCamera _fpsCamera;
     private CameraShake _cameraShake;
     private KarakterKontroluDuzeltilmis _moveController;
     private PlayerSlideController _slideController;
-    private PlayerWallRunController _wallRunController;
     private PlayerKickController _kickController;
     private WeaponWallAvoidance _wallAvoidance;
     private DynamicCrosshairSystem _crosshairSystem;
@@ -458,18 +731,43 @@ public class WeaponSwaySystem : MonoBehaviour
     private float _actionBlend = 1f;
     private float _seed = 0f;
 
+    // State bazli yumusak namlu rotasyonu parametreleri
+    private WeaponLiveState _liveWeaponState = WeaponLiveState.Idle;
+    private bool _hasInitializedStateBlend = false;
+    private float _curStateYaw = 7.5f;
+    private float _curStateMaxYaw = 18f;
+    private float _curStatePitch = 3.0f;
+    private float _curStateRoll = 4.0f;
+    private float _curStateBodycamScale = 0.85f;
+    private float _curStateResponseScale = 1.0f;
+
+    // Iki elli tabanca Fire prosedurel titreme (Muzzle Shock)
+    private Vector3 _tremorPos = Vector3.zero;
+    private Vector3 _tremorRot = Vector3.zero;
+
+    private bool _fireTremorActive = false;
+    private float _fireTremorElapsed = 0f;
+    private float _fireTremorDuration = 0.135f;
+    private float _fireRollSign = 1f;
+    private float _fireYawSign = 1f;
+    private float _fireAmpScale = 1f;
+
     // UI durum degiskenleri
     private bool _showMenu = false;
     private int _selectedCategoryTab = 0; // 0: Silah Sway, 1: Kamera Bob, 2: Karakter, 3: Crosshair
     private int _selectedTabGunId = 1;
+    private int _selectedStateIndex = 0; // 0:Idle, 1:Walk, 2:Run, 3:Fire, 4:Reload, 5:Equip
     private int _lastSyncedPlayerGunId = -1;
     private int _pendingCategoryTab = -1;
     private int _pendingTabGunId = -1;
+    private int _pendingStateTab = -1;
     private bool _resetScrollOnLayout = false;
     private Rect _windowRect = new Rect(400, 20, 510, 650);
     private Vector2 _scrollPos = Vector2.zero;
     private float _saveFeedbackTimer = 0f;
     private string _saveFeedbackMessage = "";
+    private string _startupSwayJson = "";
+    private string _startupCharJson = "";
 
     void Awake()
     {
@@ -518,6 +816,8 @@ public class WeaponSwaySystem : MonoBehaviour
             _selectedTabGunId = Mathf.Clamp(_player.Right_Gun_ID, 1, 3);
             _lastSyncedPlayerGunId = _selectedTabGunId;
         }
+        _startupSwayJson = ExportToJson();
+        _startupCharJson = ExportCharacterAndBobToJson();
     }
 
     void OnDestroy()
@@ -530,6 +830,9 @@ public class WeaponSwaySystem : MonoBehaviour
         if (tabancaProfili == null) tabancaProfili = WeaponSwayProfile.CreateIdealPistol();
         if (pompaliProfili == null) pompaliProfili = WeaponSwayProfile.CreateIdealShotgun();
         if (tufekProfili == null) tufekProfili = WeaponSwayProfile.CreateIdealRifle();
+        tabancaProfili.UpgradeLegacyIfNeeded(1);
+        pompaliProfili.UpgradeLegacyIfNeeded(2);
+        tufekProfili.UpgradeLegacyIfNeeded(3);
     }
 
     private void CacheReferences()
@@ -540,7 +843,6 @@ public class WeaponSwaySystem : MonoBehaviour
         if (_cameraShake == null) _cameraShake = GetComponentInChildren<CameraShake>(true) ?? (_fpsCamera != null ? _fpsCamera.GetComponent<CameraShake>() : null) ?? FindFirstObjectByType<CameraShake>();
         if (_moveController == null) _moveController = GetComponent<KarakterKontroluDuzeltilmis>() ?? GetComponentInParent<KarakterKontroluDuzeltilmis>() ?? FindFirstObjectByType<KarakterKontroluDuzeltilmis>();
         if (_slideController == null) _slideController = GetComponent<PlayerSlideController>() ?? GetComponentInParent<PlayerSlideController>() ?? FindFirstObjectByType<PlayerSlideController>();
-        if (_wallRunController == null) _wallRunController = GetComponent<PlayerWallRunController>() ?? GetComponentInParent<PlayerWallRunController>() ?? FindFirstObjectByType<PlayerWallRunController>();
         if (_kickController == null) _kickController = GetComponent<PlayerKickController>() ?? GetComponentInParent<PlayerKickController>() ?? FindFirstObjectByType<PlayerKickController>();
         if (_wallAvoidance == null) _wallAvoidance = GetComponent<WeaponWallAvoidance>() ?? GetComponentInParent<WeaponWallAvoidance>() ?? WeaponWallAvoidance.Instance ?? FindFirstObjectByType<WeaponWallAvoidance>();
         if (_crosshairSystem == null) _crosshairSystem = GetComponent<DynamicCrosshairSystem>() ?? GetComponentInParent<DynamicCrosshairSystem>() ?? DynamicCrosshairSystem.Instance ?? FindFirstObjectByType<DynamicCrosshairSystem>();
@@ -662,12 +964,37 @@ public class WeaponSwaySystem : MonoBehaviour
         WeaponSwayProfile profile = GetProfile(activeGunId);
 
         bool isDead = _player != null && _player.IsDead;
+        EvaluatePistolTremor(dt);
         if (!enableSway || profile == null || isDead)
         {
             StepSpring(ref _currentPos, ref _posVel, Vector3.zero, 16f, 0.9f, dt);
             StepSpring(ref _currentRot, ref _rotVel, Vector3.zero, 16f, 0.9f, dt);
-            ApplyPivotTransform();
+            ApplyPivotTransform(profile);
             return;
+        }
+
+        profile.UpgradeLegacyIfNeeded(activeGunId);
+        _liveWeaponState = ResolveLiveWeaponState();
+        WeaponStateSwayConfig stateCfg = profile.GetStateConfig(_liveWeaponState);
+        if (!_hasInitializedStateBlend)
+        {
+            _curStateYaw = stateCfg.lookRotYaw;
+            _curStateMaxYaw = stateCfg.maxLookRotYaw;
+            _curStatePitch = stateCfg.lookRotPitch;
+            _curStateRoll = stateCfg.lookRotRoll;
+            _curStateBodycamScale = stateCfg.bodycamDriftScale;
+            _curStateResponseScale = stateCfg.responseSpeedScale;
+            _hasInitializedStateBlend = true;
+        }
+        else
+        {
+            float stateLerp = 1f - Mathf.Exp(-14f * dt);
+            _curStateYaw = Mathf.Lerp(_curStateYaw, stateCfg.lookRotYaw, stateLerp);
+            _curStateMaxYaw = Mathf.Lerp(_curStateMaxYaw, stateCfg.maxLookRotYaw, stateLerp);
+            _curStatePitch = Mathf.Lerp(_curStatePitch, stateCfg.lookRotPitch, stateLerp);
+            _curStateRoll = Mathf.Lerp(_curStateRoll, stateCfg.lookRotRoll, stateLerp);
+            _curStateBodycamScale = Mathf.Lerp(_curStateBodycamScale, stateCfg.bodycamDriftScale, stateLerp);
+            _curStateResponseScale = Mathf.Lerp(_curStateResponseScale, stateCfg.responseSpeedScale, stateLerp);
         }
 
         bool menuBlocking = Cursor.lockState != CursorLockMode.Locked || IsMenuOpen || WeaponVFXManager.IsMenuOpen || RifleAnimationTweakUI.IsMenuOpen || EnemyArenaSpawnerUI.IsMenuOpen || AudioTweakUI.IsMenuOpen;
@@ -687,10 +1014,6 @@ public class WeaponSwaySystem : MonoBehaviour
             targetRot.z += PlayerSlideController.CurrentSlideRoll * 0.55f;
             targetPos.y -= 0.012f;
         }
-        else if (PlayerWallRunController.IsWallRunningActive)
-        {
-            targetRot.z += PlayerWallRunController.CurrentWallRunRoll * 0.40f;
-        }
 
         if (_kickController != null && _kickController.WeaponDipNormalized > 0.001f)
         {
@@ -702,18 +1025,40 @@ public class WeaponSwaySystem : MonoBehaviour
             targetRot.z -= 11f * dip;
         }
 
-        // Reload / Equip aksiyonlarinda sarjor animasyonunu korumak icin yumusak azaltma
+        // Reload / Equip aksiyonlarinda sadece pozisyonel kaymayi koruma amacli yumusak azaltma;
+        // rotasyonel namlu donusu dogrudan aktif state profilinden (Fire/Reload/Equip) gelir.
         bool actionActive = WeaponAnimationSystem.Instance != null && WeaponAnimationSystem.Instance.IsActionPlaying();
         float targetActionBlend = actionActive ? profile.actionSwayMultiplier : 1f;
         _actionBlend = Mathf.Lerp(_actionBlend, targetActionBlend, 1f - Mathf.Exp(-14f * dt));
 
-        float scale = profile.overallIntensity * _actionBlend;
-        targetPos *= scale;
-        targetRot *= scale;
+        targetPos *= profile.overallIntensity * _actionBlend;
+        targetRot *= profile.overallIntensity;
 
-        StepSpring(ref _currentPos, ref _posVel, targetPos, profile.springFrequency, profile.springDamping, dt);
-        StepSpring(ref _currentRot, ref _rotVel, targetRot, profile.springFrequency, profile.springDamping, dt);
-        ApplyPivotTransform();
+        float effectiveFreq = Mathf.Clamp(profile.springFrequency * Mathf.Max(0.25f, _curStateResponseScale), 4f, 35f);
+        StepSpring(ref _currentPos, ref _posVel, targetPos, effectiveFreq, profile.springDamping, dt);
+        StepSpring(ref _currentRot, ref _rotVel, targetRot, effectiveFreq, profile.springDamping, dt);
+        ApplyPivotTransform(profile);
+    }
+
+    private WeaponLiveState ResolveLiveWeaponState()
+    {
+        if (WeaponAnimationSystem.Instance != null)
+        {
+            return WeaponAnimationSystem.Instance.GetActiveWeaponState();
+        }
+        if (_player != null && _player.IsReloading)
+        {
+            return WeaponLiveState.Reload;
+        }
+        if (_moveController != null && _moveController.IsSprinting)
+        {
+            return WeaponLiveState.Run;
+        }
+        if (_rb != null && new Vector2(_rb.linearVelocity.x, _rb.linearVelocity.z).sqrMagnitude > 0.35f)
+        {
+            return WeaponLiveState.Walk;
+        }
+        return WeaponLiveState.Idle;
     }
 
     private Vector2 ReadLookDelta()
@@ -750,30 +1095,33 @@ public class WeaponSwaySystem : MonoBehaviour
         _smoothLookVel = Vector2.Lerp(_smoothLookVel, rawNormVel, velSmooth);
 
         float sign = invertLookSway ? -1f : 1f;
-        float lookPosX = SoftClamp(-_smoothLookVel.x * p.lookPosX * sign, p.maxLookPosX);
-        float lookPosY = SoftClamp(-_smoothLookVel.y * p.lookPosY * sign, p.maxLookPosY);
-        float lookPosZ = -Mathf.Abs(lookPosX) * p.turnPullbackZ;
+        float lookPosX = p.lookPosX > 0.0001f ? SoftClamp(-_smoothLookVel.x * p.lookPosX * sign, p.maxLookPosX) : 0f;
+        float lookPosY = p.lookPosY > 0.0001f ? SoftClamp(-_smoothLookVel.y * p.lookPosY * sign, p.maxLookPosY) : 0f;
+        float yawNorm = _curStateMaxYaw > 0.1f ? Mathf.Abs(SoftClamp(-_smoothLookVel.x * _curStateYaw * sign, _curStateMaxYaw)) / _curStateMaxYaw : 0f;
+        float lookPosZ = -(Mathf.Abs(lookPosX) + yawNorm * 0.02f) * p.turnPullbackZ;
 
         targetPos.x += lookPosX;
         targetPos.y += lookPosY;
         targetPos.z += lookPosZ;
 
-        targetRot.y += SoftClamp(-_smoothLookVel.x * p.lookRotYaw * sign, p.maxLookRotYaw);
-        targetRot.x += SoftClamp(_smoothLookVel.y * p.lookRotPitch * sign, p.maxLookRotPitch);
-        targetRot.z += SoftClamp(_smoothLookVel.x * p.lookRotRoll * sign, p.maxLookRotRoll);
+        targetRot.y += SoftClamp(-_smoothLookVel.x * _curStateYaw * sign, _curStateMaxYaw);
+        targetRot.x += SoftClamp(_smoothLookVel.y * _curStatePitch * sign, p.maxLookRotPitch);
+        targetRot.z += SoftClamp(_smoothLookVel.x * _curStateRoll * sign, p.maxLookRotRoll);
     }
 
     private void EvaluateBodycamDrift(Vector2 lookDelta, float dt, WeaponSwayProfile p, ref Vector3 targetPos, ref Vector3 targetRot)
     {
-        if (p.bodycamDriftAmount <= 0.001f || p.bodycamMaxAngle <= 0.001f)
+        float effectiveDriftAmount = p.bodycamDriftAmount * _curStateBodycamScale;
+        float effectiveMaxAngle = Mathf.Max(p.bodycamMaxAngle, _curStateMaxYaw * 0.65f) * Mathf.Clamp(_curStateBodycamScale, 0f, 1.5f);
+        if (effectiveDriftAmount <= 0.001f || effectiveMaxAngle <= 0.001f)
         {
             _bodycamDrift = Vector2.Lerp(_bodycamDrift, Vector2.zero, 1f - Mathf.Exp(-10f * dt));
             return;
         }
 
         float sign = invertLookSway ? -1f : 1f;
-        _bodycamDrift.x = SoftClamp(_bodycamDrift.x - lookDelta.x * 0.12f * p.bodycamDriftAmount * sign, p.bodycamMaxAngle);
-        _bodycamDrift.y = SoftClamp(_bodycamDrift.y + lookDelta.y * 0.09f * p.bodycamDriftAmount * sign, p.bodycamMaxAngle * 0.75f);
+        _bodycamDrift.x = SoftClamp(_bodycamDrift.x - lookDelta.x * 0.12f * effectiveDriftAmount * sign, effectiveMaxAngle);
+        _bodycamDrift.y = SoftClamp(_bodycamDrift.y + lookDelta.y * 0.09f * effectiveDriftAmount * sign, effectiveMaxAngle * 0.75f);
 
         float recenter = 1f - Mathf.Exp(-p.bodycamRecenterSpeed * dt);
         _bodycamDrift = Vector2.Lerp(_bodycamDrift, Vector2.zero, recenter);
@@ -782,8 +1130,11 @@ public class WeaponSwaySystem : MonoBehaviour
         targetRot.x += _bodycamDrift.y;
         targetRot.z -= _bodycamDrift.x * 0.45f;
 
-        targetPos.x += _bodycamDrift.x * 0.0032f;
-        targetPos.y -= _bodycamDrift.y * 0.0025f;
+        // Yatay pozisyon kaymasi yalnizca lookPosX aciksa uygulanir; 0 ise saf namlu rotasyonu verilir
+        float posXScale = Mathf.Clamp01(p.lookPosX / 0.025f);
+        float posYScale = Mathf.Clamp01(p.lookPosY / 0.020f);
+        targetPos.x += _bodycamDrift.x * 0.0032f * posXScale;
+        targetPos.y -= _bodycamDrift.y * 0.0025f * posYScale;
     }
 
     private void EvaluateMovementTilt(bool menuBlocking, float dt, WeaponSwayProfile p, ref Vector3 targetPos, ref Vector3 targetRot)
@@ -791,8 +1142,11 @@ public class WeaponSwaySystem : MonoBehaviour
         float h = menuBlocking ? 0f : Input.GetAxisRaw("Horizontal");
         float v = menuBlocking ? 0f : Input.GetAxisRaw("Vertical");
 
-        targetPos.x += -h * p.strafePosX;
-        targetPos.z += -v * p.forwardPosZ;
+        if (!p.lockWasdLateralPosition)
+        {
+            targetPos.x += -h * p.strafePosX;
+            targetPos.z += -v * p.forwardPosZ;
+        }
 
         targetRot.x += v * p.forwardPitch;
         targetRot.y += h * p.strafeYawOffset;
@@ -854,7 +1208,7 @@ public class WeaponSwaySystem : MonoBehaviour
                 ? _slideController.IsGrounded
                 : Mathf.Abs(_rb.linearVelocity.y) < 1.2f;
 
-            if (speedMag > 0.6f && grounded && !PlayerSlideController.IsSlidingActive && !PlayerWallRunController.IsWallRunningActive)
+            if (speedMag > 0.6f && grounded && !PlayerSlideController.IsSlidingActive)
             {
                 float speedNorm = Mathf.Clamp01(speedMag / 16f);
                 float bobRate = isSprinting ? 13.5f : 9.0f;
@@ -863,7 +1217,10 @@ public class WeaponSwaySystem : MonoBehaviour
                 float sinBob = Mathf.Sin(_walkBobTimer);
                 float cosBob = Mathf.Cos(_walkBobTimer * 2f);
 
-                targetPos.x += sinBob * 0.0085f * p.walkBobAmount * speedNorm;
+                if (!p.lockWasdLateralPosition)
+                {
+                    targetPos.x += sinBob * 0.0085f * p.walkBobAmount * speedNorm;
+                }
                 targetPos.y += (cosBob - 1f) * 0.0045f * p.walkBobAmount * speedNorm;
 
                 targetRot.z += -sinBob * 1.35f * p.walkBobAmount * speedNorm;
@@ -900,7 +1257,7 @@ public class WeaponSwaySystem : MonoBehaviour
         }
     }
 
-    private void ApplyPivotTransform()
+    private void ApplyPivotTransform(WeaponSwayProfile activeProfile)
     {
         if (_swayPivot == null) return;
         bool isDead = _player != null && _player.IsDead;
@@ -912,7 +1269,16 @@ public class WeaponSwaySystem : MonoBehaviour
             ? ArmatureDepthTweakUI.Instance.GetEffectiveDepthOffsetZ(wallActive ? _wallAvoidance.ObstructionFactor : 0f)
             : 0f;
 
-        Vector3 localPos = _basePivotLocalPos + _currentPos + wallPos;
+        // Silahi yana kaydirmadan kabza/el merkezinden namlu ucunu dondurmek icin pivot telafisi
+        Quaternion swayRotQ = Quaternion.Euler(_currentRot);
+        Vector3 pivotComp = Vector3.zero;
+        if (activeProfile != null && activeProfile.barrelPivotDepth > 0.0005f)
+        {
+            Vector3 gripPivot = new Vector3(0f, 0f, activeProfile.barrelPivotDepth);
+            pivotComp = gripPivot - (swayRotQ * gripPivot);
+        }
+
+        Vector3 localPos = _basePivotLocalPos + _currentPos + pivotComp + _tremorPos + wallPos;
         localPos.z += armatureDepthZ;
 
         if (wallActive && _wallAvoidance.ObstructionFactor > 0.01f)
@@ -920,8 +1286,108 @@ public class WeaponSwaySystem : MonoBehaviour
             localPos.z = Mathf.Max(-0.85f, localPos.z);
         }
 
-        _swayPivot.localPosition = localPos;
-        _swayPivot.localRotation = Quaternion.Euler(wallRot) * Quaternion.Euler(_currentRot);
+        Quaternion finalRot = Quaternion.Euler(wallRot) * Quaternion.Euler(_currentRot + _tremorRot);
+        _lastPreDecoupleLocalPos = localPos;
+        _lastPreDecoupleLocalRot = finalRot;
+        _hasPreDecoupleTransform = true;
+
+        CameraShake camShake = _cameraShake != null ? _cameraShake : CameraShake.Instance;
+        if (!isDead && camShake != null && camShake.ShouldDecoupleArmatureThisFrame)
+        {
+            Quaternion invRot = Quaternion.Inverse(camShake.CurrentAnimCameraRot);
+            _swayPivot.localPosition = invRot * (localPos - camShake.CurrentAnimCameraPos);
+            _swayPivot.localRotation = invRot * finalRot;
+        }
+        else
+        {
+            _swayPivot.localPosition = localPos;
+            _swayPivot.localRotation = finalRot;
+        }
+    }
+
+    public void ApplyAnimatedCameraDecoupling(Quaternion animCamRot, Vector3 animCamPos)
+    {
+        if (_swayPivot == null || !_hasPreDecoupleTransform) return;
+        Quaternion invRot = Quaternion.Inverse(animCamRot);
+        _swayPivot.localPosition = invRot * (_lastPreDecoupleLocalPos - animCamPos);
+        _swayPivot.localRotation = invRot * _lastPreDecoupleLocalRot;
+    }
+
+    public void ClearAnimatedCameraDecoupling()
+    {
+        if (_swayPivot == null || !_hasPreDecoupleTransform) return;
+        _swayPivot.localPosition = _lastPreDecoupleLocalPos;
+        _swayPivot.localRotation = _lastPreDecoupleLocalRot;
+    }
+
+    public void TriggerTwoHandPistolFireTremor()
+    {
+        if (!pistolTremorEnabled || pistolFireTremorIntensity <= 0.001f) return;
+
+        _fireTremorActive = true;
+        _fireTremorElapsed = 0f;
+        _fireTremorDuration = 0.135f;
+        _fireRollSign = (UnityEngine.Random.value < 0.5f) ? 1f : -1f;
+        _fireYawSign = (UnityEngine.Random.value < 0.5f) ? 1f : -1f;
+        _fireAmpScale = UnityEngine.Random.Range(0.88f, 1.16f);
+    }
+
+    public void ResetPistolTremor()
+    {
+        _fireTremorActive = false;
+        _fireTremorElapsed = 0f;
+        _tremorPos = Vector3.zero;
+        _tremorRot = Vector3.zero;
+    }
+
+    private void EvaluatePistolTremor(float dt)
+    {
+        bool isDead = _player != null && _player.IsDead;
+        bool isTwoHandPistol = _player == null || (_player.Right_Gun_ID == 1 && !_player.Dual_Weapon_Mode);
+        if (!pistolTremorEnabled || isDead || !isTwoHandPistol)
+        {
+            ResetPistolTremor();
+            return;
+        }
+
+        Vector3 pos = Vector3.zero;
+        Vector3 rot = Vector3.zero;
+
+        if (_fireTremorActive)
+        {
+            _fireTremorElapsed += dt;
+            if (_fireTremorElapsed >= _fireTremorDuration)
+            {
+                _fireTremorActive = false;
+                _fireTremorElapsed = 0f;
+            }
+            else
+            {
+                float u = _fireTremorElapsed / Mathf.Max(0.001f, _fireTremorDuration);
+                float shockEnv = Mathf.Exp(-7.5f * u) * (1f - u * u);
+                float settleEnv = Mathf.Exp(-4.6f * u) * (1f - u * u);
+                float g = pistolFireTremorIntensity * _fireAmpScale;
+                float omega = Mathf.Clamp(pistolFireTremorFrequency, 18f, 60f) * 2f * Mathf.PI;
+                float t = _fireTremorElapsed;
+
+                rot.z += Mathf.Sin(t * omega) * 3.4f * _fireRollSign * g * shockEnv;
+                rot.y += Mathf.Sin(t * omega * 0.85f + 0.7f) * 1.15f * _fireYawSign * g * shockEnv;
+                rot.x += (-Mathf.Exp(-14f * u) * 2.4f + Mathf.Sin(u * Mathf.PI * 2.2f) * 1.35f) * g * settleEnv;
+
+                pos.z -= Mathf.Exp(-11f * u) * 0.016f * g * (1f - u * u);
+                pos.y += (Mathf.Sin(t * omega * 0.92f + 0.4f) * 0.0038f - Mathf.Sin(u * Mathf.PI * 1.8f) * 0.0035f) * g * shockEnv;
+                pos.x += Mathf.Cos(t * omega * 1.07f) * 0.0042f * _fireRollSign * g * shockEnv;
+            }
+        }
+
+        _tremorPos = new Vector3(
+            SoftClamp(pos.x, 0.04f),
+            SoftClamp(pos.y, 0.04f),
+            SoftClamp(pos.z, 0.06f));
+        _tremorRot = new Vector3(
+            SoftClamp(rot.x, 12f),
+            SoftClamp(rot.y, 10f),
+            SoftClamp(rot.z, 16f));
     }
 
     public WeaponSwayProfile GetProfile(int gunId)
@@ -965,9 +1431,21 @@ public class WeaponSwaySystem : MonoBehaviour
 
         enableSway = data.enableSway;
         invertLookSway = data.invertLookSway;
-        if (data.pistol != null) tabancaProfili = data.pistol;
-        if (data.shotgun != null) pompaliProfili = data.shotgun;
-        if (data.rifle != null) tufekProfili = data.rifle;
+        if (data.pistol != null)
+        {
+            tabancaProfili = data.pistol;
+            tabancaProfili.UpgradeLegacyIfNeeded(1);
+        }
+        if (data.shotgun != null)
+        {
+            pompaliProfili = data.shotgun;
+            pompaliProfili.UpgradeLegacyIfNeeded(2);
+        }
+        if (data.rifle != null)
+        {
+            tufekProfili = data.rifle;
+            tufekProfili.UpgradeLegacyIfNeeded(3);
+        }
     }
 
     public string ExportCharacterAndBobToJson()
@@ -984,6 +1462,21 @@ public class WeaponSwaySystem : MonoBehaviour
             data.hasReloadShakeSettings = true;
             data.enableReloadCameraShake = _cameraShake.enableReloadCameraShake;
             data.reloadShakeIntensity = _cameraShake.reloadShakeIntensity;
+            data.hasAnimCameraShakeSettings = true;
+            data.enableAnimationCameraShake = _cameraShake.enableAnimationCameraShake;
+            data.animCameraShakeIntensity = _cameraShake.animCameraShakeIntensity;
+            data.suppressProceduralPistolFireWhenAnimated = _cameraShake.suppressProceduralPistolFireWhenAnimated;
+            data.hasAnimCameraDecoupleSettings = true;
+            data.decoupleArmatureFromAnimCamera = _cameraShake.decoupleArmatureFromAnimCamera;
+            data.enableAnimCameraFovKick = _cameraShake.enableAnimCameraFovKick;
+            data.hasProceduralFireRecoilToggle = true;
+            data.enableProceduralFireRecoil = _cameraShake.enableProceduralFireRecoil;
+            _cameraShake.EnsurePersistentRecoilProfilesInitialized();
+            data.hasPersistentFireRecoilSettings = true;
+            data.enablePersistentFireRecoil = _cameraShake.enablePersistentFireRecoil;
+            data.pistolPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(1).Clone();
+            data.shotgunPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(2).Clone();
+            data.riflePersistentRecoil = _cameraShake.GetPersistentRecoilProfile(3).Clone();
             data.pistolBob = _cameraShake.GetBobProfile(1).Clone();
             data.shotgunBob = _cameraShake.GetBobProfile(2).Clone();
             data.rifleBob = _cameraShake.GetBobProfile(3).Clone();
@@ -997,6 +1490,11 @@ public class WeaponSwaySystem : MonoBehaviour
             data.charspeed = _moveController.charspeed;
             data.sprintMultiplier = _moveController.sprintMultiplier;
             data.jumpVelocity = _moveController.JumpVelocity;
+            data.hasMovementWeightSettings = true;
+            data.groundAcceleration = _moveController.groundAcceleration;
+            data.groundDeceleration = _moveController.groundDeceleration;
+            data.strafeSpeedMultiplier = _moveController.strafeSpeedMultiplier;
+            data.airAcceleration = _moveController.airAcceleration;
         }
 
         if (_player != null)
@@ -1032,23 +1530,6 @@ public class WeaponSwaySystem : MonoBehaviour
             data.slideJumpUpVel = _slideController.slideJumpUpVelocity;
         }
 
-        if (_wallRunController != null)
-        {
-            data.enableWallRun = _wallRunController.enableWallRun;
-            data.wallRunShowHud = _wallRunController.showParkourHud;
-            data.wallRunMinSpeed = _wallRunController.wallRunMinSpeed;
-            data.wallRunMaxSpeed = _wallRunController.wallRunMaxSpeed;
-            data.wallRunMaxDuration = _wallRunController.wallRunMaxDuration;
-            data.wallRunGravity = _wallRunController.wallRunGravity;
-            data.wallRunCameraRoll = _wallRunController.wallRunCameraRoll;
-            data.wallRunFOVBoost = _wallRunController.wallRunFOVBoost;
-            data.wallJumpUpVelocity = _wallRunController.wallJumpUpVelocity;
-            data.wallJumpSideForce = _wallRunController.wallJumpSideForce;
-            data.airJumpUpVelocity = _wallRunController.airJumpUpVelocity;
-            data.extraJumpsAfterWallRun = _wallRunController.extraJumpsAfterWallRun;
-            data.baseAirJumps = _wallRunController.baseAirJumps;
-        }
-
         if (_slowMoController != null)
         {
             data.slowMoToggleMode = _slowMoController.toggleMode;
@@ -1076,45 +1557,80 @@ public class WeaponSwaySystem : MonoBehaviour
         return JsonUtility.ToJson(data);
     }
 
-    public void ImportCharacterAndBobFromJson(string json)
+    private static CharacterControlSaveData ParseCharacterSaveData(string json)
     {
-        if (string.IsNullOrEmpty(json)) return;
-
-        CharacterControlSaveData data = null;
+        if (string.IsNullOrEmpty(json)) return null;
         try
         {
-            data = JsonUtility.FromJson<CharacterControlSaveData>(json);
+            CharacterControlSaveData data = JsonUtility.FromJson<CharacterControlSaveData>(json);
+            return (data != null && data.version > 0) ? data : null;
         }
         catch
         {
-            return;
+            return null;
         }
+    }
 
-        if (data == null || data.version <= 0) return;
+    private void ApplyCameraBobData(CharacterControlSaveData data)
+    {
+        if (data == null || _cameraShake == null) return;
+        _cameraShake.enableHeadBob = data.enableHeadBob;
+        _cameraShake.enableDynamicFOV = data.enableDynamicFOV;
+        if (data.hasReloadShakeSettings)
+        {
+            _cameraShake.enableReloadCameraShake = data.enableReloadCameraShake;
+            _cameraShake.reloadShakeIntensity = Mathf.Clamp(data.reloadShakeIntensity, 0f, 2.5f);
+        }
+        if (data.hasAnimCameraShakeSettings)
+        {
+            _cameraShake.enableAnimationCameraShake = data.enableAnimationCameraShake;
+            _cameraShake.animCameraShakeIntensity = Mathf.Clamp(data.animCameraShakeIntensity, 0f, 2.5f);
+            _cameraShake.suppressProceduralPistolFireWhenAnimated = data.suppressProceduralPistolFireWhenAnimated;
+        }
+        if (data.hasAnimCameraDecoupleSettings)
+        {
+            _cameraShake.decoupleArmatureFromAnimCamera = data.decoupleArmatureFromAnimCamera;
+            _cameraShake.enableAnimCameraFovKick = data.enableAnimCameraFovKick;
+        }
+        else
+        {
+            _cameraShake.decoupleArmatureFromAnimCamera = true;
+            _cameraShake.enableAnimCameraFovKick = false;
+        }
+        if (data.hasProceduralFireRecoilToggle)
+        {
+            _cameraShake.enableProceduralFireRecoil = data.enableProceduralFireRecoil;
+        }
+        if (data.hasPersistentFireRecoilSettings)
+        {
+            _cameraShake.enablePersistentFireRecoil = data.enablePersistentFireRecoil;
+            _cameraShake.SetPersistentRecoilProfile(1, SanitizePersistentRecoilProfile(data.pistolPersistentRecoil, 1));
+            _cameraShake.SetPersistentRecoilProfile(2, SanitizePersistentRecoilProfile(data.shotgunPersistentRecoil, 2));
+            _cameraShake.SetPersistentRecoilProfile(3, SanitizePersistentRecoilProfile(data.riflePersistentRecoil, 3));
+        }
+        else
+        {
+            _cameraShake.enablePersistentFireRecoil = true;
+            _cameraShake.ResetPersistentRecoilProfilesToIdeal();
+        }
+        _cameraShake.SetBobProfile(1, SanitizeBobProfile(data.pistolBob, 1));
+        _cameraShake.SetBobProfile(2, SanitizeBobProfile(data.shotgunBob, 2));
+        _cameraShake.SetBobProfile(3, SanitizeBobProfile(data.rifleBob, 3));
+    }
 
-        CacheReferences();
+    private void ApplyCharacterTabData(CharacterControlSaveData data)
+    {
+        if (data == null) return;
 
+        float fov = data.baseFOV > 0.01f ? Mathf.Clamp(data.baseFOV, 45f, 105f) : 75f;
         if (_cameraShake != null)
         {
-            _cameraShake.enableHeadBob = data.enableHeadBob;
-            _cameraShake.enableDynamicFOV = data.enableDynamicFOV;
-            if (data.hasReloadShakeSettings)
-            {
-                _cameraShake.enableReloadCameraShake = data.enableReloadCameraShake;
-                _cameraShake.reloadShakeIntensity = Mathf.Clamp(data.reloadShakeIntensity, 0f, 2.5f);
-            }
-            _cameraShake.SetBobProfile(1, SanitizeBobProfile(data.pistolBob, 1));
-            _cameraShake.SetBobProfile(2, SanitizeBobProfile(data.shotgunBob, 2));
-            _cameraShake.SetBobProfile(3, SanitizeBobProfile(data.rifleBob, 3));
-
-            float fov = data.baseFOV > 0.01f ? Mathf.Clamp(data.baseFOV, 45f, 105f) : 75f;
             _cameraShake.SetBaseFOV(fov);
             _cameraShake.sprintFOVOffset = Mathf.Clamp(data.sprintFOVOffset, 0f, 20f);
             _cameraShake.fovTransitionSpeed = data.fovTransitionSpeed > 0.01f ? Mathf.Clamp(data.fovTransitionSpeed, 2f, 25f) : 10f;
         }
         else if (_fpsCamera != null)
         {
-            float fov = data.baseFOV > 0.01f ? Mathf.Clamp(data.baseFOV, 45f, 105f) : 75f;
             _fpsCamera.SetFieldOfView(fov);
         }
 
@@ -1123,6 +1639,13 @@ public class WeaponSwaySystem : MonoBehaviour
             _moveController.charspeed = data.charspeed > 0.01f ? Mathf.Clamp(data.charspeed, 3f, 25f) : 10f;
             _moveController.sprintMultiplier = data.sprintMultiplier > 0.01f ? Mathf.Clamp(data.sprintMultiplier, 1.1f, 3.5f) : 2f;
             _moveController.JumpVelocity = data.jumpVelocity > 0.01f ? Mathf.Clamp(data.jumpVelocity, 4f, 24f) : 12f;
+            if (data.hasMovementWeightSettings)
+            {
+                _moveController.groundAcceleration = Mathf.Clamp(data.groundAcceleration, 15f, 140f);
+                _moveController.groundDeceleration = Mathf.Clamp(data.groundDeceleration, 15f, 160f);
+                _moveController.strafeSpeedMultiplier = Mathf.Clamp(data.strafeSpeedMultiplier, 0.65f, 1.0f);
+                _moveController.airAcceleration = Mathf.Clamp(data.airAcceleration, 5f, 80f);
+            }
         }
 
         if (_player != null)
@@ -1159,28 +1682,6 @@ public class WeaponSwaySystem : MonoBehaviour
             _slideController.slideJumpUpVelocity = data.slideJumpUpVel > 0.01f ? Mathf.Clamp(data.slideJumpUpVel, 4f, 24f) : 12f;
         }
 
-        if (data.version >= 2 && _wallRunController != null)
-        {
-            _wallRunController.enableWallRun = data.enableWallRun;
-            _wallRunController.showParkourHud = data.wallRunShowHud;
-
-            float wallMin = data.wallRunMinSpeed > 0.01f ? Mathf.Clamp(data.wallRunMinSpeed, 10f, 30f) : 16.5f;
-            float wallMax = data.wallRunMaxSpeed > 0.01f ? Mathf.Clamp(data.wallRunMaxSpeed, 12f, 35f) : 24f;
-            wallMax = Mathf.Max(wallMin, wallMax);
-            _wallRunController.wallRunMinSpeed = wallMin;
-            _wallRunController.wallRunMaxSpeed = wallMax;
-
-            _wallRunController.wallRunMaxDuration = data.wallRunMaxDuration > 0.01f ? Mathf.Clamp(data.wallRunMaxDuration, 0.5f, 4.5f) : 1.85f;
-            _wallRunController.wallRunGravity = Mathf.Clamp(data.wallRunGravity, 0f, 12f);
-            _wallRunController.wallRunCameraRoll = Mathf.Clamp(data.wallRunCameraRoll, 0f, 25f);
-            _wallRunController.wallRunFOVBoost = Mathf.Clamp(data.wallRunFOVBoost, 0f, 18f);
-            _wallRunController.wallJumpUpVelocity = data.wallJumpUpVelocity > 0.01f ? Mathf.Clamp(data.wallJumpUpVelocity, 6f, 24f) : 12.5f;
-            _wallRunController.wallJumpSideForce = data.wallJumpSideForce > 0.01f ? Mathf.Clamp(data.wallJumpSideForce, 4f, 24f) : 11.5f;
-            _wallRunController.airJumpUpVelocity = data.airJumpUpVelocity > 0.01f ? Mathf.Clamp(data.airJumpUpVelocity, 6f, 24f) : 11.5f;
-            _wallRunController.extraJumpsAfterWallRun = Mathf.Clamp(data.extraJumpsAfterWallRun, 0, 3);
-            _wallRunController.baseAirJumps = Mathf.Clamp(data.baseAirJumps, 0, 2);
-        }
-
         if (_slowMoController != null)
         {
             _slowMoController.toggleMode = data.slowMoToggleMode;
@@ -1204,6 +1705,16 @@ public class WeaponSwaySystem : MonoBehaviour
             _kickController.cameraPunchStrength = Mathf.Clamp(data.kickCameraPunch, 0f, 2.5f);
             _kickController.weaponDipStrength = Mathf.Clamp(data.kickWeaponDip, 0f, 2.0f);
         }
+    }
+
+    public void ImportCharacterAndBobFromJson(string json)
+    {
+        CharacterControlSaveData data = ParseCharacterSaveData(json);
+        if (data == null) return;
+
+        CacheReferences();
+        ApplyCameraBobData(data);
+        ApplyCharacterTabData(data);
     }
 
     private static CameraHeadBobProfile SanitizeBobProfile(CameraHeadBobProfile incoming, int gunId)
@@ -1234,10 +1745,32 @@ public class WeaponSwaySystem : MonoBehaviour
         return p;
     }
 
+    private static PersistentRecoilProfile SanitizePersistentRecoilProfile(PersistentRecoilProfile incoming, int gunId)
+    {
+        if (incoming == null || incoming.IsUninitializedZero())
+        {
+            return PersistentRecoilProfile.CreateIdealForGun(gunId);
+        }
+
+        PersistentRecoilProfile fallback = PersistentRecoilProfile.CreateIdealForGun(gunId);
+        PersistentRecoilProfile p = incoming.Clone();
+
+        if (string.IsNullOrEmpty(p.weaponName)) p.weaponName = fallback.weaponName;
+        p.pitchKick = Mathf.Clamp(p.pitchKick, 0f, 6f);
+        p.yawKick = Mathf.Clamp(p.yawKick, 0f, 3f);
+        p.dualHandYawBias = Mathf.Clamp01(p.dualHandYawBias);
+        p.kickSnappiness = p.kickSnappiness > 0.01f ? Mathf.Clamp(p.kickSnappiness, 8f, 60f) : fallback.kickSnappiness;
+        p.recoveryRatio = Mathf.Clamp01(p.recoveryRatio);
+        p.recoverySpeed = p.recoverySpeed > 0.01f ? Mathf.Clamp(p.recoverySpeed, 2f, 25f) : fallback.recoverySpeed;
+        return p;
+    }
+
     public void SaveSettings()
     {
         string swayJson = ExportToJson();
         string charJson = ExportCharacterAndBobToJson();
+        _startupSwayJson = swayJson;
+        _startupCharJson = charJson;
 
         PlayerPrefs.SetString(PrefsKey, swayJson);
         PlayerPrefs.SetString(CharPrefsKey, charJson);
@@ -1247,7 +1780,8 @@ public class WeaponSwaySystem : MonoBehaviour
         UnityEditor.SessionState.SetString(EditorPendingSaveKey, swayJson);
         UnityEditor.SessionState.SetString(CharEditorPendingSaveKey, charJson);
 #endif
-        _crosshairSystem?.SaveSettings();
+        if (_crosshairSystem != null) _crosshairSystem.SaveSettings();
+        WeaponMotionBlurSettings.Save();
         _saveFeedbackMessage = "✓ Tum Sway, Bob, Karakter & Crosshair ayarlari kaydedildi!";
         _saveFeedbackTimer = 2.5f;
     }
@@ -1259,140 +1793,44 @@ public class WeaponSwaySystem : MonoBehaviour
 
     public void ResetSwayTabToIdeal()
     {
-        enableSway = true;
-        invertLookSway = false;
-        tabancaProfili = WeaponSwayProfile.CreateIdealPistol();
-        pompaliProfili = WeaponSwayProfile.CreateIdealShotgun();
-        tufekProfili = WeaponSwayProfile.CreateIdealRifle();
-
-        string json = ExportToJson();
-        PlayerPrefs.SetString(PrefsKey, json);
-        PlayerPrefs.Save();
-#if UNITY_EDITOR
-        UnityEditor.SessionState.SetString(EditorPendingSaveKey, json);
-#endif
-        _saveFeedbackMessage = "✓ Silah Sway ayarlari varsayilana donduruldu!";
+        string savedJson = PlayerPrefs.HasKey(PrefsKey) ? PlayerPrefs.GetString(PrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedJson)) savedJson = _startupSwayJson;
+        if (!string.IsNullOrEmpty(savedJson))
+        {
+            ImportFromJson(savedJson);
+        }
+        WeaponMotionBlurSettings.ReloadFromSaved();
+        _saveFeedbackMessage = "✓ Silah Sway son kaydedilen ayarlara donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 
     public void ResetCameraBobTabToIdeal()
     {
         CacheReferences();
-        if (_cameraShake != null)
-        {
-            _cameraShake.enableHeadBob = true;
-            _cameraShake.enableDynamicFOV = true;
-            _cameraShake.enableReloadCameraShake = true;
-            _cameraShake.reloadShakeIntensity = 1.0f;
-            _cameraShake.ResetBobProfilesToIdeal();
-        }
-
-        string charJson = ExportCharacterAndBobToJson();
-        PlayerPrefs.SetString(CharPrefsKey, charJson);
-        PlayerPrefs.Save();
-#if UNITY_EDITOR
-        UnityEditor.SessionState.SetString(CharEditorPendingSaveKey, charJson);
-#endif
-        _saveFeedbackMessage = "✓ Kamera Bob ayarlari varsayilana donduruldu!";
+        string savedCharJson = PlayerPrefs.HasKey(CharPrefsKey) ? PlayerPrefs.GetString(CharPrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedCharJson)) savedCharJson = _startupCharJson;
+        CharacterControlSaveData data = ParseCharacterSaveData(savedCharJson);
+        ApplyCameraBobData(data);
+        _saveFeedbackMessage = "✓ Kamera Bob son kaydedilen ayarlara donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 
     public void ResetCharacterTabToDefaults()
     {
         CacheReferences();
-
-        if (_moveController != null)
-        {
-            _moveController.charspeed = 10f;
-            _moveController.sprintMultiplier = 2f;
-            _moveController.JumpVelocity = 12f;
-        }
-        if (_player != null)
-        {
-            _player.Sprint_Recovery_Cooldown = 0.35f;
-        }
-        if (_fpsCamera != null)
-        {
-            _fpsCamera.fareHassasiyeti = 126f;
-            _fpsCamera.fareYumusatma = false;
-            _fpsCamera.yumusatmaHizi = 24f;
-            _fpsCamera.fareTersY = false;
-            _fpsCamera.slowMoLookCompensation = 0.85f;
-            _fpsCamera.SetFieldOfView(75f);
-        }
-        if (_cameraShake != null)
-        {
-            _cameraShake.SetBaseFOV(75f);
-            _cameraShake.sprintFOVOffset = 6f;
-            _cameraShake.fovTransitionSpeed = 10f;
-        }
-        if (_slideController != null)
-        {
-            _slideController.crouchSpeedMultiplier = 0.55f;
-            _slideController.holdToSlide = false;
-            _slideController.slideInitialSpeed = 23f;
-            _slideController.slideMaxSpeed = 27f;
-            _slideController.slideDuration = 0.78f;
-            _slideController.slideCooldown = 0.40f;
-            _slideController.slideCameraRollAngle = 7f;
-            _slideController.slideFOVBoost = 9f;
-            _slideController.slideJumpHorizontalBoost = 1.12f;
-            _slideController.slideJumpUpVelocity = 12f;
-        }
-        if (_wallRunController != null)
-        {
-            _wallRunController.enableWallRun = true;
-            _wallRunController.showParkourHud = true;
-            _wallRunController.wallRunMinSpeed = 16.5f;
-            _wallRunController.wallRunMaxSpeed = 24f;
-            _wallRunController.wallRunMaxDuration = 1.85f;
-            _wallRunController.wallRunGravity = 3.2f;
-            _wallRunController.wallRunCameraRoll = 14f;
-            _wallRunController.wallRunFOVBoost = 7.5f;
-            _wallRunController.wallJumpUpVelocity = 12.5f;
-            _wallRunController.wallJumpSideForce = 11.5f;
-            _wallRunController.airJumpUpVelocity = 11.5f;
-            _wallRunController.extraJumpsAfterWallRun = 1;
-            _wallRunController.baseAirJumps = 0;
-        }
-        if (_slowMoController != null)
-        {
-            _slowMoController.toggleMode = true;
-            _slowMoController.infiniteEnergy = false;
-            _slowMoController.showHudBar = true;
-            _slowMoController.slowTimeScale = 0.25f;
-            _slowMoController.drainPerSecond = 26f;
-            _slowMoController.regenPerSecond = 16f;
-            _slowMoController.slowMoFOVOffset = -4.5f;
-        }
-        if (_kickController != null)
-        {
-            _kickController.enableKick = true;
-            _kickController.showPrototypeLegVisual = true;
-            _kickController.kickCooldown = 0.55f;
-            _kickController.kickRange = 2.85f;
-            _kickController.enemyDamage = 55f;
-            _kickController.enemyKnockbackForce = 13.5f;
-            _kickController.propLaunchForce = 24f;
-            _kickController.cameraPunchStrength = 1.0f;
-            _kickController.weaponDipStrength = 1.0f;
-        }
-
-        string charJson = ExportCharacterAndBobToJson();
-        PlayerPrefs.SetString(CharPrefsKey, charJson);
-        PlayerPrefs.Save();
-#if UNITY_EDITOR
-        UnityEditor.SessionState.SetString(CharEditorPendingSaveKey, charJson);
-#endif
-        _saveFeedbackMessage = "✓ Karakter ayarlari varsayilana donduruldu!";
+        string savedCharJson = PlayerPrefs.HasKey(CharPrefsKey) ? PlayerPrefs.GetString(CharPrefsKey, "") : "";
+        if (string.IsNullOrEmpty(savedCharJson)) savedCharJson = _startupCharJson;
+        CharacterControlSaveData data = ParseCharacterSaveData(savedCharJson);
+        ApplyCharacterTabData(data);
+        _saveFeedbackMessage = "✓ Karakter sekmesi son kaydedilen ayarlara donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 
     public void ResetCrosshairTabToDefaults()
     {
         CacheReferences();
-        _crosshairSystem?.ResetAllToCoDModern();
-        _saveFeedbackMessage = "✓ Crosshair ayarlari CoD Modern varsayilanina donduruldu!";
+        if (_crosshairSystem != null) _crosshairSystem.RevertToLastSaved();
+        _saveFeedbackMessage = "✓ Crosshair son kaydedilen ayarlara donduruldu!";
         _saveFeedbackTimer = 2.5f;
     }
 
@@ -1411,6 +1849,11 @@ public class WeaponSwaySystem : MonoBehaviour
         {
             _selectedTabGunId = _pendingTabGunId;
             _pendingTabGunId = -1;
+        }
+        if (_pendingStateTab >= 0 && _pendingStateTab <= 5)
+        {
+            _selectedStateIndex = _pendingStateTab;
+            _pendingStateTab = -1;
         }
         if (_resetScrollOnLayout)
         {
@@ -1521,11 +1964,37 @@ public class WeaponSwaySystem : MonoBehaviour
         GUI.color = Color.white;
     }
 
+    private static readonly string[] SwayStateLabels =
+    {
+        "Idle (Durma)",
+        "Walk (WASD)",
+        "Run (Kosu)",
+        "Fire (Ates)",
+        "Reload (Sarjor)",
+        "Equip (Cekme)"
+    };
+
+    private void DrawStateTabButton(int stateIdx)
+    {
+        bool selected = _selectedStateIndex == stateIdx;
+        bool isLive = (int)_liveWeaponState == stateIdx;
+        string lbl = isLive ? $"{SwayStateLabels[stateIdx]} ●" : SwayStateLabels[stateIdx];
+        GUI.color = selected ? new Color(0.35f, 0.85f, 1f) : (isLive ? new Color(0.55f, 0.98f, 0.68f) : Color.white);
+        if (GUILayout.Button(selected ? $"<b>[{lbl}]</b>" : lbl, GUILayout.Height(24)))
+        {
+            if (_selectedStateIndex != stateIdx)
+            {
+                _pendingStateTab = stateIdx;
+            }
+        }
+        GUI.color = Color.white;
+    }
+
     private void DrawSwayTab()
     {
         GUILayout.BeginHorizontal();
         enableSway = GUILayout.Toggle(enableSway, " Sallanma Aktif");
-        invertLookSway = GUILayout.Toggle(invertLookSway, " Ters Yon (Lead)");
+        invertLookSway = GUILayout.Toggle(invertLookSway, " Ters Yon (Acik=Ileri / Kapali=Geriden)");
         GUILayout.EndHorizontal();
 
         GUILayout.Space(6);
@@ -1545,30 +2014,95 @@ public class WeaponSwaySystem : MonoBehaviour
         WeaponSwayProfile activeProfile = GetProfile(_selectedTabGunId);
         if (activeProfile != null)
         {
+            activeProfile.EnsureStateConfigs(_selectedTabGunId);
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.ExpandHeight(true));
 
             GUILayout.Label($"<b>--- {activeProfile.weaponName.ToUpperInvariant()} PROFILI ---</b>");
             DrawSlider("Genel Siddet", ref activeProfile.overallIntensity, 0f, 2.5f, "F2", "x");
 
             GUILayout.Space(6);
-            GUILayout.Label("<b>Kamera Donus Savrulmasi</b>");
-            DrawSlider("Yatay Kayma (Pos X)", ref activeProfile.lookPosX, 0f, 0.10f, "F3");
+            GUILayout.Label("<b>--- STATE BAZLI NAMLU ROTASYONU (KAMERA DONUSU) ---</b>");
+            GUILayout.BeginHorizontal();
+            GUI.color = new Color(0.55f, 0.98f, 0.68f);
+            GUILayout.Label($"Canli Aktif State: <b>{SwayStateLabels[(int)_liveWeaponState]}</b>");
+            GUI.color = Color.white;
+            if (_selectedStateIndex != (int)_liveWeaponState)
+            {
+                GUI.color = new Color(0.45f, 0.88f, 1f);
+                if (GUILayout.Button("Aktif State'i Sec", GUILayout.Width(130)))
+                {
+                    _pendingStateTab = (int)_liveWeaponState;
+                }
+                GUI.color = Color.white;
+            }
+            GUILayout.EndHorizontal();
+
+            GUILayout.BeginHorizontal();
+            DrawStateTabButton(0);
+            DrawStateTabButton(1);
+            DrawStateTabButton(2);
+            GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal();
+            DrawStateTabButton(3);
+            DrawStateTabButton(4);
+            DrawStateTabButton(5);
+            GUILayout.EndHorizontal();
+
+            WeaponLiveState editedState = (WeaponLiveState)Mathf.Clamp(_selectedStateIndex, 0, 5);
+            WeaponStateSwayConfig stateCfg = activeProfile.GetStateConfig(editedState);
+            if (stateCfg != null)
+            {
+                GUILayout.Space(3);
+                GUI.color = new Color(0.65f, 0.90f, 1f);
+                GUILayout.Label($"<b>Secili State: {SwayStateLabels[_selectedStateIndex]}</b>");
+                GUI.color = Color.white;
+
+                DrawSlider("Namlu Yatay Donus (Yaw)", ref stateCfg.lookRotYaw, 0f, 28f, "F1", "°");
+                DrawSlider("Max Namlu Acisi (Max Yaw)", ref stateCfg.maxLookRotYaw, 0f, 35f, "F1", "°");
+                DrawSlider("Namlu Dikey Donus (Pitch)", ref stateCfg.lookRotPitch, 0f, 20f, "F1", "°");
+                DrawSlider("Bilek Yatisi (Roll)", ref stateCfg.lookRotRoll, 0f, 22f, "F1", "°");
+                DrawSlider("Bodycam Serbest Namlu", ref stateCfg.bodycamDriftScale, 0f, 2.0f, "F2", "x");
+                DrawSlider("State Yay Tepki Hizi", ref stateCfg.responseSpeedScale, 0.30f, 2.50f, "F2", "x");
+
+                GUI.color = new Color(0.92f, 0.85f, 0.45f);
+                if (GUILayout.Button("Bu State Ayarini Tum State'lere Kopyala", GUILayout.Height(22)))
+                {
+                    activeProfile.ApplyStateConfigToAllStates(stateCfg);
+                    _saveFeedbackMessage = $"✓ {SwayStateLabels[_selectedStateIndex]} ayari tum state'lere kopyalandi!";
+                    _saveFeedbackTimer = 2.0f;
+                }
+                GUI.color = Color.white;
+            }
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Namlu Pivot & WASD Kilidi</b>");
+            activeProfile.lockWasdLateralPosition = GUILayout.Toggle(activeProfile.lockWasdLateralPosition, " WASD Yana/Ileri Kayma Kapali (Sadece Namlu Rotasyonu)");
+            DrawSlider("Namlu Donus Merkezi (Grip Pivot)", ref activeProfile.barrelPivotDepth, 0f, 0.65f, "F2", " m");
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Pozisyon Kaymasi & Sinirlar (Opsiyonel)</b>");
+            DrawSlider("Yatay Kayma (Pos X - 0=Saf Rot)", ref activeProfile.lookPosX, 0f, 0.10f, "F3");
             DrawSlider("Dikey Kayma (Pos Y)", ref activeProfile.lookPosY, 0f, 0.10f, "F3");
-            DrawSlider("Namlu Yatay (Yaw)", ref activeProfile.lookRotYaw, 0f, 16f, "F1", "°");
-            DrawSlider("Namlu Dikey (Pitch)", ref activeProfile.lookRotPitch, 0f, 14f, "F1", "°");
-            DrawSlider("Bilek Yatisi (Roll)", ref activeProfile.lookRotRoll, 0f, 16f, "F1", "°");
+            DrawSlider("Max Dikey Namlu (Max Pitch)", ref activeProfile.maxLookRotPitch, 1f, 22f, "F1", "°");
+            DrawSlider("Max Bilek Yatisi (Max Roll)", ref activeProfile.maxLookRotRoll, 1f, 25f, "F1", "°");
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Bodycam Serbest Namlu & Yay Fizigi</b>");
-            DrawSlider("Bodycam Serbest Kayma", ref activeProfile.bodycamDriftAmount, 0f, 2.0f, "F2");
+            DrawSlider("Bodycam Genel Kayma", ref activeProfile.bodycamDriftAmount, 0f, 2.0f, "F2");
+            DrawSlider("Bodycam Max Aci", ref activeProfile.bodycamMaxAngle, 0f, 15f, "F1", "°");
             DrawSlider("Bodycam Toparlanma", ref activeProfile.bodycamRecenterSpeed, 1f, 15f, "F1");
             DrawSlider("Yay Sertligi / Hiz", ref activeProfile.springFrequency, 4f, 28f, "F1");
             DrawSlider("Yay Sonumleme", ref activeProfile.springDamping, 0.35f, 1.35f, "F2");
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Hareket, Ziplama ve Nefes</b>");
+            DrawSlider("A/D Namlu Acisi (Yaw)", ref activeProfile.strafeYawOffset, 0f, 5f, "F1", "°");
             DrawSlider("A/D Yana Yatis (Roll)", ref activeProfile.strafeTiltRoll, 0f, 10f, "F1", "°");
-            DrawSlider("A/D Kayma (Pos X)", ref activeProfile.strafePosX, 0f, 0.05f, "F3");
+            bool prevGuiEnabled = GUI.enabled;
+            GUI.enabled = !activeProfile.lockWasdLateralPosition;
+            DrawSlider("A/D Yana Kayma (Pos X)", ref activeProfile.strafePosX, 0f, 0.05f, "F3");
+            DrawSlider("W/S Ileri Kayma (Pos Z)", ref activeProfile.forwardPosZ, 0f, 0.05f, "F3");
+            GUI.enabled = prevGuiEnabled;
             DrawSlider("Ziplama / Inme Agirligi", ref activeProfile.jumpSwayAmount, 0f, 2.5f, "F2");
 
             float prevBreathRot = activeProfile.breathRotAmount;
@@ -1579,6 +2113,16 @@ public class WeaponSwaySystem : MonoBehaviour
             }
 
             DrawSlider("Yuruyus Prosedurel Bob", ref activeProfile.walkBobAmount, 0f, 2.0f, "F2");
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>Silah Motion Blur (CoD MW - Sadece Silah)</b>");
+            WeaponMotionBlurSettings.Enabled = GUILayout.Toggle(WeaponMotionBlurSettings.Enabled, " Silah Motion Blur Aktif");
+            if (WeaponMotionBlurSettings.Enabled)
+            {
+                float wmbInt = WeaponMotionBlurSettings.Intensity;
+                DrawSlider("Blur Siddeti", ref wmbInt, 0.0f, 2.0f, "F2", "x");
+                WeaponMotionBlurSettings.Intensity = wmbInt;
+            }
 
             GUILayout.EndScrollView();
         }
@@ -1612,6 +2156,36 @@ public class WeaponSwaySystem : MonoBehaviour
         GUILayout.EndHorizontal();
         GUI.enabled = prevGuiEnabled;
 
+        _cameraShake.enableAnimationCameraShake = GUILayout.Toggle(_cameraShake.enableAnimationCameraShake, " Blender Animasyon Kamera Titresimi");
+        GUI.enabled = _cameraShake.enableAnimationCameraShake;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"Blender Kamera Siddeti: {_cameraShake.animCameraShakeIntensity:F2}x", GUILayout.Width(195));
+        _cameraShake.animCameraShakeIntensity = GUILayout.HorizontalSlider(_cameraShake.animCameraShakeIntensity, 0f, 2.5f);
+        GUILayout.EndHorizontal();
+        _cameraShake.decoupleArmatureFromAnimCamera = GUILayout.Toggle(
+            _cameraShake.decoupleArmatureFromAnimCamera,
+            " Kamera ve Kollar Bagimsiz (Armature Decouple)");
+        _cameraShake.enableAnimCameraFovKick = GUILayout.Toggle(
+            _cameraShake.enableAnimCameraFovKick,
+            " Animasyon Kamera FOV Etkisi");
+        if (_cameraShake.HasAnimatedCameraDatabase)
+        {
+            string clipInfo = string.IsNullOrEmpty(_cameraShake.LastAnimCameraClipName) ? "-" : _cameraShake.LastAnimCameraClipName;
+            GUI.color = _cameraShake.IsAnimatedCameraBoneActive ? new Color(0.45f, 1f, 0.55f) : new Color(0.75f, 0.92f, 0.80f);
+            GUILayout.Label($"Blender Kamera: {_cameraShake.LoadedAnimCameraClipCount} klip hazir | Son Klip: {clipInfo} | Anlik: {_cameraShake.CurrentAnimCameraAngleDeg:F2}° | Son Pik: {_cameraShake.LastPeakAnimCameraAngleDeg:F2}°");
+        }
+        else
+        {
+            GUI.color = new Color(1f, 0.82f, 0.35f);
+            GUILayout.Label("Blender Kamera: Resources/AnimCameraCurves.json yuklenemedi!");
+        }
+        GUI.color = Color.white;
+        GUI.enabled = prevGuiEnabled;
+
+        _cameraShake.enableProceduralFireRecoil = GUILayout.Toggle(
+            _cameraShake.enableProceduralFireRecoil,
+            " Eski Kodsal Ates Sallantisi (Prosedurel Recoil)");
+
         GUILayout.Space(6);
 
         GUILayout.BeginHorizontal();
@@ -1627,14 +2201,60 @@ public class WeaponSwaySystem : MonoBehaviour
         GUILayout.Space(6);
 
         CameraHeadBobProfile bobProfile = _cameraShake.GetBobProfile(_selectedTabGunId);
-        if (bobProfile != null)
+        PersistentRecoilProfile recoilProfile = _cameraShake.GetPersistentRecoilProfile(_selectedTabGunId);
+        if (bobProfile != null || recoilProfile != null)
         {
             _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.ExpandHeight(true));
 
-            GUILayout.Label($"<b>--- {bobProfile.weaponName.ToUpperInvariant()} KAMERA BOB ---</b>");
+            if (recoilProfile != null)
+            {
+                GUILayout.Label($"<b>--- {recoilProfile.weaponName.ToUpperInvariant()} KALICI GERI TEPME ---</b>");
+                _cameraShake.enablePersistentFireRecoil = GUILayout.Toggle(
+                    _cameraShake.enablePersistentFireRecoil,
+                    " Kalici Ates Tepmesi Aktif (Crosshair Yeni Yerde Kalir)");
+
+                bool recoilGuiEnabled = GUI.enabled;
+                GUI.enabled = _cameraShake.enablePersistentFireRecoil;
+
+                GUILayout.BeginHorizontal();
+                GUI.color = new Color(0.55f, 0.92f, 0.70f);
+                if (GUILayout.Button("Tam Kalici (%0 Donus)"))
+                {
+                    _cameraShake.SetPersistentRecoilProfile(_selectedTabGunId, PersistentRecoilProfile.CreateIdealForGun(_selectedTabGunId));
+                    recoilProfile = _cameraShake.GetPersistentRecoilProfile(_selectedTabGunId);
+                }
+                GUI.color = new Color(1f, 0.78f, 0.42f);
+                if (GUILayout.Button("Hafif CoD (%30 Donus)"))
+                {
+                    _cameraShake.SetPersistentRecoilProfile(_selectedTabGunId, PersistentRecoilProfile.CreateHybridCoDForGun(_selectedTabGunId));
+                    recoilProfile = _cameraShake.GetPersistentRecoilProfile(_selectedTabGunId);
+                }
+                GUI.color = Color.white;
+                GUILayout.EndHorizontal();
+
+                DrawSlider("Yukari Kayma (Pitch)", ref recoilProfile.pitchKick, 0f, 6f, "F2", "°");
+                DrawSlider("Yatay Sapma (±Yaw)", ref recoilProfile.yawKick, 0f, 3f, "F2", "°");
+                float dualBiasPct = recoilProfile.dualHandYawBias * 100f;
+                DrawSlider("Cift Silah El Yonu Egilimi", ref dualBiasPct, 0f, 100f, "F0", "%");
+                recoilProfile.dualHandYawBias = Mathf.Clamp01(dualBiasPct / 100f);
+                DrawSlider("Kayma Hizi (Snappiness)", ref recoilProfile.kickSnappiness, 8f, 60f, "F0");
+                float recPct = recoilProfile.recoveryRatio * 100f;
+                DrawSlider("Otomatik Geri Donus (%0=Kalir)", ref recPct, 0f, 100f, "F0", "%");
+                recoilProfile.recoveryRatio = Mathf.Clamp01(recPct / 100f);
+                if (recoilProfile.recoveryRatio > 0.001f)
+                {
+                    DrawSlider("Geri Donus Hizi", ref recoilProfile.recoverySpeed, 2f, 25f, "F1");
+                }
+
+                GUI.enabled = recoilGuiEnabled;
+                GUILayout.Space(8);
+            }
+
+            if (bobProfile != null)
+            {
+                GUILayout.Label($"<b>--- {bobProfile.weaponName.ToUpperInvariant()} KAMERA BOB ---</b>");
             DrawSlider("Genel Siddet", ref bobProfile.overallMultiplier, 0f, 2.5f, "F2", "x");
             DrawSlider("Yumusatma (Damping)", ref bobProfile.bobDamping, 3f, 25f, "F1");
-            DrawSlider("A/D Kamera Yatisi (Roll)", ref bobProfile.strafeRoll, 0f, 6f, "F2", "°");
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Yuruyus (Walk)</b>");
@@ -1652,6 +2272,7 @@ public class WeaponSwaySystem : MonoBehaviour
             DrawSlider("Yana Yatis (Roll)", ref bobProfile.sprintRoll, 0f, 10f, "F2", "°");
             DrawSlider("Bas Sallama (Pitch)", ref bobProfile.sprintPitch, 0f, 6f, "F2", "°");
             DrawSlider("Omuz Sapmasi (Yaw)", ref bobProfile.sprintYaw, 0f, 4f, "F2", "°");
+            }
 
             GUILayout.EndScrollView();
         }
@@ -1689,6 +2310,10 @@ public class WeaponSwaySystem : MonoBehaviour
             DrawSlider("Yurume Hizi", ref _moveController.charspeed, 3f, 25f, "F1", " m/s");
             DrawSlider("Kosu Carpani", ref _moveController.sprintMultiplier, 1.1f, 3.5f, "F2", "x");
             DrawSlider("Ziplama Gucu", ref _moveController.JumpVelocity, 4f, 24f, "F1", " m/s");
+            DrawSlider("Yer Ivmesi (Agirlik)", ref _moveController.groundAcceleration, 15f, 140f, "F0");
+            DrawSlider("Durma Freni (Surtunme)", ref _moveController.groundDeceleration, 15f, 160f, "F0");
+            DrawSlider("Yan Yuruyus (Strafe) Orani", ref _moveController.strafeSpeedMultiplier, 0.65f, 1.00f, "F2", "x");
+            DrawSlider("Hava Kontrolu (Air Accel)", ref _moveController.airAcceleration, 5f, 80f, "F0");
         }
         if (_slideController != null)
         {
@@ -1753,44 +2378,6 @@ public class WeaponSwaySystem : MonoBehaviour
             DrawSlider("Kayma FOV Artisi", ref _slideController.slideFOVBoost, 0f, 20f, "F1", "°");
             DrawSlider("Slide-Jump Hiz Carpani", ref _slideController.slideJumpHorizontalBoost, 0.80f, 1.60f, "F2", "x");
             DrawSlider("Slide-Jump Ziplama", ref _slideController.slideJumpUpVelocity, 4f, 24f, "F1", " m/s");
-        }
-
-        GUILayout.Space(8);
-        GUILayout.Label("<b>--- DUVAR KOSUSU (WALL-RUN) ---</b>");
-        if (_wallRunController != null)
-        {
-            GUILayout.BeginHorizontal();
-            _wallRunController.enableWallRun = GUILayout.Toggle(_wallRunController.enableWallRun, " Duvar Kosusu Aktif");
-            _wallRunController.showParkourHud = GUILayout.Toggle(_wallRunController.showParkourHud, " Parkur HUD");
-            GUILayout.EndHorizontal();
-
-            DrawSlider("Min Akis Hizi", ref _wallRunController.wallRunMinSpeed, 10f, 30f, "F1", " m/s");
-            if (_wallRunController.wallRunMinSpeed > _wallRunController.wallRunMaxSpeed)
-            {
-                _wallRunController.wallRunMaxSpeed = _wallRunController.wallRunMinSpeed;
-            }
-
-            DrawSlider("Max Akis Hizi", ref _wallRunController.wallRunMaxSpeed, 12f, 35f, "F1", " m/s");
-            if (_wallRunController.wallRunMaxSpeed < _wallRunController.wallRunMinSpeed)
-            {
-                _wallRunController.wallRunMinSpeed = _wallRunController.wallRunMaxSpeed;
-            }
-
-            DrawSlider("Max Sure", ref _wallRunController.wallRunMaxDuration, 0.5f, 4.5f, "F2", " sn");
-            DrawSlider("Yercekimi", ref _wallRunController.wallRunGravity, 0f, 12f, "F2");
-            DrawSlider("Kamera Roll", ref _wallRunController.wallRunCameraRoll, 0f, 25f, "F1", "°");
-            DrawSlider("FOV Artisi", ref _wallRunController.wallRunFOVBoost, 0f, 18f, "F1", "°");
-            DrawSlider("Wall-Jump Yukari", ref _wallRunController.wallJumpUpVelocity, 6f, 24f, "F1", " m/s");
-            DrawSlider("Wall-Jump Yana", ref _wallRunController.wallJumpSideForce, 4f, 24f, "F1", " m/s");
-            DrawSlider("Hava Ziplama Gucu", ref _wallRunController.airJumpUpVelocity, 6f, 24f, "F1", " m/s");
-
-            float extraJumpsFloat = _wallRunController.extraJumpsAfterWallRun;
-            DrawSlider("Duvar Sonrasi Ek Ziplama", ref extraJumpsFloat, 0f, 3f, "F0");
-            _wallRunController.extraJumpsAfterWallRun = Mathf.RoundToInt(extraJumpsFloat);
-
-            float baseAirJumpsFloat = _wallRunController.baseAirJumps;
-            DrawSlider("Taban Hava Ziplamasi", ref baseAirJumpsFloat, 0f, 2f, "F0");
-            _wallRunController.baseAirJumps = Mathf.RoundToInt(baseAirJumpsFloat);
         }
 
         GUILayout.Space(8);
@@ -1900,7 +2487,6 @@ public class WeaponSwaySystem : MonoBehaviour
         _crosshairSystem.enableCrosshair = GUILayout.Toggle(_crosshairSystem.enableCrosshair, " Crosshair");
         _crosshairSystem.enableSway = GUILayout.Toggle(_crosshairSystem.enableSway, " Sway");
         _crosshairSystem.invertSwayDirection = GUILayout.Toggle(_crosshairSystem.invertSwayDirection, " Ters Sway");
-        _crosshairSystem.showOutline = GUILayout.Toggle(_crosshairSystem.showOutline, " Dis Kontur");
         GUILayout.EndHorizontal();
 
         GUILayout.Space(4);
