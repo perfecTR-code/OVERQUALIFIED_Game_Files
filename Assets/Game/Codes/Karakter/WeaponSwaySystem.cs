@@ -216,6 +216,16 @@ public class WeaponSwayProfile
     [Range(0f, 10f)]
     public float strafeTiltRoll = 3.6f;
 
+    [Tooltip("Acik = A/D yan yururken silah gidis yonunun tersine (eylemsizlik yonu) yatar; Kapali = gidis yonune yatar")]
+    public bool invertStrafeTilt = false;
+
+    [Tooltip("Ates ederken A/D yana yatis ve namlu acisinin korunma carpani (0 = ateste tamamen duzlesir, 1 = degismez)")]
+    [Range(0f, 1f)]
+    public float strafeTiltFireMultiplier = 0.35f;
+
+    [HideInInspector]
+    public bool hasStrafeTiltSettings = true;
+
     [Tooltip("A/D ile yan yururken namlunun hafifce aci almasi (Yaw - Derece)")]
     [Range(0f, 5f)]
     public float strafeYawOffset = 1.6f;
@@ -310,6 +320,17 @@ public class WeaponSwayProfile
             EnsureStateConfigs(gunId);
             barrelPivotDepth = Mathf.Clamp(barrelPivotDepth, 0f, 0.65f);
         }
+
+        if (!hasStrafeTiltSettings)
+        {
+            invertStrafeTilt = false;
+            strafeTiltFireMultiplier = 0.35f;
+            hasStrafeTiltSettings = true;
+        }
+        else
+        {
+            strafeTiltFireMultiplier = Mathf.Clamp01(strafeTiltFireMultiplier);
+        }
     }
 
     public WeaponStateSwayConfig GetStateConfig(WeaponLiveState state)
@@ -374,6 +395,9 @@ public class WeaponSwayProfile
             springDamping = 0.74f,
             strafePosX = 0f,
             strafeTiltRoll = 2.0f,
+            invertStrafeTilt = false,
+            strafeTiltFireMultiplier = 0.35f,
+            hasStrafeTiltSettings = true,
             strafeYawOffset = 0f,
             forwardPosZ = 0f,
             forwardPitch = 0.6f,
@@ -415,6 +439,9 @@ public class WeaponSwayProfile
             springDamping = 0.60f,
             strafePosX = 0f,
             strafeTiltRoll = 3.4f,
+            invertStrafeTilt = false,
+            strafeTiltFireMultiplier = 0.35f,
+            hasStrafeTiltSettings = true,
             strafeYawOffset = 0f,
             forwardPosZ = 0f,
             forwardPitch = 1.2f,
@@ -456,6 +483,9 @@ public class WeaponSwayProfile
             springDamping = 0.68f,
             strafePosX = 0f,
             strafeTiltRoll = 2.6f,
+            invertStrafeTilt = false,
+            strafeTiltFireMultiplier = 0.35f,
+            hasStrafeTiltSettings = true,
             strafeYawOffset = 0f,
             forwardPosZ = 0f,
             forwardPitch = 0.9f,
@@ -549,6 +579,7 @@ public class WeaponSwaySystem : MonoBehaviour
     private const string CharPrefsKey = "CharacterControl_ConfigV1";
     private const string CharEditorPendingSaveKey = "CharacterControl_PendingEditorSave";
     private const string DefaultCamUpgradePrefsKey = "OVERQUALIFIED_CamDefaults75_126_V1";
+    private const string CoDMovementUpgradePrefsKey = "OVERQUALIFIED_CoDMovement_V1";
     private const float MaxSubStep = 0.008f;
 
     public static WeaponSwaySystem Instance { get; private set; }
@@ -615,6 +646,12 @@ public class WeaponSwaySystem : MonoBehaviour
         public bool hasAnimCameraDecoupleSettings = false;
         public bool decoupleArmatureFromAnimCamera = true;
         public bool enableAnimCameraFovKick = false;
+        public bool hasAnimCamTransitionSettings = false;
+        public float animCamLocomotionBlendDuration = 0.16f;
+        public float animCamFireBlendInDuration = 0.015f;
+        public float animCamActionBlendInDuration = 0.06f;
+        public float animCamActionBlendOutDuration = 0.14f;
+        public float animCamExitToZeroDuration = 0.14f;
         public bool hasProceduralFireRecoilToggle = false;
         public bool enableProceduralFireRecoil = false;
         public bool hasPersistentFireRecoilSettings = false;
@@ -633,10 +670,18 @@ public class WeaponSwaySystem : MonoBehaviour
         public float crouchSpeedMultiplier = 0.55f;
         public float sprintRecoveryCooldown = 0.35f;
         public bool hasMovementWeightSettings = false;
-        public float groundAcceleration = 55f;
-        public float groundDeceleration = 68f;
-        public float strafeSpeedMultiplier = 0.88f;
-        public float airAcceleration = 22f;
+        public float groundAcceleration = 74f;
+        public float groundDeceleration = 320f;
+        public float strafeSpeedMultiplier = 0.84f;
+        public float airAcceleration = 18f;
+        public bool hasCoDMovementSettings = false;
+        public float backwardSpeedMultiplier = 0.76f;
+        public float sprintAcceleration = 55f;
+        public float counterDirectionMultiplier = 2.2f;
+        public bool sprintForwardOnly = true;
+        public float weaponWeightInfluence = 1.0f;
+        public float landingRecoverySlowdown = 0.25f;
+        public float landingCameraDipAmount = 1.0f;
 
         // Kamera & Fare
         public float mouseSensitivity = 126f;
@@ -729,6 +774,7 @@ public class WeaponSwaySystem : MonoBehaviour
     private float _prevVelY = 0f;
     private float _walkBobTimer = 0f;
     private float _actionBlend = 1f;
+    private float _strafeTiltScale = 1f;
     private float _seed = 0f;
 
     // State bazli yumusak namlu rotasyonu parametreleri
@@ -807,6 +853,13 @@ public class WeaponSwaySystem : MonoBehaviour
                 _cameraShake.SetBaseFOV(75f);
             }
             PlayerPrefs.SetInt(DefaultCamUpgradePrefsKey, 1);
+            SaveSettings();
+        }
+
+        if (loadSavedSettingsOnStart && !PlayerPrefs.HasKey(CoDMovementUpgradePrefsKey) && _moveController != null)
+        {
+            _moveController.ApplyCoDTacticalPreset();
+            PlayerPrefs.SetInt(CoDMovementUpgradePrefsKey, 1);
             SaveSettings();
         }
 
@@ -997,6 +1050,11 @@ public class WeaponSwaySystem : MonoBehaviour
             _curStateResponseScale = Mathf.Lerp(_curStateResponseScale, stateCfg.responseSpeedScale, stateLerp);
         }
 
+        bool isFiringState = _liveWeaponState == WeaponLiveState.Fire;
+        float targetStrafeScale = isFiringState ? Mathf.Clamp01(profile.strafeTiltFireMultiplier) : 1f;
+        float strafeScaleRate = isFiringState ? 18f : 8f;
+        _strafeTiltScale = Mathf.Lerp(_strafeTiltScale, targetStrafeScale, 1f - Mathf.Exp(-strafeScaleRate * dt));
+
         bool menuBlocking = Cursor.lockState != CursorLockMode.Locked || IsMenuOpen || WeaponVFXManager.IsMenuOpen || RifleAnimationTweakUI.IsMenuOpen || EnemyArenaSpawnerUI.IsMenuOpen || AudioTweakUI.IsMenuOpen;
         Vector2 lookDelta = menuBlocking ? Vector2.zero : ReadLookDelta();
 
@@ -1148,9 +1206,10 @@ public class WeaponSwaySystem : MonoBehaviour
             targetPos.z += -v * p.forwardPosZ;
         }
 
+        float strafeDir = p.invertStrafeTilt ? -1f : 1f;
         targetRot.x += v * p.forwardPitch;
-        targetRot.y += h * p.strafeYawOffset;
-        targetRot.z += -h * p.strafeTiltRoll;
+        targetRot.y += h * p.strafeYawOffset * _strafeTiltScale;
+        targetRot.z += -h * p.strafeTiltRoll * strafeDir * _strafeTiltScale;
     }
 
     private void EvaluateJumpAndLanding(float dt, WeaponSwayProfile p, ref Vector3 targetPos, ref Vector3 targetRot)
@@ -1343,8 +1402,10 @@ public class WeaponSwaySystem : MonoBehaviour
     private void EvaluatePistolTremor(float dt)
     {
         bool isDead = _player != null && _player.IsDead;
-        bool isTwoHandPistol = _player == null || (_player.Right_Gun_ID == 1 && !_player.Dual_Weapon_Mode);
-        if (!pistolTremorEnabled || isDead || !isTwoHandPistol)
+        bool isPistolTremorWeapon = _player == null
+            || (_player.Right_Gun_ID == 1 && !_player.Dual_Weapon_Mode)
+            || (_player.Dual_Weapon_Mode && _player.Left_Gun_ID == 1);
+        if (!pistolTremorEnabled || isDead || !isPistolTremorWeapon)
         {
             ResetPistolTremor();
             return;
@@ -1469,6 +1530,12 @@ public class WeaponSwaySystem : MonoBehaviour
             data.hasAnimCameraDecoupleSettings = true;
             data.decoupleArmatureFromAnimCamera = _cameraShake.decoupleArmatureFromAnimCamera;
             data.enableAnimCameraFovKick = _cameraShake.enableAnimCameraFovKick;
+            data.hasAnimCamTransitionSettings = true;
+            data.animCamLocomotionBlendDuration = _cameraShake.animCamLocomotionBlendDuration;
+            data.animCamFireBlendInDuration = _cameraShake.animCamFireBlendInDuration;
+            data.animCamActionBlendInDuration = _cameraShake.animCamActionBlendInDuration;
+            data.animCamActionBlendOutDuration = _cameraShake.animCamActionBlendOutDuration;
+            data.animCamExitToZeroDuration = _cameraShake.animCamExitToZeroDuration;
             data.hasProceduralFireRecoilToggle = true;
             data.enableProceduralFireRecoil = _cameraShake.enableProceduralFireRecoil;
             _cameraShake.EnsurePersistentRecoilProfilesInitialized();
@@ -1495,11 +1562,18 @@ public class WeaponSwaySystem : MonoBehaviour
             data.groundDeceleration = _moveController.groundDeceleration;
             data.strafeSpeedMultiplier = _moveController.strafeSpeedMultiplier;
             data.airAcceleration = _moveController.airAcceleration;
+            data.hasCoDMovementSettings = true;
+            data.backwardSpeedMultiplier = _moveController.backwardSpeedMultiplier;
+            data.sprintAcceleration = _moveController.sprintAcceleration;
+            data.counterDirectionMultiplier = _moveController.counterDirectionMultiplier;
+            data.sprintForwardOnly = _moveController.sprintForwardOnly;
+            data.weaponWeightInfluence = _moveController.weaponWeightInfluence;
+            data.landingRecoverySlowdown = _moveController.landingRecoverySlowdown;
+            data.landingCameraDipAmount = _moveController.landingCameraDipAmount;
         }
 
         if (_player != null)
         {
-            data.sprintRecoveryCooldown = _player.Sprint_Recovery_Cooldown;
             data.infiniteHealth = _player.infiniteHealth;
         }
 
@@ -1597,6 +1671,14 @@ public class WeaponSwaySystem : MonoBehaviour
             _cameraShake.decoupleArmatureFromAnimCamera = true;
             _cameraShake.enableAnimCameraFovKick = false;
         }
+        if (data.hasAnimCamTransitionSettings)
+        {
+            _cameraShake.animCamLocomotionBlendDuration = Mathf.Clamp(data.animCamLocomotionBlendDuration, 0f, 0.50f);
+            _cameraShake.animCamFireBlendInDuration = Mathf.Clamp(data.animCamFireBlendInDuration, 0f, 0.15f);
+            _cameraShake.animCamActionBlendInDuration = Mathf.Clamp(data.animCamActionBlendInDuration, 0f, 0.35f);
+            _cameraShake.animCamActionBlendOutDuration = Mathf.Clamp(data.animCamActionBlendOutDuration, 0f, 0.45f);
+            _cameraShake.animCamExitToZeroDuration = Mathf.Clamp(data.animCamExitToZeroDuration, 0f, 0.45f);
+        }
         if (data.hasProceduralFireRecoilToggle)
         {
             _cameraShake.enableProceduralFireRecoil = data.enableProceduralFireRecoil;
@@ -1641,16 +1723,25 @@ public class WeaponSwaySystem : MonoBehaviour
             _moveController.JumpVelocity = data.jumpVelocity > 0.01f ? Mathf.Clamp(data.jumpVelocity, 4f, 24f) : 12f;
             if (data.hasMovementWeightSettings)
             {
-                _moveController.groundAcceleration = Mathf.Clamp(data.groundAcceleration, 15f, 140f);
-                _moveController.groundDeceleration = Mathf.Clamp(data.groundDeceleration, 15f, 160f);
-                _moveController.strafeSpeedMultiplier = Mathf.Clamp(data.strafeSpeedMultiplier, 0.65f, 1.0f);
-                _moveController.airAcceleration = Mathf.Clamp(data.airAcceleration, 5f, 80f);
+                _moveController.groundAcceleration = data.groundAcceleration > 0.01f ? Mathf.Clamp(data.groundAcceleration, 20f, 250f) : 74f;
+                _moveController.groundDeceleration = data.groundDeceleration > 0.01f ? Mathf.Clamp(data.groundDeceleration, 40f, 600f) : 320f;
+                _moveController.strafeSpeedMultiplier = data.strafeSpeedMultiplier > 0.01f ? Mathf.Clamp(data.strafeSpeedMultiplier, 0.55f, 1.0f) : 0.84f;
+                _moveController.airAcceleration = data.airAcceleration > 0.01f ? Mathf.Clamp(data.airAcceleration, 5f, 80f) : 18f;
+            }
+            if (data.hasCoDMovementSettings)
+            {
+                _moveController.backwardSpeedMultiplier = data.backwardSpeedMultiplier > 0.01f ? Mathf.Clamp(data.backwardSpeedMultiplier, 0.50f, 1.0f) : 0.76f;
+                _moveController.sprintAcceleration = data.sprintAcceleration > 0.01f ? Mathf.Clamp(data.sprintAcceleration, 15f, 200f) : 55f;
+                _moveController.counterDirectionMultiplier = data.counterDirectionMultiplier > 0.01f ? Mathf.Clamp(data.counterDirectionMultiplier, 1.0f, 4.0f) : 2.2f;
+                _moveController.sprintForwardOnly = data.sprintForwardOnly;
+                _moveController.weaponWeightInfluence = Mathf.Clamp(data.weaponWeightInfluence, 0f, 1.5f);
+                _moveController.landingRecoverySlowdown = Mathf.Clamp(data.landingRecoverySlowdown, 0f, 0.6f);
+                _moveController.landingCameraDipAmount = Mathf.Clamp(data.landingCameraDipAmount, 0f, 2.0f);
             }
         }
 
         if (_player != null)
         {
-            _player.Sprint_Recovery_Cooldown = Mathf.Clamp(data.sprintRecoveryCooldown, 0f, 1.5f);
             _player.SetInfiniteHealth(data.infiniteHealth);
         }
 
@@ -2098,6 +2189,8 @@ public class WeaponSwaySystem : MonoBehaviour
             GUILayout.Label("<b>Hareket, Ziplama ve Nefes</b>");
             DrawSlider("A/D Namlu Acisi (Yaw)", ref activeProfile.strafeYawOffset, 0f, 5f, "F1", "°");
             DrawSlider("A/D Yana Yatis (Roll)", ref activeProfile.strafeTiltRoll, 0f, 10f, "F1", "°");
+            activeProfile.invertStrafeTilt = GUILayout.Toggle(activeProfile.invertStrafeTilt, " A/D Yatis Yonu Ters (Acik=Eylemsizlik / Kapali=Gidis)");
+            DrawSlider("Ates Ederken A/D Yatis Orani", ref activeProfile.strafeTiltFireMultiplier, 0f, 1f, "F2", "x");
             bool prevGuiEnabled = GUI.enabled;
             GUI.enabled = !activeProfile.lockWasdLateralPosition;
             DrawSlider("A/D Yana Kayma (Pos X)", ref activeProfile.strafePosX, 0f, 0.05f, "F3");
@@ -2168,6 +2261,13 @@ public class WeaponSwaySystem : MonoBehaviour
         _cameraShake.enableAnimCameraFovKick = GUILayout.Toggle(
             _cameraShake.enableAnimCameraFovKick,
             " Animasyon Kamera FOV Etkisi");
+        GUILayout.Space(4);
+        GUILayout.Label("<b>--- 🌊 KAMERA SHAKE STATE GEÇİŞ YUMUŞAKLIĞI ---</b>");
+        DrawCamBlendSlider("Hareket Arası (Idle↔Walk↔Run)", ref _cameraShake.animCamLocomotionBlendDuration, 0f, 0.50f);
+        DrawCamBlendSlider("→ Ateş (Fire) Girişi", ref _cameraShake.animCamFireBlendInDuration, 0f, 0.15f);
+        DrawCamBlendSlider("→ Aksiyon (Reload/Equip) Girişi", ref _cameraShake.animCamActionBlendInDuration, 0f, 0.35f);
+        DrawCamBlendSlider("Aksiyon → Hareket Çıkışı", ref _cameraShake.animCamActionBlendOutDuration, 0f, 0.45f);
+        DrawCamBlendSlider("Eğrisiz State'e Dönüş (→ 0)", ref _cameraShake.animCamExitToZeroDuration, 0f, 0.45f);
         if (_cameraShake.HasAnimatedCameraDatabase)
         {
             string clipInfo = string.IsNullOrEmpty(_cameraShake.LastAnimCameraClipName) ? "-" : _cameraShake.LastAnimCameraClipName;
@@ -2304,24 +2404,43 @@ public class WeaponSwaySystem : MonoBehaviour
             GUILayout.Space(6);
         }
 
-        GUILayout.Label("<b>--- HAREKET & ZIPLAMA ---</b>");
+        GUILayout.Label("<b>--- HAREKET & ZIPLAMA (CoD AGIRLIKLI) ---</b>");
         if (_moveController != null)
         {
+            GUILayout.BeginHorizontal();
+            if (GUILayout.Button("CoD Taktiksel", GUILayout.Height(22)))
+            {
+                _moveController.ApplyCoDTacticalPreset();
+            }
+            if (GUILayout.Button("CoD Agir", GUILayout.Height(22)))
+            {
+                _moveController.ApplyCoDHeavyPreset();
+            }
+            if (GUILayout.Button("Hizli / Agresif", GUILayout.Height(22)))
+            {
+                _moveController.ApplyCoDAggressivePreset();
+            }
+            GUILayout.EndHorizontal();
+            GUILayout.Space(3);
+
             DrawSlider("Yurume Hizi", ref _moveController.charspeed, 3f, 25f, "F1", " m/s");
             DrawSlider("Kosu Carpani", ref _moveController.sprintMultiplier, 1.1f, 3.5f, "F2", "x");
             DrawSlider("Ziplama Gucu", ref _moveController.JumpVelocity, 4f, 24f, "F1", " m/s");
-            DrawSlider("Yer Ivmesi (Agirlik)", ref _moveController.groundAcceleration, 15f, 140f, "F0");
-            DrawSlider("Durma Freni (Surtunme)", ref _moveController.groundDeceleration, 15f, 160f, "F0");
-            DrawSlider("Yan Yuruyus (Strafe) Orani", ref _moveController.strafeSpeedMultiplier, 0.65f, 1.00f, "F2", "x");
+            DrawSlider("Yer Ivmesi (Yurume)", ref _moveController.groundAcceleration, 20f, 250f, "F0");
+            DrawSlider("Kosu Ivmesi (Sprint)", ref _moveController.sprintAcceleration, 15f, 200f, "F0");
+            DrawSlider("Durma Freni (Kaymasiz)", ref _moveController.groundDeceleration, 40f, 600f, "F0");
+            DrawSlider("Ters Yon Fren Carpani", ref _moveController.counterDirectionMultiplier, 1.0f, 4.0f, "F2", "x");
+            DrawSlider("Yan Yuruyus (Strafe) Orani", ref _moveController.strafeSpeedMultiplier, 0.55f, 1.00f, "F2", "x");
+            DrawSlider("Geri Yuruyus (S) Orani", ref _moveController.backwardSpeedMultiplier, 0.50f, 1.00f, "F2", "x");
+            _moveController.sprintForwardOnly = GUILayout.Toggle(_moveController.sprintForwardOnly, " Sadece Ileri (W) Kosu");
+            DrawSlider("Silah Agirlik Etkisi", ref _moveController.weaponWeightInfluence, 0f, 1.5f, "F2", "x");
             DrawSlider("Hava Kontrolu (Air Accel)", ref _moveController.airAcceleration, 5f, 80f, "F0");
+            DrawSlider("Inis Yavaslama Etkisi", ref _moveController.landingRecoverySlowdown, 0f, 0.6f, "F2");
+            DrawSlider("Inis Kamera Cokusu", ref _moveController.landingCameraDipAmount, 0f, 2.0f, "F2", "x");
         }
         if (_slideController != null)
         {
             DrawSlider("Cokme Hiz Carpani", ref _slideController.crouchSpeedMultiplier, 0.25f, 0.90f, "F2", "x");
-        }
-        if (_player != null)
-        {
-            DrawSlider("Ates Sonrasi Kosu Gecikmesi", ref _player.Sprint_Recovery_Cooldown, 0f, 1.5f, "F2", " sn");
         }
 
         GUILayout.Space(8);
@@ -2672,6 +2791,11 @@ public class WeaponSwaySystem : MonoBehaviour
         }
         GUI.color = Color.white;
         GUILayout.EndHorizontal();
+    }
+
+    private static void DrawCamBlendSlider(string label, ref float val, float min, float max)
+    {
+        DrawSlider(label, ref val, min, max, "F3", "s");
     }
 
     private static void DrawSlider(string label, ref float val, float min, float max, string format = "F2", string suffix = "")

@@ -125,7 +125,8 @@ public class EnemyAnimationControlUI : MonoBehaviour
         public float impactWallSplatterCount = 4f;
         public float wallSprayMistStrength = 1.05f;
         public float impactFloorSplatterCount = 4f;
-        public float bloodMaxDecals = 340f;
+        public float bloodMaxDecals = 140f;
+        public bool hasPerfOptV8 = false;
         public bool enableCorpseBloodPool = true;
         public int corpsePoolStyle = 3;
         public float corpsePoolSize = 1.70f;
@@ -558,6 +559,15 @@ public class EnemyAnimationControlUI : MonoBehaviour
             _data.goreStumpMeatScale = 1.0f;
             _data.goreStumpBoneScale = 1.0f;
             _data.goreExplosionGibScale = 1.0f;
+        }
+
+        if (!_data.hasPerfOptV8)
+        {
+            _data.hasPerfOptV8 = true;
+            if (_data.bloodMaxDecals >= 300f)
+            {
+                _data.bloodMaxDecals = 140f;
+            }
         }
 
         if (!_data.hasMistColorLightnessV8)

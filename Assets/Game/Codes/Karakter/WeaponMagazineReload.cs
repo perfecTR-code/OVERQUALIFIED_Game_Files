@@ -38,6 +38,9 @@ public class WeaponMagazineReload : MonoBehaviour
     [Tooltip("Bu silah bir tabanca mı? (Boşsa isimden otomatik algılanır)")]
     public bool isPistol = true;
 
+    [Tooltip("Sol el simetrik 2 elli reload için yatay (X) eksenini ve yaw/roll açılarını aynalar")]
+    public bool mirrorHorizontalX = false;
+
     [Header("Mekanik Hareket Ayarları")]
     [Tooltip("Şarjörün toplam animasyon süresi (saniye). Karakter kodundan animasyon klibi süresiyle beslenir.")]
     public float reloadDuration = 2.08f;
@@ -110,30 +113,37 @@ public class WeaponMagazineReload : MonoBehaviour
     private bool _isReloading = false;
     private Coroutine _reloadRoutine;
 
-    // Blender'dan çıkarılan çıkış ve aşağı düşüş eğrisi (Frame 0-20)
+    private const float PistolTotalFrames = 80f;
+    private const float PistolMagOutNorm = 14f / PistolTotalFrames;         // ~0.1772f (Frame 14)
+    private const float PistolMagExitNorm = 20f / PistolTotalFrames;        // ~0.2532f (Frame 20)
+    private const float PistolMagRiseNorm = 36f / PistolTotalFrames;        // ~0.4557f (Frame 36)
+    private const float PistolMagInsertStartNorm = 44f / PistolTotalFrames; // ~0.5570f (Frame 44)
+    private const float PistolMagLockInNorm = 49f / PistolTotalFrames;      // ~0.6125f (Frame 49, kilitli Frame 80'e kadar)
+
+    // Blender'dan çıkarılan çıkış ve aşağı düşüş eğrisi (Frame 0-20 / 79)
     private static readonly KeyframePoint[] PistolEjectTrack = new KeyframePoint[]
     {
-        new KeyframePoint(0.0000f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 0
-        new KeyframePoint(0.0139f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 1
-        new KeyframePoint(0.0278f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 2
-        new KeyframePoint(0.0417f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 3
-        new KeyframePoint(0.0556f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 4
-        new KeyframePoint(0.0694f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 5
-        new KeyframePoint(0.0833f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 6
-        new KeyframePoint(0.0972f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 7
-        new KeyframePoint(0.1111f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 8
-        new KeyframePoint(0.1250f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 9
-        new KeyframePoint(0.1389f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 10
-        new KeyframePoint(0.1528f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 11
-        new KeyframePoint(0.1667f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 12
-        new KeyframePoint(0.1806f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 13
-        new KeyframePoint(0.1944f, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 14: Şarjör serbest kalır
-        new KeyframePoint(0.2083f, new Vector3(-0.00802f, -0.03309f, -0.00628f), new Vector3(-2.97f, 3.89f, 1.71f)), // Frame 15
-        new KeyframePoint(0.2222f, new Vector3(-0.01222f, -0.10953f, -0.03004f), new Vector3(-4.09f, 3.02f, 1.75f)), // Frame 16
-        new KeyframePoint(0.2361f, new Vector3(-0.02070f, -0.20786f, -0.05895f), new Vector3(-5.52f, 1.79f, 1.92f)), // Frame 17
-        new KeyframePoint(0.2500f, new Vector3(-0.03310f, -0.30432f, -0.08732f), new Vector3(-7.01f, 0.40f, 2.36f)), // Frame 18
-        new KeyframePoint(0.2639f, new Vector3(-0.04689f, -0.37624f, -0.11072f), new Vector3(-8.37f, -0.99f, 3.17f)), // Frame 19
-        new KeyframePoint(0.2778f, new Vector3(-0.05327f, -0.40495f, -0.12046f), new Vector3(-9.43f, -2.25f, 4.35f)), // Frame 20: Görüş alanından çıkar
+        new KeyframePoint(0f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 0
+        new KeyframePoint(1f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 1
+        new KeyframePoint(2f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 2
+        new KeyframePoint(3f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 3
+        new KeyframePoint(4f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 4
+        new KeyframePoint(5f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 5
+        new KeyframePoint(6f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 6
+        new KeyframePoint(7f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 7
+        new KeyframePoint(8f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 8
+        new KeyframePoint(9f / PistolTotalFrames,  new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 9
+        new KeyframePoint(10f / PistolTotalFrames, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 10
+        new KeyframePoint(11f / PistolTotalFrames, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 11
+        new KeyframePoint(12f / PistolTotalFrames, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 12
+        new KeyframePoint(13f / PistolTotalFrames, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 13
+        new KeyframePoint(14f / PistolTotalFrames, new Vector3(0.00000f, 0.00000f, 0.00000f), new Vector3(0.00f, 0.00f, 0.00f)), // Frame 14: Şarjör serbest kalır
+        new KeyframePoint(15f / PistolTotalFrames, new Vector3(-0.00802f, -0.03309f, -0.00628f), new Vector3(-2.97f, 3.89f, 1.71f)), // Frame 15
+        new KeyframePoint(16f / PistolTotalFrames, new Vector3(-0.01222f, -0.10953f, -0.03004f), new Vector3(-4.09f, 3.02f, 1.75f)), // Frame 16
+        new KeyframePoint(17f / PistolTotalFrames, new Vector3(-0.02070f, -0.20786f, -0.05895f), new Vector3(-5.52f, 1.79f, 1.92f)), // Frame 17
+        new KeyframePoint(18f / PistolTotalFrames, new Vector3(-0.03310f, -0.30432f, -0.08732f), new Vector3(-7.01f, 0.40f, 2.36f)), // Frame 18
+        new KeyframePoint(19f / PistolTotalFrames, new Vector3(-0.04689f, -0.37624f, -0.11072f), new Vector3(-8.37f, -0.99f, 3.17f)), // Frame 19
+        new KeyframePoint(20f / PistolTotalFrames, new Vector3(-0.05327f, -0.40495f, -0.12046f), new Vector3(-9.43f, -2.25f, 4.35f)), // Frame 20: Görüş alanından çıkar
     };
 
     void Awake()
@@ -199,6 +209,16 @@ public class WeaponMagazineReload : MonoBehaviour
         {
             magazine.localScale = Vector3.Scale(_originLocalScale, magazineScaleMultiplier);
         }
+    }
+
+    public Vector3 OriginLocalScale => _originLocalScale;
+
+    public void SyncOriginScaleFrom(WeaponMagazineReload source)
+    {
+        if (source == null || !source._initialized) return;
+        InitializeMagazine();
+        _originLocalScale = source._originLocalScale;
+        ApplyScaleMultiplier();
     }
 
     public float GetIndependentEffectiveDuration()
@@ -287,15 +307,21 @@ public class WeaponMagazineReload : MonoBehaviour
             {
                 // Tabanca: Pörtlemesiz, pürüzsüz koreografi
                 EvaluatePistolTrack(t, out Vector3 posOffset, out Quaternion rotOffset);
+                if (mirrorHorizontalX)
+                {
+                    posOffset.x = -posOffset.x;
+                    Vector3 e = rotOffset.eulerAngles;
+                    rotOffset = Quaternion.Euler(e.x, -e.y, -e.z);
+                }
 
                 magazine.localPosition = _originLocalPos + posOffset;
                 magazine.localRotation = _originLocalRot * rotOffset;
 
                 // Dinamik İllüzyon: Yuvaya girerken üst kısmın sürgüyü delmesini engeller
                 Vector3 currentScale = Vector3.Scale(_originLocalScale, magazineScaleMultiplier);
-                if (enableHalfwayIllusion && t >= 0.6100f && t < 0.6944f)
+                if (enableHalfwayIllusion && t >= PistolMagInsertStartNorm && t < PistolMagLockInNorm)
                 {
-                    float insertProgress = Mathf.InverseLerp(0.6100f, 0.6944f, t);
+                    float insertProgress = Mathf.InverseLerp(PistolMagInsertStartNorm, PistolMagLockInNorm, t);
                     // Şarjörün tepe noktasını yuvaya girerken zarifçe sönümle
                     float heightFactor = Mathf.Lerp(1.0f, 0.90f, Mathf.Sin(insertProgress * Mathf.PI));
                     currentScale.y *= heightFactor;
@@ -303,7 +329,7 @@ public class WeaponMagazineReload : MonoBehaviour
                 magazine.localScale = currentScale;
 
                 // Ses + kamera titreşimi senkronizasyonu
-                if (!playedOutSound && t >= 0.1944f) // Frame 14: Şarjör yuvasından ayrılır
+                if (!playedOutSound && t >= PistolMagOutNorm) // Frame 14: Şarjör yuvasından ayrılır
                 {
                     playedOutSound = true;
                     if (magOutSound != null && audioSource != null)
@@ -320,7 +346,7 @@ public class WeaponMagazineReload : MonoBehaviour
                     }
                 }
 
-                if (!playedInSound && t >= 0.6944f) // Frame 50: Şarjör yuvaya tam oturur
+                if (!playedInSound && t >= PistolMagLockInNorm) // Frame 50: Şarjör yuvaya tam oturur
                 {
                     playedInSound = true;
                     if (magInSound != null && audioSource != null)
@@ -341,6 +367,12 @@ public class WeaponMagazineReload : MonoBehaviour
             {
                 // Tüfek (AK-74 vb.): Standart mekanik şarjör akışı
                 EvaluateRifleTrack(t, out Vector3 posOffset, out Quaternion rotOffset);
+                if (mirrorHorizontalX)
+                {
+                    posOffset.x = -posOffset.x;
+                    Vector3 e = rotOffset.eulerAngles;
+                    rotOffset = Quaternion.Euler(e.x, -e.y, -e.z);
+                }
                 magazine.localPosition = _originLocalPos + posOffset;
                 magazine.localRotation = _originLocalRot * rotOffset;
                 ApplyScaleMultiplier();
@@ -382,8 +414,8 @@ public class WeaponMagazineReload : MonoBehaviour
 
     private void EvaluatePistolTrack(float t, out Vector3 posOffset, out Quaternion rotOffset)
     {
-        // 1. AŞAMA: Kilitli başlangıç veya kilitli bitiş (Frame 0-14 ve 50-72)
-        if (t <= 0.1944f || t >= 0.6944f)
+        // 1. AŞAMA: Kilitli başlangıç veya kilitli bitiş (Frame 0-14 ve 50-79)
+        if (t <= PistolMagOutNorm || t >= PistolMagLockInNorm)
         {
             posOffset = Vector3.zero;
             rotOffset = Quaternion.identity;
@@ -391,9 +423,9 @@ public class WeaponMagazineReload : MonoBehaviour
         }
 
         // 2. AŞAMA: Şarjörün yuvadan çıkıp aşağı-sola düşüşü (Frame 14-20)
-        if (t < 0.2778f)
+        if (t < PistolMagExitNorm)
         {
-            float norm = Mathf.InverseLerp(0.1944f, 0.2778f, t);
+            float norm = Mathf.InverseLerp(PistolMagOutNorm, PistolMagExitNorm, t);
             float frameExact = norm * 6f; // 6 alt kare
             int idxA = Mathf.Clamp(14 + Mathf.FloorToInt(frameExact), 0, PistolEjectTrack.Length - 1);
             int idxB = Mathf.Clamp(idxA + 1, 0, PistolEjectTrack.Length - 1);
@@ -415,9 +447,9 @@ public class WeaponMagazineReload : MonoBehaviour
         }
 
         // 3. AŞAMA: Ekranın altında (görüş alanı dışı) kalış ve el değişimi (Frame 20-36)
-        if (t < 0.5000f)
+        if (t < PistolMagRiseNorm)
         {
-            float u = Mathf.InverseLerp(0.2778f, 0.5000f, t);
+            float u = Mathf.InverseLerp(PistolMagExitNorm, PistolMagRiseNorm, t);
             // Ekranın altında derinde tutulur
             float y = Mathf.Lerp(-0.405f * dropDepthMultiplier, -0.220f * dropDepthMultiplier, u);
             float x = Mathf.Lerp(-0.053f * dropSpreadMultiplier, -0.020f * dropSpreadMultiplier, u);
@@ -429,9 +461,9 @@ public class WeaponMagazineReload : MonoBehaviour
         }
 
         // 4. AŞAMA: Yeni şarjörün alttan yuva ağzına doğru yükselişi (Frame 36-44)
-        if (t < 0.6100f)
+        if (t < PistolMagInsertStartNorm)
         {
-            float u = Mathf.InverseLerp(0.5000f, 0.6100f, t);
+            float u = Mathf.InverseLerp(PistolMagRiseNorm, PistolMagInsertStartNorm, t);
             float s = Mathf.SmoothStep(0f, 1f, u);
 
             // Yuvanın hemen ağzına (Y = -0.075m) kadar pürüzsüz yükselir ve açısını sıfırlar
@@ -448,7 +480,7 @@ public class WeaponMagazineReload : MonoBehaviour
         // DİKKAT: Burada X=0, Z=0 ve Rot=0 kesinlikle korunur!
         // Asla geri sekmez, kabzayı delip sağa sola pörtlemez, tek bir akıcı hat üzerinde yukarı kayar.
         {
-            float u = Mathf.InverseLerp(0.6100f, 0.6944f, t);
+            float u = Mathf.InverseLerp(PistolMagInsertStartNorm, PistolMagLockInNorm, t);
             float s = Mathf.SmoothStep(0f, 1f, u);
 
             float y = Mathf.Lerp(-0.075f, 0f, s);

@@ -13,7 +13,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class DualWieldAnimationBuilder
 {
-    private const string SessionKey = "DualWieldAnimsBuilt_V5";
+    private const string SessionKey = "DualWieldAnimsBuilt_V10";
     private const string OutputFolder = "Assets/Resources/DualWieldAnims";
 
     private enum FilterSide
@@ -31,6 +31,7 @@ public static class DualWieldAnimationBuilder
         public readonly int WeaponType; // 1: Pistol, 2: Shotgun, 3: Rifle
         public readonly bool Loop;
         public readonly bool StaticFrameZeroIdle;
+        public readonly bool ReversePlayback;
 
         public DualClipTask(
             string primarySourcePath,
@@ -39,7 +40,8 @@ public static class DualWieldAnimationBuilder
             int weaponType,
             bool loop,
             bool staticFrameZeroIdle = false,
-            string fallbackSourcePath = null)
+            string fallbackSourcePath = null,
+            bool reversePlayback = false)
         {
             PrimarySourcePath = primarySourcePath;
             FallbackSourcePath = fallbackSourcePath;
@@ -48,20 +50,22 @@ public static class DualWieldAnimationBuilder
             WeaponType = weaponType;
             Loop = loop;
             StaticFrameZeroIdle = staticFrameZeroIdle;
+            ReversePlayback = reversePlayback;
         }
     }
 
     private static readonly DualClipTask[] Tasks =
     {
         // ==================== LEFT HAND (PISTOL) ====================
-        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend", "Left_Pistol_Fire", FilterSide.Left, 1, false),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.fbx", "Left_Pistol_Fire", FilterSide.Left, 1, false, false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Idle.blend", "Left_Pistol_Idle", FilterSide.Left, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Fire.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Sprint.blend", "Left_Pistol_Walk", FilterSide.Left, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Sprint (Gemini Tarafindan Yapildi).blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running_Preparation (Gemini Tarafindan Yapildi).blend", "Left_Pistol_RunPrep", FilterSide.Left, 1, false),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running (Gemini Tarafindan Yapildi).blend", "Left_Pistol_Run", FilterSide.Left, 1, true),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Running_Preparation(After) (Gemini Tarafindan Yapildi).blend", "Left_Pistol_RunAfter", FilterSide.Left, 1, false),
         new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Reload.blend", "Left_Pistol_Reload", FilterSide.Left, 1, false),
-        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip_Unequip.blend", "Left_Pistol_Equip", FilterSide.Left, 1, false),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip.fbx", "Left_Pistol_Equip", FilterSide.Left, 1, false, false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip_Unequip.blend", reversePlayback: true),
+        new DualClipTask("Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip.fbx", "Left_Pistol_Unequip", FilterSide.Left, 1, false, false, "Assets/Game/Animations/Pistol/Left_Hand/Left_Pistol_Equip_Unequip.blend", reversePlayback: false),
 
         // ==================== LEFT HAND (RIFLE) ====================
         new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Idle.blend", "Left_Rifle_Idle", FilterSide.Left, 3, true),
@@ -71,28 +75,31 @@ public static class DualWieldAnimationBuilder
         new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Running(After).blend", "Left_Rifle_RunAfter", FilterSide.Left, 3, false),
         new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Fire.blend", "Left_Rifle_Fire", FilterSide.Left, 3, false),
         new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Reload.blend", "Left_Rifle_Reload", FilterSide.Left, 3, false),
-        new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Equip_Unequip.blend", "Left_Rifle_Equip", FilterSide.Left, 3, false),
+        new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Equip_Unequip.blend", "Left_Rifle_Equip", FilterSide.Left, 3, false, reversePlayback: true),
+        new DualClipTask("Assets/Game/Animations/Rifle/Left_Hand/Left_Rifle_Equip_Unequip.blend", "Left_Rifle_Unequip", FilterSide.Left, 3, false, reversePlayback: false),
 
         // ==================== LEFT HAND (SHOTGUN) ====================
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Hold.blend", "Left_Shotgun_Idle", FilterSide.Left, 2, true),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_Preparation (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_RunPrep", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_Prototype (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_Run", FilterSide.Left, 2, true),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Running_After (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_RunAfter", FilterSide.Left, 2, false),
-        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Fire.blend", "Left_Shotgun_Fire", FilterSide.Left, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Fire.fbx", "Left_Shotgun_Fire", FilterSide.Left, 2, false, false, "Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Fire.blend"),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload.blend", "Left_Shotgun_Reload", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload_Preparation(After And Before).blend", "Left_Shotgun_ReloadPrep", FilterSide.Left, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Reload_Preparation(After) (Gemini Tarafindan Yapildi).blend", "Left_Shotgun_ReloadPrepAfter", FilterSide.Left, 2, false),
-        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Equip_Unequip.blend", "Left_Shotgun_Equip", FilterSide.Left, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Equip_Unequip.blend", "Left_Shotgun_Equip", FilterSide.Left, 2, false, reversePlayback: true),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Left_Hand/Left_Shotgun_Equip_Unequip.blend", "Left_Shotgun_Unequip", FilterSide.Left, 2, false, reversePlayback: false),
 
         // ==================== RIGHT HAND (PISTOL) ====================
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend", "Right_Pistol_Fire", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire.blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.fbx", "Right_Pistol_Fire", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Idle.blend", "Right_Pistol_Idle", FilterSide.Right, 1, true, staticFrameZeroIdle: false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Hand_Pistol_Fire_Revised.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Sprint.blend", "Right_Pistol_Walk", FilterSide.Right, 1, true),
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation.blend", "Right_Pistol_RunPrep", FilterSide.Right, 1, false),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation.fbx", "Right_Pistol_RunPrep", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation.blend"),
         new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running.blend", "Right_Pistol_Run", FilterSide.Right, 1, true),
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation(After).blend", "Right_Pistol_RunAfter", FilterSide.Right, 1, false),
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Reload.blend", "Right_Pistol_Reload", FilterSide.Right, 1, false),
-        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Equip.blend", "Right_Pistol_Equip", FilterSide.Right, 1, false),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation_After.fbx", "Right_Pistol_RunAfter", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Running_Preparation(After).blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Reload.fbx", "Right_Pistol_Reload", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Reload.blend"),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Equip.fbx", "Right_Pistol_Equip", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Equip.blend", reversePlayback: true),
+        new DualClipTask("Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Equip.fbx", "Right_Pistol_Unequip", FilterSide.Right, 1, false, false, "Assets/Game/Animations/Pistol/Right_Hand/Right_Pistol_Equip.blend", reversePlayback: false),
 
         // ==================== RIGHT HAND (RIFLE) ====================
         new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Fire_Idle.blend", "Right_Rifle_Idle", FilterSide.Right, 3, true),
@@ -102,7 +109,8 @@ public static class DualWieldAnimationBuilder
         new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Fire_Running_Preparation(After).blend", "Right_Rifle_RunAfter", FilterSide.Right, 3, false),
         new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Fire_Revised.blend", "Right_Rifle_Fire", FilterSide.Right, 3, false, false, "Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Fire.blend"),
         new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Reload.blend", "Right_Rifle_Reload", FilterSide.Right, 3, false),
-        new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Equip_Unequip.blend", "Right_Rifle_Equip", FilterSide.Right, 3, false),
+        new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Equip_Unequip.blend", "Right_Rifle_Equip", FilterSide.Right, 3, false, reversePlayback: true),
+        new DualClipTask("Assets/Game/Animations/Rifle/Right_Hand/Right_Rifle_Equip_Unequip.blend", "Right_Rifle_Unequip", FilterSide.Right, 3, false, reversePlayback: false),
 
         // ==================== RIGHT HAND (SHOTGUN) ====================
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Fire.blend", "Right_Shotgun_Fire", FilterSide.Right, 2, false),
@@ -113,7 +121,8 @@ public static class DualWieldAnimationBuilder
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Preparation(Before).blend", "Right_Shotgun_ReloadPrepBefore", FilterSide.Right, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Reload.blend", "Right_Shotgun_Reload", FilterSide.Right, 2, false),
         new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Reload_Preparation(After).blend", "Right_Shotgun_ReloadPrepAfter", FilterSide.Right, 2, false),
-        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Equip_Unequip.blend", "Right_Shotgun_Equip", FilterSide.Right, 2, false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Equip_Unequip.blend", "Right_Shotgun_Equip", FilterSide.Right, 2, false, reversePlayback: false),
+        new DualClipTask("Assets/Game/Animations/Shotgun/Right_Hand/Right_Shotgun_Equip_Unequip.blend", "Right_Shotgun_Unequip", FilterSide.Right, 2, false, reversePlayback: true),
     };
 
     static DualWieldAnimationBuilder()
@@ -139,6 +148,71 @@ public static class DualWieldAnimationBuilder
     public static void MenuRebuildAll()
     {
         RebuildAll(forceReimportSources: true);
+    }
+
+    public static bool IsTrackedSource(string assetPath)
+    {
+        if (string.IsNullOrEmpty(assetPath)) return false;
+        string normalized = assetPath.Replace('\\', '/');
+        for (int i = 0; i < Tasks.Length; i++)
+        {
+            if (string.Equals(Tasks[i].PrimarySourcePath?.Replace('\\', '/'), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static List<string> GetStaleTrackedSources()
+    {
+        var stale = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < Tasks.Length; i++)
+        {
+            string src = Tasks[i].PrimarySourcePath;
+            if (string.IsNullOrEmpty(src) || !src.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!File.Exists(src)) continue;
+            string destAnim = OutputFolder + "/" + Tasks[i].DestAnimName + ".anim";
+            string destWpn = OutputFolder + "/" + Tasks[i].DestAnimName + "_Weapon.anim";
+            DateTime srcUtc = File.GetLastWriteTimeUtc(src);
+            bool animStale = !File.Exists(destAnim) || srcUtc > File.GetLastWriteTimeUtc(destAnim).AddSeconds(1);
+            bool wpnStale = File.Exists(destWpn) && srcUtc > File.GetLastWriteTimeUtc(destWpn).AddSeconds(1);
+            if (animStale || wpnStale)
+            {
+                string norm = src.Replace('\\', '/');
+                if (seen.Add(norm)) stale.Add(norm);
+            }
+        }
+        return stale;
+    }
+
+    public static bool TryRebuildSingleSource(string assetPath, bool forceReimport, out string summary)
+    {
+        EnsureFolderHierarchy();
+        string normalized = string.IsNullOrEmpty(assetPath) ? string.Empty : assetPath.Replace('\\', '/');
+        var parts = new List<string>();
+        bool anyBuilt = false;
+        bool needForce = forceReimport;
+        for (int i = 0; i < Tasks.Length; i++)
+        {
+            if (string.Equals(Tasks[i].PrimarySourcePath?.Replace('\\', '/'), normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryBuildTask(Tasks[i], needForce, out string part))
+                {
+                    anyBuilt = true;
+                }
+                needForce = false;
+                parts.Add(part);
+            }
+        }
+        if (parts.Count == 0)
+        {
+            summary = $"[SKIP] Untracked dual source: {assetPath}";
+            return false;
+        }
+        summary = string.Join("\n", parts);
+        return anyBuilt;
     }
 
     public static void RebuildAll(bool forceReimportSources)
@@ -196,6 +270,17 @@ public static class DualWieldAnimationBuilder
         {
             summary = $"[WARN] Missing source clip for {task.DestAnimName}: {task.PrimarySourcePath}";
             return false;
+        }
+
+        if (sourcePath.EndsWith(".fbx", StringComparison.OrdinalIgnoreCase))
+        {
+            ModelImporter mi = AssetImporter.GetAtPath(sourcePath) as ModelImporter;
+            if (mi != null && mi.animationCompression != ModelImporterAnimationCompression.Off)
+            {
+                mi.animationCompression = ModelImporterAnimationCompression.Off;
+                mi.SaveAndReimport();
+                forceReimport = false;
+            }
         }
 
         if (forceReimport)
@@ -306,6 +391,11 @@ public static class DualWieldAnimationBuilder
                 finalCurve = new AnimationCurve(curve.keys);
             }
 
+            if (task.ReversePlayback && !task.StaticFrameZeroIdle)
+            {
+                finalCurve = ReverseAnimationCurve(finalCurve, srcClip.length);
+            }
+
             EditorCurveBinding newBinding = cb;
             newBinding.path = normalizedPath;
             AnimationUtility.SetEditorCurve(outClip, newBinding, finalCurve);
@@ -387,11 +477,15 @@ public static class DualWieldAnimationBuilder
         float maxChildPosAbs = 0f;
         bool hasRootPosCurve = false;
         bool hasRootRotCurve = false;
+        HashSet<string> animatedChildPaths = new HashSet<string>(StringComparer.Ordinal);
 
+        // First pass: detect genuinely moving child paths so static distant parts (e.g. Sight_Forward @ 0.73m)
+        // never bake redundant curves or poison childPosScale.
         for (int i = 0; i < bindings.Length; i++)
         {
             EditorCurveBinding cb = bindings[i];
             if (string.IsNullOrEmpty(cb.path)) continue;
+            if (cb.propertyName.Contains("Scale")) continue;
             bool isExactRoot = cb.path == foundRootName;
             bool isChild = cb.path.StartsWith(foundRootName + "/", StringComparison.Ordinal);
             if (!isExactRoot && !isChild) continue;
@@ -401,9 +495,30 @@ public static class DualWieldAnimationBuilder
             {
                 if (cb.propertyName.Contains("Position")) hasRootPosCurve = true;
                 else if (cb.propertyName.Contains("Rotation")) hasRootRotCurve = true;
+                continue;
             }
 
+            if (cb.propertyName.Contains("Position") || cb.propertyName.Contains("Rotation"))
+            {
+                AnimationCurve c = AnimationUtility.GetEditorCurve(wSrcClip, cb);
+                if (!IsConstantCurve(c))
+                {
+                    animatedChildPaths.Add(cb.path);
+                }
+            }
+        }
+
+        // Second pass: compute max position magnitudes only across root and moving child paths.
+        for (int i = 0; i < bindings.Length; i++)
+        {
+            EditorCurveBinding cb = bindings[i];
+            if (string.IsNullOrEmpty(cb.path)) continue;
             if (!cb.propertyName.Contains("Position")) continue;
+            bool isExactRoot = cb.path == foundRootName;
+            bool isChild = cb.path.StartsWith(foundRootName + "/", StringComparison.Ordinal);
+            if (!isExactRoot && !isChild) continue;
+            if (isChild && (IsIgnoredWeaponChildPath(cb.path) || !animatedChildPaths.Contains(cb.path))) continue;
+
             AnimationCurve curve = AnimationUtility.GetEditorCurve(wSrcClip, cb);
             if (curve == null) continue;
 
@@ -430,7 +545,8 @@ public static class DualWieldAnimationBuilder
         }
 
         float rootPosScale = (maxRootPosAbs > 0.0001f && maxRootPosAbs < 1.5f) ? 100.0f : 1.0f;
-        float childPosScale = maxChildPosAbs > 0.5f ? 0.01f : 1.0f;
+        // Blender metre değerleri uzun silahlarda 0.7-1.2 m olabilir; cm uzayı > 5.0 olur.
+        float childPosScale = maxChildPosAbs > 5.0f ? 0.01f : 1.0f;
 
         for (int i = 0; i < bindings.Length; i++)
         {
@@ -441,7 +557,7 @@ public static class DualWieldAnimationBuilder
             bool isExactRoot = cb.path == foundRootName;
             bool isChild = cb.path.StartsWith(foundRootName + "/", StringComparison.Ordinal);
             if (!isExactRoot && !isChild) continue;
-            if (isChild && IsIgnoredWeaponChildPath(cb.path)) continue;
+            if (isChild && (IsIgnoredWeaponChildPath(cb.path) || !animatedChildPaths.Contains(cb.path))) continue;
 
             AnimationCurve srcCurve = AnimationUtility.GetEditorCurve(wSrcClip, cb);
             if (srcCurve == null || srcCurve.keys.Length == 0) continue;
@@ -451,6 +567,10 @@ public static class DualWieldAnimationBuilder
                 : 1.0f;
 
             AnimationCurve finalCurve = BuildScaledWeaponCurve(srcCurve, curveScale, task.StaticFrameZeroIdle, srcLength, targetDuration);
+            if (task.ReversePlayback && !task.StaticFrameZeroIdle)
+            {
+                finalCurve = ReverseAnimationCurve(finalCurve, targetDuration);
+            }
             EditorCurveBinding newBinding = cb;
             newBinding.path = isExactRoot
                 ? canonicalTargetName
@@ -500,6 +620,45 @@ public static class DualWieldAnimationBuilder
         string weaponDestPath = OutputFolder + "/" + task.DestAnimName + "_Weapon.anim";
         SaveOrUpdateAnimClip(weaponOut, weaponDestPath);
         return true;
+    }
+
+    private static bool IsConstantCurve(AnimationCurve curve, float epsilon = 0.0001f)
+    {
+        if (curve == null) return true;
+        Keyframe[] keys = curve.keys;
+        if (keys == null || keys.Length == 0) return true;
+        float first = keys[0].value;
+        for (int i = 1; i < keys.Length; i++)
+        {
+            if (Mathf.Abs(keys[i].value - first) > epsilon)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static AnimationCurve ReverseAnimationCurve(AnimationCurve curve, float clipLength)
+    {
+        if (curve == null || curve.keys.Length == 0) return curve;
+        Keyframe[] srcKeys = curve.keys;
+        int count = srcKeys.Length;
+        float len = Mathf.Max(clipLength, srcKeys[count - 1].time);
+        Keyframe[] revKeys = new Keyframe[count];
+        for (int i = 0; i < count; i++)
+        {
+            Keyframe orig = srcKeys[count - 1 - i];
+            Keyframe rk = new Keyframe(
+                Mathf.Max(0f, len - orig.time),
+                orig.value,
+                -orig.outTangent,
+                -orig.inTangent,
+                orig.outWeight,
+                orig.inWeight);
+            rk.weightedMode = orig.weightedMode;
+            revKeys[i] = rk;
+        }
+        return new AnimationCurve(revKeys);
     }
 
     private static AnimationCurve BuildScaledWeaponCurve(

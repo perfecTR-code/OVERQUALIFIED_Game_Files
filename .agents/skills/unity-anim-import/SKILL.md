@@ -39,3 +39,18 @@ Standardizes importing Blender weapon animations from Desktop (`C:\Users\perfecT
    - Confirm the `.fbx` embeds the intended `.blend` filename.
    - If you edited any `.cs` file, run `.agents/skills/unity-qa-check/scripts/qa_check.ps1`.
    - Check whether `Assets/Game/Animations/*_Fixed.anim` updated on disk; if Unity Editor is unfocused, clearly ask the user to click Unity Editor once (never fabricate `.anim` generation).
+
+## Reference Paths & Locked Sockets
+
+- **Blender Executable:** `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` *(Blender 5.3 is required; Blender 4.2 cannot read these `.blend` files.)*
+- **Desktop Source Archive:** `C:\Users\perfecTR\Desktop\Game Design\Animations\` (`Pistol\`, `Rifle\`, `Shotgun\`)
+- **Locked `AK74` `FPSWeaponSocket` Reference (do not modify unless explicitly requested):**
+  - `targetBoneName`: `hand_L.R`
+  - `positionOffset`: `(0.0026, 0.0066, 0.004)`
+  - `rotationOffset`: `(462.5, 35.6, 25)`
+  - `scaleOffset`: `(0.055, 0.055, 0.055)`
+
+## Export Pitfalls
+
+- Always switch Blender context to `OBJECT` mode before `bpy.ops.object.select_all` (avoids `poll() failed` when `.blend` was saved in Pose mode).
+- When extracting `Camera` curves into `Assets/Resources/AnimCameraCurves.json`, keep positive `loc.z > 0` scaled to true visual ratio (`~0.342`, capped `<= +0.025 m`) so the weapon/camera never clips into the lens when `decoupleArmatureFromAnimCamera` is enabled.

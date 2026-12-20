@@ -201,7 +201,7 @@ public class EnemyGoreSystem : MonoBehaviour
         return vp.z >= -0.4f && vp.x >= -0.18f && vp.x <= 1.18f && vp.y >= -0.18f && vp.y <= 1.18f;
     }
 
-    private void LateUpdate()
+    public void ApplyShrunkenBonesImmediate()
     {
         for (int i = 0; i < _shrunkenBones.Count; i++)
         {
@@ -211,6 +211,19 @@ public class EnemyGoreSystem : MonoBehaviour
                 b.localScale = new Vector3(0.0001f, 0.0001f, 0.0001f);
             }
         }
+    }
+
+    private void LateUpdate()
+    {
+        if (_ragdoll != null && _ragdoll.IsCorpseFrozen)
+        {
+            if (_activeStumps.Count == 0)
+            {
+                enabled = false;
+            }
+            return;
+        }
+        ApplyShrunkenBonesImmediate();
     }
 
     public void PulseActiveStumps()
@@ -357,6 +370,8 @@ public class EnemyGoreSystem : MonoBehaviour
         int weaponId)
     {
         if (!enableGore) return;
+        if (!enabled) enabled = true;
+        if (_ragdoll != null && _ragdoll.IsCorpseFrozen) _ragdoll.WakeFrozenCorpse();
 
         GoreLimb limb = ResolveLimbFromHit(hitBoneName, zone, isHeadshot);
         if (limb == GoreLimb.None || _severedLimbs.Contains(limb))
@@ -390,6 +405,8 @@ public class EnemyGoreSystem : MonoBehaviour
     {
         if (!enableGore || limb == GoreLimb.None || _severedLimbs.Contains(limb))
             return;
+        if (!enabled) enabled = true;
+        if (_ragdoll != null && _ragdoll.IsCorpseFrozen) _ragdoll.WakeFrozenCorpse();
 
         EnsureAnimatorReference();
         _severedLimbs.Add(limb);
@@ -414,6 +431,8 @@ public class EnemyGoreSystem : MonoBehaviour
     public void ForceSeverRegionForTest(GoreLimb limb, bool upperCut)
     {
         if (!enableGore || limb == GoreLimb.None) return;
+        if (!enabled) enabled = true;
+        if (_ragdoll != null && _ragdoll.IsCorpseFrozen) _ragdoll.WakeFrozenCorpse();
 
         switch (limb)
         {

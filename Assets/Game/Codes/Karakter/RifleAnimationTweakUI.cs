@@ -71,6 +71,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public bool enableIndependentDualWeaponClips = true;
         public bool hideArmsInDualRifle = false;
         public float dualWieldBlendDuration = 0.14f;
+        public float dualReloadUnequipSpeedMultiplier = 1.65f;
+        public float dualReloadEquipSpeedMultiplier = 1.65f;
+        public float dualReloadModeBlendDuration = 0.09f;
         public float dualRightHandSpeedMultiplier = 1.0f;
         public float dualLeftHandSpeedMultiplier = 1.0f;
 
@@ -82,7 +85,10 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public float dualPistolRunPhaseBlendDuration = 0.04f;
         public float dualPistolFireAnimSpeed = 1.0f;
         public float dualPistolReloadAnimSpeed = 1.0f;
+        public bool hasDualPistolReloadHold = false;
+        public float dualPistolReloadHoldDuration = 0.55f;
         public float dualPistolEquipAnimSpeed = 1.0f;
+        public float dualPistolUnequipAnimSpeed = 1.0f;
         public float dualPistolFireCooldown = 0.15f;
         public float dualPistolReloadDuration = 1.8f;
 
@@ -95,6 +101,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public float dualShotgunFireAnimSpeed = 1.0f;
         public float dualShotgunReloadAnimSpeed = 1.0f;
         public float dualShotgunEquipAnimSpeed = 1.0f;
+        public float dualShotgunUnequipAnimSpeed = 1.0f;
         public float dualShotgunFireCooldown = 1.5f;
         public float dualShotgunReloadDuration = 1.6f;
 
@@ -107,6 +114,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public float dualRifleFireAnimSpeed = 0.65f;
         public float dualRifleReloadAnimSpeed = 1.0f;
         public float dualRifleEquipAnimSpeed = 1.0f;
+        public float dualRifleUnequipAnimSpeed = 1.0f;
         public float dualRifleFireCooldown = 0.065f;
         public float dualRifleReloadDuration = 1.6f;
 
@@ -128,8 +136,6 @@ public class RifleAnimationTweakUI : MonoBehaviour
     private int _dualSubWeaponTab = 1;  // 0: AK-74, 1: Pompali, 2: Tabanca
     private Rect _windowRect = new Rect(20, 20, 490, 680);
     private Vector2 _scrollPos = Vector2.zero;
-    private bool _expandTransitions = true;
-    private bool _pendingToggleTransitions = false;
     private float _saveFeedbackTimer = 0f;
     private string _saveFeedbackMessage = "✓ Hız ayarları kaydedildi! (Play modundan çıkınca da korunur)";
     private string _startupBaselineJson = "";
@@ -324,17 +330,20 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.pistolEquipFadeOutDuration = twoHandPistolTr.equipFadeOut;
 
             data.hasTransitionConfigs = true;
-            data.twoHandPistolTransitions = _animSys.GetTransitionConfig(false, 1).Clone();
-            data.twoHandShotgunTransitions = _animSys.GetTransitionConfig(false, 2).Clone();
-            data.twoHandRifleTransitions = _animSys.GetTransitionConfig(false, 3).Clone();
-            data.dualPistolTransitions = _animSys.GetTransitionConfig(true, 1).Clone();
-            data.dualShotgunTransitions = _animSys.GetTransitionConfig(true, 2).Clone();
-            data.dualRifleTransitions = _animSys.GetTransitionConfig(true, 3).Clone();
+            data.twoHandPistolTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(false, 1));
+            data.twoHandShotgunTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(false, 2));
+            data.twoHandRifleTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(false, 3));
+            data.dualPistolTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(true, 1));
+            data.dualShotgunTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(true, 2));
+            data.dualRifleTransitions = CloneSyncedTransition(_animSys.GetTransitionConfig(true, 3));
 
             data.hasDualSettings = true;
             data.enableIndependentDualWeaponClips = _animSys.enableIndependentDualWeaponClips;
             data.hideArmsInDualRifle = _animSys.hideArmsInDualRifle;
             data.dualWieldBlendDuration = _animSys.dualWieldBlendDuration;
+            data.dualReloadUnequipSpeedMultiplier = _animSys.dualReloadUnequipSpeedMultiplier;
+            data.dualReloadEquipSpeedMultiplier = _animSys.dualReloadEquipSpeedMultiplier;
+            data.dualReloadModeBlendDuration = _animSys.dualReloadModeBlendDuration;
             data.dualRightHandSpeedMultiplier = _animSys.dualRightHandSpeedMultiplier;
             data.dualLeftHandSpeedMultiplier = _animSys.dualLeftHandSpeedMultiplier;
 
@@ -347,7 +356,10 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.dualPistolRunPhaseBlendDuration = dp.runPhaseBlendDuration;
             data.dualPistolFireAnimSpeed = dp.fireAnimSpeed;
             data.dualPistolReloadAnimSpeed = dp.reloadAnimSpeed;
+            data.hasDualPistolReloadHold = true;
+            data.dualPistolReloadHoldDuration = dp.reloadBottomHoldDuration;
             data.dualPistolEquipAnimSpeed = dp.equipAnimSpeed;
+            data.dualPistolUnequipAnimSpeed = dp.unequipAnimSpeed;
 
             var ds = _animSys.GetDualWeaponSpeeds(2);
             data.dualShotgunIdleSpeed = ds.idleSpeed;
@@ -359,6 +371,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.dualShotgunFireAnimSpeed = ds.fireAnimSpeed;
             data.dualShotgunReloadAnimSpeed = ds.reloadAnimSpeed;
             data.dualShotgunEquipAnimSpeed = ds.equipAnimSpeed;
+            data.dualShotgunUnequipAnimSpeed = ds.unequipAnimSpeed;
 
             var dr = _animSys.GetDualWeaponSpeeds(3);
             data.dualRifleIdleSpeed = dr.idleSpeed;
@@ -370,6 +383,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.dualRifleFireAnimSpeed = dr.fireAnimSpeed;
             data.dualRifleReloadAnimSpeed = dr.reloadAnimSpeed;
             data.dualRifleEquipAnimSpeed = dr.equipAnimSpeed;
+            data.dualRifleUnequipAnimSpeed = dr.unequipAnimSpeed;
         }
         if (_player != null)
         {
@@ -403,6 +417,15 @@ public class RifleAnimationTweakUI : MonoBehaviour
         return JsonUtility.ToJson(data);
     }
 
+    private static WeaponAnimationSystem.WeaponTransitionConfig CloneSyncedTransition(WeaponAnimationSystem.WeaponTransitionConfig src)
+    {
+        WeaponAnimationSystem.WeaponTransitionConfig copy = src.Clone();
+        copy.hasReloadStateTransitions = true;
+        copy.reloadFadeIn = copy.reloadFromIdleFadeIn;
+        copy.reloadFadeOut = copy.reloadToIdleFadeOut;
+        return copy;
+    }
+
     private static WeaponAnimationSystem.WeaponTransitionConfig SanitizeTransitionConfig(
         WeaponAnimationSystem.WeaponTransitionConfig incoming,
         WeaponAnimationSystem.WeaponTransitionConfig fallback)
@@ -417,6 +440,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
         c.runTransition = c.runTransition > 0.005f ? Mathf.Clamp(c.runTransition, 0.01f, 0.50f) : fallback.runTransition;
         c.fireFadeIn = Mathf.Clamp(c.fireFadeIn, 0f, 0.25f);
         c.fireFadeOut = Mathf.Clamp(c.fireFadeOut, 0f, 0.40f);
+        c.generalSmoothness = incoming.generalSmoothness > 0.005f
+            ? Mathf.Clamp(incoming.generalSmoothness, 0.01f, 0.40f)
+            : c.idleTransition;
         c.reloadFadeIn = Mathf.Clamp(c.reloadFadeIn, 0f, 0.30f);
         c.reloadFadeOut = Mathf.Clamp(c.reloadFadeOut, 0f, 0.40f);
         c.equipFadeIn = Mathf.Clamp(c.equipFadeIn, 0f, 0.30f);
@@ -424,6 +450,36 @@ public class RifleAnimationTweakUI : MonoBehaviour
         c.unequipFadeIn = Mathf.Clamp(c.unequipFadeIn, 0f, 0.30f);
         c.unequipFadeOut = Mathf.Clamp(c.unequipFadeOut, 0f, 0.30f);
         c.interruptFadeOut = c.interruptFadeOut > 0.005f ? Mathf.Clamp(c.interruptFadeOut, 0.01f, 0.30f) : fallback.interruptFadeOut;
+        if (!incoming.hasReloadStateTransitions)
+        {
+            float baseIn = Mathf.Clamp(c.reloadFadeIn, 0f, 0.40f);
+            float baseOut = Mathf.Clamp(c.reloadFadeOut, 0f, 0.40f);
+            float baseInt = c.interruptFadeOut > 0.005f ? Mathf.Clamp(c.interruptFadeOut, 0.01f, 0.40f) : fallback.reloadInterruptFadeOut;
+            c.reloadFromIdleFadeIn = baseIn;
+            c.reloadFromWalkFadeIn = baseIn;
+            c.reloadFromRunFadeIn = Mathf.Max(baseIn, fallback.reloadFromRunFadeIn);
+            c.reloadFromFireFadeIn = baseIn;
+            c.reloadToIdleFadeOut = baseOut;
+            c.reloadToWalkFadeOut = baseOut;
+            c.reloadToRunFadeOut = baseOut;
+            c.reloadInterruptFadeOut = baseInt;
+            c.hasReloadStateTransitions = true;
+        }
+        else
+        {
+            c.reloadFromIdleFadeIn = Mathf.Clamp(c.reloadFromIdleFadeIn, 0f, 0.40f);
+            c.reloadFromWalkFadeIn = Mathf.Clamp(c.reloadFromWalkFadeIn, 0f, 0.40f);
+            c.reloadFromRunFadeIn = Mathf.Clamp(c.reloadFromRunFadeIn, 0f, 0.40f);
+            c.reloadFromFireFadeIn = Mathf.Clamp(c.reloadFromFireFadeIn, 0f, 0.40f);
+            c.reloadToIdleFadeOut = Mathf.Clamp(c.reloadToIdleFadeOut, 0f, 0.40f);
+            c.reloadToWalkFadeOut = Mathf.Clamp(c.reloadToWalkFadeOut, 0f, 0.40f);
+            c.reloadToRunFadeOut = Mathf.Clamp(c.reloadToRunFadeOut, 0f, 0.40f);
+            c.reloadInterruptFadeOut = c.reloadInterruptFadeOut > 0.005f
+                ? Mathf.Clamp(c.reloadInterruptFadeOut, 0.01f, 0.40f)
+                : fallback.reloadInterruptFadeOut;
+            c.reloadFadeIn = c.reloadFromIdleFadeIn;
+            c.reloadFadeOut = c.reloadToIdleFadeOut;
+        }
         return c;
     }
 
@@ -538,6 +594,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
             _animSys.SetIndependentDualWeaponClipsEnabled(data.enableIndependentDualWeaponClips);
             _animSys.SetHideArmsInDualRifle(data.hideArmsInDualRifle);
             if (data.dualWieldBlendDuration > 0.01f) _animSys.dualWieldBlendDuration = data.dualWieldBlendDuration;
+            if (data.dualReloadUnequipSpeedMultiplier > 0.01f) _animSys.dualReloadUnequipSpeedMultiplier = data.dualReloadUnequipSpeedMultiplier;
+            if (data.dualReloadEquipSpeedMultiplier > 0.01f) _animSys.dualReloadEquipSpeedMultiplier = data.dualReloadEquipSpeedMultiplier;
+            if (data.dualReloadModeBlendDuration > 0.001f) _animSys.dualReloadModeBlendDuration = data.dualReloadModeBlendDuration;
             if (data.dualRightHandSpeedMultiplier > 0.05f) _animSys.dualRightHandSpeedMultiplier = data.dualRightHandSpeedMultiplier;
             if (data.dualLeftHandSpeedMultiplier > 0.05f) _animSys.dualLeftHandSpeedMultiplier = data.dualLeftHandSpeedMultiplier;
 
@@ -550,7 +609,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.dualPistolRunPhaseBlendDuration > 0.001f) dp.runPhaseBlendDuration = data.dualPistolRunPhaseBlendDuration;
             if (data.dualPistolFireAnimSpeed > 0.01f) dp.fireAnimSpeed = data.dualPistolFireAnimSpeed;
             if (data.dualPistolReloadAnimSpeed > 0.01f) dp.reloadAnimSpeed = data.dualPistolReloadAnimSpeed;
+            if (data.hasDualPistolReloadHold) dp.reloadBottomHoldDuration = Mathf.Clamp(data.dualPistolReloadHoldDuration, 0f, 2.50f);
             if (data.dualPistolEquipAnimSpeed > 0.01f) dp.equipAnimSpeed = data.dualPistolEquipAnimSpeed;
+            if (data.dualPistolUnequipAnimSpeed > 0.01f) dp.unequipAnimSpeed = data.dualPistolUnequipAnimSpeed;
 
             var ds = _animSys.GetDualWeaponSpeeds(2);
             if (data.dualShotgunIdleSpeed > 0.01f) ds.idleSpeed = data.dualShotgunIdleSpeed;
@@ -562,6 +623,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.dualShotgunFireAnimSpeed > 0.01f) ds.fireAnimSpeed = data.dualShotgunFireAnimSpeed;
             if (data.dualShotgunReloadAnimSpeed > 0.01f) ds.reloadAnimSpeed = data.dualShotgunReloadAnimSpeed;
             if (data.dualShotgunEquipAnimSpeed > 0.01f) ds.equipAnimSpeed = data.dualShotgunEquipAnimSpeed;
+            if (data.dualShotgunUnequipAnimSpeed > 0.01f) ds.unequipAnimSpeed = data.dualShotgunUnequipAnimSpeed;
 
             var dr = _animSys.GetDualWeaponSpeeds(3);
             if (data.dualRifleIdleSpeed > 0.01f) dr.idleSpeed = data.dualRifleIdleSpeed;
@@ -573,6 +635,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.dualRifleFireAnimSpeed > 0.01f) dr.fireAnimSpeed = data.dualRifleFireAnimSpeed;
             if (data.dualRifleReloadAnimSpeed > 0.01f) dr.reloadAnimSpeed = data.dualRifleReloadAnimSpeed;
             if (data.dualRifleEquipAnimSpeed > 0.01f) dr.equipAnimSpeed = data.dualRifleEquipAnimSpeed;
+            if (data.dualRifleUnequipAnimSpeed > 0.01f) dr.unequipAnimSpeed = data.dualRifleUnequipAnimSpeed;
 
             if (data.hasTransitionConfigs)
             {
@@ -701,10 +764,14 @@ public class RifleAnimationTweakUI : MonoBehaviour
             _animSys.SetIndependentDualWeaponClipsEnabled(true);
             _animSys.SetHideArmsInDualRifle(false);
             _animSys.dualWieldBlendDuration = 0.14f;
+            _animSys.dualReloadUnequipSpeedMultiplier = 1.65f;
+            _animSys.dualReloadEquipSpeedMultiplier = 1.65f;
+            _animSys.dualReloadModeBlendDuration = 0.09f;
             _animSys.dualRightHandSpeedMultiplier = 1.0f;
             _animSys.dualLeftHandSpeedMultiplier = 1.0f;
 
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(1), 1.0f);
+            _animSys.GetDualWeaponSpeeds(1).reloadBottomHoldDuration = 0.55f;
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(2), 1.0f);
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(3), 0.65f);
         }
@@ -731,6 +798,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
         cfg.fireAnimSpeed = fireSpeed;
         cfg.reloadAnimSpeed = 1.0f;
         cfg.equipAnimSpeed = 1.0f;
+        cfg.unequipAnimSpeed = 1.0f;
     }
 
     public void ResetActiveWeaponDefaults()
@@ -789,11 +857,6 @@ public class RifleAnimationTweakUI : MonoBehaviour
 
     private void DrawTweakWindow(int windowID)
     {
-        if (Event.current.type == EventType.Layout && _pendingToggleTransitions)
-        {
-            _expandTransitions = !_expandTransitions;
-            _pendingToggleTransitions = false;
-        }
         CacheReferences();
         GUILayout.Space(4);
 
@@ -962,7 +1025,6 @@ public class RifleAnimationTweakUI : MonoBehaviour
         DrawSlider("2. Koşu (Running) Hızı", ref _animSys.rifleRunSpeed, 0.10f, 3.00f, "F2", "x");
         float afterDur = _animSys.GetRifleAfterClipLength() / Mathf.Max(0.05f, _animSys.rifleRunAfterSpeed);
         DrawSlider($"3. Çıkış (After) [{afterDur:F2}s]", ref _animSys.rifleRunAfterSpeed, 0.10f, 3.00f, "F2", "x");
-        DrawSlider("Koşu Geçiş Yumuşaklığı", ref _animSys.rifleRunPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
 
         GUILayout.Space(8);
 
@@ -1081,7 +1143,6 @@ public class RifleAnimationTweakUI : MonoBehaviour
         DrawSlider("2. Koşu (Running) Hızı", ref _animSys.shotgunRunSpeed, 0.10f, 3.00f, "F2", "x");
         float afterDur = _animSys.GetShotgunAfterClipLength() / Mathf.Max(0.05f, _animSys.shotgunRunAfterSpeed);
         DrawSlider($"3. Çıkış (After) [{afterDur:F2}s]", ref _animSys.shotgunRunAfterSpeed, 0.10f, 3.00f, "F2", "x");
-        DrawSlider("Koşu Geçiş Yumuşaklığı", ref _animSys.shotgunRunPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
 
         GUILayout.Space(8);
 
@@ -1209,7 +1270,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
         DrawSlider($"Silah Çekme (Equip) [{equipDur:F2}s]", ref _animSys.pistolEquipAnimSpeed, 0.10f, 3.00f, "F2", "x");
 
         float unequipDur = _animSys.GetPistolUnequipClipLength() / Mathf.Max(0.05f, _animSys.pistolUnequipAnimSpeed);
-        DrawSlider($"Silah Bırakma (Unequip) [{unequipDur:F2}s]", ref _animSys.pistolUnequipAnimSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider($"Silah Bırakma (Unequip) [{unequipDur:F2}s]", ref _animSys.pistolUnequipAnimSpeed, 0.10f, 6.00f, "F2", "x");
 
         DrawTransitionControls(_animSys.GetTransitionConfig(false, 1), showUnequip: true);
 
@@ -1355,6 +1416,12 @@ public class RifleAnimationTweakUI : MonoBehaviour
         DrawSlider("Sol El Genel Hız Çarpanı", ref _animSys.dualLeftHandSpeedMultiplier, 0.50f, 2.00f, "F2", "x");
         DrawSlider("Sağ El Genel Hız Çarpanı", ref _animSys.dualRightHandSpeedMultiplier, 0.50f, 2.00f, "F2", "x");
 
+        GUILayout.Space(6);
+        GUILayout.Label("<b>=== 🔄 ÇİFT EL RELOAD (2 ELLİ GEÇİŞ) ===</b>");
+        DrawSlider("Reload Diğer Silahı İndirme (Unequip) Hızı", ref _animSys.dualReloadUnequipSpeedMultiplier, 0.50f, 4.00f, "F2", "x");
+        DrawSlider("Reload Diğer Silahı Kaldırma (Equip) Hızı", ref _animSys.dualReloadEquipSpeedMultiplier, 0.50f, 4.00f, "F2", "x");
+        DrawSlider("Reload 2 Elli Geçiş Yumuşaklığı", ref _animSys.dualReloadModeBlendDuration, 0.02f, 0.30f, "F2", "s");
+
         GUILayout.Space(8);
         GUILayout.Label("<b>=== 🎛️ ÇİFT EL SİLAH HIZLARI ===</b>");
         GUILayout.BeginHorizontal();
@@ -1388,13 +1455,12 @@ public class RifleAnimationTweakUI : MonoBehaviour
             float afterDur = afterLen / Mathf.Max(0.05f, cfg.runAfterSpeed);
             DrawSlider($"Dual 3. Çıkış (After) [{afterDur:F2}s]", ref cfg.runAfterSpeed, 0.10f, 3.00f, "F2", "x");
         }
-        DrawSlider("Dual Koşu Geçiş Yumuşaklığı", ref cfg.runPhaseBlendDuration, 0.01f, 0.25f, "F3", "s");
 
         GUILayout.Space(6);
         GUILayout.Label("<b>--- 💥 ATEŞ, RELOAD & ÇEKME ---</b>");
         float fireLen = _animSys.GetDualClipLength(refLeft, gunId, "fire");
         float fireDur = fireLen / Mathf.Max(0.05f, cfg.fireAnimSpeed);
-        DrawSlider($"Dual Ateş Anim Hızı [{fireDur:F2}s]", ref cfg.fireAnimSpeed, 0.10f, 3.00f, "F2", "x");
+        DrawSlider($"Dual Ateş Anim Hızı [{fireDur:F2}s]", ref cfg.fireAnimSpeed, 0.10f, 6.00f, "F2", "x");
 
         if (_player != null)
         {
@@ -1414,30 +1480,11 @@ public class RifleAnimationTweakUI : MonoBehaviour
             }
         }
 
-        float reloadLen = _animSys.GetDualClipLength(refLeft, gunId, "reload");
-        float prevRelSpd = cfg.reloadAnimSpeed;
-        float calcRelDur = reloadLen / Mathf.Max(0.05f, cfg.reloadAnimSpeed);
-        DrawSlider($"Dual Reload Anim Hızı [{calcRelDur:F2}s]", ref cfg.reloadAnimSpeed, 0.10f, 3.00f, "F2", "x");
-        bool relSpdChanged = !Mathf.Approximately(prevRelSpd, cfg.reloadAnimSpeed);
-        if (relSpdChanged && _player != null)
-        {
-            SetDualReloadDurationForGun(gunId, calcRelDur);
-        }
-        if (_player != null)
-        {
-            float lockDur = _player.GetDualReloadDuration(gunId);
-            float prevLockDur = lockDur;
-            DrawSlider("Dual Reload Süre Kilidi (Sn)", ref lockDur, 0.25f, 4.00f, "F2", "s");
-            if (!relSpdChanged && !Mathf.Approximately(prevLockDur, lockDur))
-            {
-                SetDualReloadDurationForGun(gunId, lockDur);
-                cfg.reloadAnimSpeed = Mathf.Clamp(reloadLen / Mathf.Max(0.10f, lockDur), 0.10f, 3.00f);
-            }
-        }
+        GUILayout.Label("<size=11><i>Reload hız/süreleri artık 2 elli silah sekmelerinden (Tabanca / Pompalı / AK-74) alınır.</i></size>");
+        DrawSlider("Dual Silah Çekme (Equip) Hızı", ref cfg.equipAnimSpeed, 0.10f, 5.00f, "F2", "x");
+        DrawSlider("Dual Silah İndirme (Unequip) Hızı", ref cfg.unequipAnimSpeed, 0.10f, 6.00f, "F2", "x");
 
-        DrawSlider("Dual Silah Çekme (Equip) Hızı", ref cfg.equipAnimSpeed, 0.10f, 3.00f, "F2", "x");
-
-        DrawTransitionControls(_animSys.GetTransitionConfig(true, gunId), showUnequip: false);
+        DrawTransitionControls(_animSys.GetTransitionConfig(true, gunId), showUnequip: true);
 
         GUILayout.Space(8);
         GUILayout.Label("<b>=== 🧪 HIZLI TEST (SAĞ / SOL / İKİSİ) ===</b>");
@@ -1464,21 +1511,20 @@ public class RifleAnimationTweakUI : MonoBehaviour
 
         GUILayout.BeginHorizontal();
         GUI.color = new Color(0.45f, 0.85f, 1f);
-        float testReloadDur = _player != null ? _player.GetDualReloadDuration(gunId) : (reloadLen / Mathf.Max(0.05f, cfg.reloadAnimSpeed));
-        if (GUILayout.Button("🔄 Sol Reload"))
+        if (GUILayout.Button("🔄 Sol Reload (2H)"))
         {
             EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: false);
-            _animSys.PlayDualReloadWithDuration(false, true, testReloadDur);
+            _player?.TriggerDualTwoHandReloadForTest(reloadRight: false, reloadLeft: true);
         }
-        if (GUILayout.Button("🔄 Sağ Reload"))
+        if (GUILayout.Button("🔄 Sağ Reload (2H)"))
         {
             EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
-            _animSys.PlayDualReloadWithDuration(true, false, testReloadDur);
+            _player?.TriggerDualTwoHandReloadForTest(reloadRight: true, reloadLeft: false);
         }
-        if (GUILayout.Button("🔄 İkisi Reload"))
+        if (GUILayout.Button("🔄 İkisi Reload (2H)"))
         {
             EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: true);
-            _animSys.PlayDualReloadWithDuration(true, true, testReloadDur);
+            _player?.TriggerDualTwoHandReloadForTest(reloadRight: true, reloadLeft: true);
         }
         GUI.color = Color.white;
         GUILayout.EndHorizontal();
@@ -1495,6 +1541,20 @@ public class RifleAnimationTweakUI : MonoBehaviour
             EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
             _animSys.PlayDualEquip(false);
         }
+        if (GUILayout.Button("📥 Sol Bırak"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: true, needRight: false);
+            _animSys.PlayDualHandUnequip(true);
+        }
+        if (GUILayout.Button("📥 Sağ Bırak"))
+        {
+            EnsureDualSubWeaponEquipped(gunId, needLeft: false, needRight: true);
+            _animSys.PlayDualHandUnequip(false);
+        }
+        GUI.color = Color.white;
+        GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
         GUI.color = new Color(0.55f, 0.95f, 0.55f);
         if (GUILayout.Button("📦 Mermi Doldur"))
         {
@@ -1507,29 +1567,6 @@ public class RifleAnimationTweakUI : MonoBehaviour
         }
         GUI.color = Color.white;
         GUILayout.EndHorizontal();
-
-        if (gunId == 2)
-        {
-            GUILayout.BeginHorizontal();
-            GUI.color = new Color(0.35f, 0.95f, 0.85f);
-            if (GUILayout.Button("🔄 Sol Prep"))
-            {
-                EnsureDualSubWeaponEquipped(2, needLeft: true, needRight: false);
-                _animSys.PlayDualShotgunPrep(true, false);
-            }
-            if (GUILayout.Button("🔄 Sağ PrepBefore"))
-            {
-                EnsureDualSubWeaponEquipped(2, needLeft: false, needRight: true);
-                _animSys.PlayDualShotgunPrep(false, false);
-            }
-            if (GUILayout.Button("🔄 Sağ PrepAfter"))
-            {
-                EnsureDualSubWeaponEquipped(2, needLeft: false, needRight: true);
-                _animSys.PlayDualShotgunPrep(false, true);
-            }
-            GUI.color = Color.white;
-            GUILayout.EndHorizontal();
-        }
     }
 
     private void DrawDualHandSelectorRow(string label, bool isLeftHand)
@@ -1589,35 +1626,43 @@ public class RifleAnimationTweakUI : MonoBehaviour
     private void DrawTransitionControls(WeaponAnimationSystem.WeaponTransitionConfig tr, bool showUnequip)
     {
         if (tr == null) return;
-
-        GUILayout.Space(8);
-        string arrow = _expandTransitions ? "▼" : "▶";
-        GUI.color = new Color(0.55f, 0.88f, 1f);
-        if (GUILayout.Button($"{arrow} 🌊 GEÇİŞ YUMUŞAKLIĞI (STATE CROSSFADE)", GUILayout.Height(24)))
+        GUILayout.Space(6);
+        float val = tr.GetUnifiedSmoothness();
+        float prev = val;
+        DrawSlider("🌊 Animasyon Geçiş Yumuşaklığı", ref val, 0.01f, 0.40f, "F3", "s");
+        if (!Mathf.Approximately(prev, val))
         {
-            _pendingToggleTransitions = true;
+            tr.ApplyUnifiedSmoothness(val);
+            if (_animSys != null)
+            {
+                float runPhase = Mathf.Clamp(val * 0.35f, 0.01f, 0.25f);
+                if (tr == _animSys.GetTransitionConfig(false, 1))
+                {
+                    _animSys.pistolRunTransitionDuration = tr.runTransition;
+                    _animSys.pistolEquipFadeOutDuration = tr.equipFadeOut;
+                }
+                else if (tr == _animSys.GetTransitionConfig(false, 2))
+                {
+                    _animSys.shotgunRunPhaseBlendDuration = runPhase;
+                }
+                else if (tr == _animSys.GetTransitionConfig(false, 3))
+                {
+                    _animSys.rifleRunPhaseBlendDuration = runPhase;
+                }
+                else if (tr == _animSys.GetTransitionConfig(true, 1))
+                {
+                    _animSys.GetDualWeaponSpeeds(1).runPhaseBlendDuration = runPhase;
+                }
+                else if (tr == _animSys.GetTransitionConfig(true, 2))
+                {
+                    _animSys.GetDualWeaponSpeeds(2).runPhaseBlendDuration = runPhase;
+                }
+                else if (tr == _animSys.GetTransitionConfig(true, 3))
+                {
+                    _animSys.GetDualWeaponSpeeds(3).runPhaseBlendDuration = runPhase;
+                }
+            }
         }
-        GUI.color = Color.white;
-
-        if (!_expandTransitions) return;
-
-        GUILayout.BeginVertical("box");
-        DrawSlider("Idle'a Geçiş", ref tr.idleTransition, 0.01f, 0.50f, "F3", "s");
-        DrawSlider("Yürümeye Geçiş (Walk)", ref tr.walkTransition, 0.01f, 0.50f, "F3", "s");
-        DrawSlider("Koşuya Geçiş (Run)", ref tr.runTransition, 0.01f, 0.50f, "F3", "s");
-        DrawSlider("Ateş Girişi (→ Fire)", ref tr.fireFadeIn, 0.00f, 0.25f, "F3", "s");
-        DrawSlider("Ateş Çıkışı (Fire → Sonraki)", ref tr.fireFadeOut, 0.00f, 0.40f, "F3", "s");
-        DrawSlider("Reload Girişi (→ Reload)", ref tr.reloadFadeIn, 0.00f, 0.30f, "F3", "s");
-        DrawSlider("Reload Çıkışı (Reload → Sonraki)", ref tr.reloadFadeOut, 0.00f, 0.40f, "F3", "s");
-        DrawSlider("Equip Girişi (→ Equip)", ref tr.equipFadeIn, 0.00f, 0.30f, "F3", "s");
-        DrawSlider("Equip Çıkışı (Equip → Sonraki)", ref tr.equipFadeOut, 0.00f, 0.45f, "F3", "s");
-        if (showUnequip)
-        {
-            DrawSlider("Unequip Girişi", ref tr.unequipFadeIn, 0.00f, 0.30f, "F3", "s");
-            DrawSlider("Unequip Çıkışı", ref tr.unequipFadeOut, 0.00f, 0.30f, "F3", "s");
-        }
-        DrawSlider("Kesme (Interrupt) Çıkışı", ref tr.interruptFadeOut, 0.01f, 0.30f, "F3", "s");
-        GUILayout.EndVertical();
     }
 
     private static void DrawSlider(string label, ref float val, float min, float max, string format = "F2", string suffix = "")

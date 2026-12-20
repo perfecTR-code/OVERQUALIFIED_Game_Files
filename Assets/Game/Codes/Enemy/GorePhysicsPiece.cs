@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 /// <summary>
 /// Kopan uzuv, kemik ve et parcalarina gorunume tam oturan BoxCollider + yuksek surtunmeli
@@ -8,17 +9,34 @@ using UnityEngine;
 [DisallowMultipleComponent]
 public class GorePhysicsPiece : MonoBehaviour
 {
+    public const int MaxActivePieces = 40;
+
     private static readonly List<GorePhysicsPiece> _activePieces = new List<GorePhysicsPiece>(64);
     private static PhysicsMaterial _sharedGorePhysMat;
 
     private Rigidbody _rb;
     private bool _isStaticFloorHeap;
+    private bool _downgradedToDiscrete;
+    private bool _isFrozen;
+    private float _aliveElapsed;
+    private float _settleElapsed;
+    private float _checkTimer;
 
     private void OnEnable()
     {
         if (!_activePieces.Contains(this))
         {
             _activePieces.Add(this);
+        }
+
+        while (_activePieces.Count > MaxActivePieces)
+        {
+            GorePhysicsPiece oldest = _activePieces[0];
+            _activePieces.RemoveAt(0);
+            if (oldest != null && oldest != this && oldest.gameObject != null)
+            {
+                Destroy(oldest.gameObject);
+            }
         }
     }
 
@@ -83,28 +101,109 @@ public class GorePhysicsPiece : MonoBehaviour
             rb.useGravity = true;
             rb.isKinematic = false;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
-            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
         }
         else if (rb != null)
         {
             rb.isKinematic = true;
+            rb.interpolation = RigidbodyInterpolation.None;
+        }
+
+        // Kucuk et/kemik parcalarinda dinamik golge dokmeyi kapatarak GPU yukunu azalt
+        if (mass < 1.5f || localBounds.size.magnitude < 0.45f)
+        {
+            Renderer[] pieceRenderers = root.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < pieceRenderers.Length; i++)
+            {
+                if (pieceRenderers[i] != null)
+                {
+                    pieceRenderers[i].shadowCastingMode = ShadowCastingMode.Off;
+                }
+            }
         }
 
         GorePhysicsPiece piece = root.GetComponent<GorePhysicsPiece>();
         if (piece == null) piece = root.AddComponent<GorePhysicsPiece>();
         piece._rb = rb;
         piece._isStaticFloorHeap = isStaticFloorHeap;
+        piece._downgradedToDiscrete = isStaticFloorHeap;
+        piece._isFrozen = isStaticFloorHeap;
+        piece._aliveElapsed = 0f;
+        piece._settleElapsed = 0f;
+        piece._checkTimer = 0f;
+        if (isStaticFloorHeap)
+        {
+            piece.enabled = false;
+        }
 
         IgnorePlayerCollisionsForCollider(bc, playerCollidersToIgnore);
         return piece;
+    }
+
+    private void Update()
+    {
+        if (_isStaticFloorHeap || _isFrozen || _rb == null || Time.timeScale <= 0.0001f)
+            return;
+
+        float dt = Time.deltaTime;
+        _aliveElapsed += dt;
+        _checkTimer += dt;
+        if (_checkTimer < 0.15f)
+            return;
+
+        float stepDt = _checkTimer;
+        _checkTimer = 0f;
+
+        if (!_downgradedToDiscrete && !_rb.isKinematic && (_aliveElapsed >= 0.55f || _rb.linearVelocity.sqrMagnitude < 1.44f))
+        {
+            _rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+            _rb.interpolation = RigidbodyInterpolation.None;
+            _downgradedToDiscrete = true;
+        }
+
+        bool settled = _rb.IsSleeping()
+            || (_rb.linearVelocity.sqrMagnitude <= 0.015f && _rb.angularVelocity.sqrMagnitude <= 0.06f);
+        if (settled)
+        {
+            _settleElapsed += stepDt;
+        }
+        else
+        {
+            _settleElapsed = 0f;
+        }
+
+        if (_settleElapsed >= 1.1f || _aliveElapsed >= 4.5f)
+        {
+            if (!_rb.isKinematic)
+            {
+                _rb.linearVelocity = Vector3.zero;
+                _rb.angularVelocity = Vector3.zero;
+            }
+            _rb.isKinematic = true;
+            _rb.interpolation = RigidbodyInterpolation.None;
+            _rb.Sleep();
+            _isFrozen = true;
+            enabled = false;
+        }
     }
 
     public void OnBulletHit(Vector3 hitPoint, Vector3 hitNormal, Vector3 rayDir, int weaponId)
     {
         Vector3 safeDir = rayDir.sqrMagnitude > 0.001f ? rayDir.normalized : Vector3.forward;
 
-        if (!_isStaticFloorHeap && _rb != null && !_rb.isKinematic)
+        if (!_isStaticFloorHeap && _rb != null)
         {
+            if (_isFrozen || _rb.isKinematic)
+            {
+                _rb.isKinematic = false;
+                _rb.collisionDetectionMode = CollisionDetectionMode.Discrete;
+                _isFrozen = false;
+                _downgradedToDiscrete = true;
+                _aliveElapsed = 0.6f;
+                _settleElapsed = 0f;
+                _checkTimer = 0f;
+                enabled = true;
+            }
             _rb.WakeUp();
             float kick = weaponId == 2 ? 7.5f : (weaponId == 3 ? 4.8f : 3.4f);
             Vector3 impulse = (safeDir + Vector3.up * 0.25f).normalized * kick;

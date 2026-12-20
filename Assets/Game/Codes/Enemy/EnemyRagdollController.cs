@@ -127,12 +127,41 @@ public class EnemyRagdollController : MonoBehaviour
     [Range(0.4f, 2.0f)]
     public float agonyCrawlAnimSpeed = 1.0f;
 
+    [Header("=== ÖLÜ CESET OPTİMİZASYONU (FREEZE & BAKE) ===")]
+    [Tooltip("Yere yerleşen ölü ragdoll'ları dondurup fizik/animasyon maliyetini sıfırlar")]
+    public bool enableCorpseFreeze = true;
+
+    [Tooltip("Kemikler durduktan sonra dondurma gecikmesi (sn)")]
+    [Range(0.5f, 8.0f)]
+    public float corpseFreezeSettleDelay = 2.6f;
+
+    [Tooltip("Dondurma için maksimum kemik hızı (m/s)")]
+    public float corpseFreezeSpeedThreshold = 0.10f;
+
+    [Tooltip("Donan cesette gölge dökümünü kapatarak GPU gölge yükünü azalt (model değişmez)")]
+    public bool disableShadowsOnFrozenCorpse = true;
+
     public RagdollState State => _state;
     public bool HasRagdollSetup => boneLinks != null && boneLinks.Length > 0 && ragdollBodies != null && ragdollBodies.Length > 0 && hipsBone != null;
     public bool IsRagdolledOrRecovering => _state != RagdollState.Animated;
     public bool IsDownedInRagdoll => _state == RagdollState.RagdollKnockdown;
     public bool IsDeadRagdoll => _state == RagdollState.RagdollDead || _state == RagdollState.BlendingToAgonyCrawl || _state == RagdollState.AgonyCrawling;
     public bool IsInAgonyCrawl => _state == RagdollState.BlendingToAgonyCrawl || _state == RagdollState.AgonyCrawling;
+    public bool IsCorpseFrozen => _corpseFrozen;
+
+    private struct FrozenSmrState
+    {
+        public SkinnedMeshRenderer smr;
+        public bool prevUpdateWhenOffscreen;
+        public bool prevSkinnedMotionVectors;
+        public UnityEngine.Rendering.ShadowCastingMode prevShadowMode;
+    }
+
+    private bool _corpseFrozen = false;
+    private float _deadFreezeSettleTimer = 0f;
+    private float _deadFreezeCheckTimer = 0f;
+    private float _deadFreezeSafetyTimer = 0f;
+    private readonly List<FrozenSmrState> _frozenSmrStates = new List<FrozenSmrState>(8);
 
     private RagdollState _state = RagdollState.Animated;
 
@@ -832,6 +861,11 @@ public class EnemyRagdollController : MonoBehaviour
     {
         if (!HasRagdollSetup) return;
 
+        if (_state == RagdollState.RagdollDead && _corpseFrozen)
+        {
+            WakeFrozenCorpse();
+        }
+
         if (_state == RagdollState.BlendingToAgonyCrawl || _state == RagdollState.AgonyCrawling)
         {
             CollapseAgonyCrawlToRagdoll();
@@ -1448,6 +1482,45 @@ public class EnemyRagdollController : MonoBehaviour
                 {
                     BeginBlendToAgonyCrawl();
                 }
+                return;
+            }
+
+            if (enableCorpseFreeze && !_corpseFrozen && !_agonyActive)
+            {
+                _deadFreezeSafetyTimer += Time.deltaTime;
+                _deadFreezeCheckTimer += Time.deltaTime;
+                if (_deadFreezeCheckTimer >= 0.20f || _deadFreezeSafetyTimer >= 7.5f)
+                {
+                    float dtCheck = _deadFreezeCheckTimer;
+                    _deadFreezeCheckTimer = 0f;
+
+                    bool forceFreeze = _deadFreezeSafetyTimer >= 7.5f;
+                    float maxSpeedSq = 0f;
+                    if (!forceFreeze && ragdollBodies != null)
+                    {
+                        for (int i = 0; i < ragdollBodies.Length; i++)
+                        {
+                            Rigidbody rb = ragdollBodies[i];
+                            if (rb == null || rb.isKinematic) continue;
+                            float spSq = rb.linearVelocity.sqrMagnitude;
+                            if (spSq > maxSpeedSq) maxSpeedSq = spSq;
+                        }
+                    }
+
+                    float threshSq = corpseFreezeSpeedThreshold * corpseFreezeSpeedThreshold;
+                    if (forceFreeze || maxSpeedSq <= threshSq)
+                    {
+                        _deadFreezeSettleTimer += dtCheck;
+                        if (forceFreeze || _deadFreezeSettleTimer >= corpseFreezeSettleDelay)
+                        {
+                            FreezeDeadCorpse();
+                        }
+                    }
+                    else
+                    {
+                        _deadFreezeSettleTimer = 0f;
+                    }
+                }
             }
             return;
         }
@@ -1953,5 +2026,94 @@ public class EnemyRagdollController : MonoBehaviour
             return transform.position.y;
         }
         return Mathf.Clamp(bestY, worldPos.y - 1.2f, worldPos.y + 0.35f);
+    }
+
+    private void FreezeDeadCorpse()
+    {
+        if (_corpseFrozen || _state != RagdollState.RagdollDead) return;
+
+        if (_gore == null) _gore = GetComponent<EnemyGoreSystem>();
+        if (_gore != null) _gore.ApplyShrunkenBonesImmediate();
+        ApplyRagdollToVisual();
+
+        if (ragdollBodies != null)
+        {
+            for (int i = 0; i < ragdollBodies.Length; i++)
+            {
+                Rigidbody rb = ragdollBodies[i];
+                if (rb == null) continue;
+                if (!rb.isKinematic)
+                {
+                    rb.linearVelocity = Vector3.zero;
+                    rb.angularVelocity = Vector3.zero;
+                }
+                rb.isKinematic = true;
+                rb.interpolation = RigidbodyInterpolation.None;
+                rb.Sleep();
+            }
+        }
+
+        OptimizeFrozenCorpseRenderers();
+
+        if (targetAnimator != null) targetAnimator.enabled = false;
+        if (_ai != null) _ai.enabled = false;
+
+        _corpseFrozen = true;
+        enabled = false;
+    }
+
+    public void WakeFrozenCorpse()
+    {
+        if (!_corpseFrozen) return;
+
+        RestoreFrozenCorpseRenderers();
+
+        _corpseFrozen = false;
+        _deadFreezeSettleTimer = 0f;
+        _deadFreezeCheckTimer = 0f;
+        _deadFreezeSafetyTimer = 0f;
+
+        enabled = true;
+        SetRagdollPhysicsActive(true, disableRaycasts: false, preserveExistingVelocities: false);
+    }
+
+    private void OptimizeFrozenCorpseRenderers()
+    {
+        RestoreFrozenCorpseRenderers();
+        Transform searchRoot = visualRoot != null ? visualRoot : transform;
+        SkinnedMeshRenderer[] smrs = searchRoot.GetComponentsInChildren<SkinnedMeshRenderer>(false);
+        for (int i = 0; i < smrs.Length; i++)
+        {
+            SkinnedMeshRenderer smr = smrs[i];
+            if (smr == null || !smr.enabled) continue;
+
+            _frozenSmrStates.Add(new FrozenSmrState
+            {
+                smr = smr,
+                prevUpdateWhenOffscreen = smr.updateWhenOffscreen,
+                prevSkinnedMotionVectors = smr.skinnedMotionVectors,
+                prevShadowMode = smr.shadowCastingMode
+            });
+
+            smr.updateWhenOffscreen = false;
+            smr.skinnedMotionVectors = false;
+            if (disableShadowsOnFrozenCorpse)
+            {
+                smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+    }
+
+    private void RestoreFrozenCorpseRenderers()
+    {
+        for (int i = 0; i < _frozenSmrStates.Count; i++)
+        {
+            FrozenSmrState st = _frozenSmrStates[i];
+            if (st.smr == null) continue;
+            st.smr.updateWhenOffscreen = st.prevUpdateWhenOffscreen;
+            st.smr.skinnedMotionVectors = st.prevSkinnedMotionVectors;
+            st.smr.shadowCastingMode = st.prevShadowMode;
+        }
+        _frozenSmrStates.Clear();
     }
 }

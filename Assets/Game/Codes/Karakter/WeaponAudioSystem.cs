@@ -92,6 +92,7 @@ public class WeaponAudioSystem : MonoBehaviour
 
     // Durum Değişkenleri
     private Rigidbody _playerRb;
+    private KarakterKontroluDuzeltilmis _moveController;
     private float _nextFootstepTime = 0f;
     private bool _wasGrounded = true;
     private float _lastDryFireTime = 0f;
@@ -120,6 +121,8 @@ public class WeaponAudioSystem : MonoBehaviour
         SetupAudioSources();
         _playerRb = GetComponent<Rigidbody>();
         if (_playerRb == null) _playerRb = GetComponentInParent<Rigidbody>();
+        _moveController = GetComponent<KarakterKontroluDuzeltilmis>();
+        if (_moveController == null) _moveController = GetComponentInParent<KarakterKontroluDuzeltilmis>();
 
 #if UNITY_EDITOR
         AutoBindDefaultClipsIfEmpty();
@@ -425,9 +428,17 @@ public class WeaponAudioSystem : MonoBehaviour
 
         if (!isGrounded || horizontalSpeed < 0.8f) return;
 
-        // Koşma kontrolü
-        bool isSprinting = !PlayerSlideController.IsCrouchingLow && Input.GetKey(KeyCode.LeftShift) && horizontalSpeed > 11f;
-        float interval = isSprinting ? sprintStepInterval : walkStepInterval;
+        // Koşma kontrolü ve gerçek hıza göre adım temposu
+        if (_moveController == null) _moveController = GetComponent<KarakterKontroluDuzeltilmis>() ?? GetComponentInParent<KarakterKontroluDuzeltilmis>();
+        float sprintSpeedThreshold = _moveController != null
+            ? Mathf.Lerp(_moveController.charspeed, _moveController.charspeed * _moveController.sprintMultiplier, 0.22f)
+            : 11f;
+        bool isSprinting = _moveController != null
+            ? (_moveController.IsSprinting && !_moveController.IsSprintSuppressedBySlowSpeed && !_moveController.IsMoveBlockedByWall && horizontalSpeed > sprintSpeedThreshold)
+            : (!PlayerSlideController.IsCrouchingLow && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)) && horizontalSpeed > sprintSpeedThreshold);
+        float tempo = _moveController != null ? Mathf.Clamp(_moveController.LocomotionTempoScale, 0.42f, 1.15f) : 1f;
+        float interval = (isSprinting ? sprintStepInterval : walkStepInterval) / tempo;
+        _nextFootstepTime = Mathf.Min(_nextFootstepTime, Time.time + interval);
 
         if (Time.time >= _nextFootstepTime)
         {

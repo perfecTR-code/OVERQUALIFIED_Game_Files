@@ -9,7 +9,7 @@ using UnityEngine;
 [InitializeOnLoad]
 public static class RebuildAllWeaponAnimations
 {
-    private const string SessionKey = "RebuildTriggered_V36";
+    private const string SessionKey = "RebuildTriggered_V40";
     public static bool IsManualRebuildRunning { get; private set; }
 
     static RebuildAllWeaponAnimations()
@@ -47,6 +47,12 @@ public static class RebuildAllWeaponAnimations
         animSystem.shotgunRunPrep  = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Prep_Fixed.anim") ?? animSystem.shotgunRunPrep;
         animSystem.shotgunRun      = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_Fixed.anim") ?? animSystem.shotgunRun;
         animSystem.shotgunRunAfter = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Shotgun_Run_After_Fixed.anim") ?? animSystem.shotgunRunAfter;
+
+        animSystem.leftDoubleHandPistolReload        = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Pistol_Reload_Fixed.anim") ?? animSystem.leftDoubleHandPistolReload;
+        animSystem.leftDoubleHandRifleReload         = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Rifle_Reload_Fixed.anim") ?? animSystem.leftDoubleHandRifleReload;
+        animSystem.leftDoubleHandShotgunPrepBefore   = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_Before_Fixed.anim") ?? animSystem.leftDoubleHandShotgunPrepBefore;
+        animSystem.leftDoubleHandShotgunReloadInsert = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Reload_Insert_Fixed.anim") ?? animSystem.leftDoubleHandShotgunReloadInsert;
+        animSystem.leftDoubleHandShotgunPrepAfter    = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_After_Fixed.anim") ?? animSystem.leftDoubleHandShotgunPrepAfter;
 
         EditorUtility.SetDirty(animSystem);
         if (animSystem.gameObject.scene.IsValid())
@@ -97,6 +103,11 @@ public static class RebuildAllWeaponAnimations
         animSystem.rifleRun      = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Run_Fixed.anim") ?? animSystem.rifleRun;
         animSystem.rifleRunAfter = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Run_After_Fixed.anim") ?? animSystem.rifleRunAfter;
         animSystem.rifleFire     = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Fire_Fixed.anim") ?? animSystem.rifleFire;
+        animSystem.leftDoubleHandPistolReload        = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Pistol_Reload_Fixed.anim") ?? animSystem.leftDoubleHandPistolReload;
+        animSystem.leftDoubleHandRifleReload         = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Rifle_Reload_Fixed.anim") ?? animSystem.leftDoubleHandRifleReload;
+        animSystem.leftDoubleHandShotgunPrepBefore   = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_Before_Fixed.anim") ?? animSystem.leftDoubleHandShotgunPrepBefore;
+        animSystem.leftDoubleHandShotgunReloadInsert = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Reload_Insert_Fixed.anim") ?? animSystem.leftDoubleHandShotgunReloadInsert;
+        animSystem.leftDoubleHandShotgunPrepAfter    = AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_After_Fixed.anim") ?? animSystem.leftDoubleHandShotgunPrepAfter;
         animSystem.FindTargetAnimator();
         player.Weapon_Anim_System = animSystem;
         UnityEditor.EditorUtility.SetDirty(animSystem);
@@ -203,6 +214,13 @@ public static class RebuildAllWeaponAnimations
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Rifle_Running_Preparation.fbx", "Assets/Game/Animations/Rifle_Run_Prep_Fixed.anim", "Rifle_Run_Prep", false, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Rifle_Run.fbx", "Assets/Game/Animations/Rifle_Run_Fixed.anim", "Rifle_Run", true, false),
         new AnimationBuildTask("Assets/Game/Animations/Double_Hand_Rifle_Running_After.fbx", "Assets/Game/Animations/Rifle_Run_After_Fixed.anim", "Rifle_Run_After", false, false),
+
+        // Left-Hand Mirrored Two-Hand Reloads (Gemini)
+        new AnimationBuildTask("Assets/Game/Animations/Left_Double_Hand_Pistol_Reload.fbx", "Assets/Game/Animations/Left_Double_Hand_Pistol_Reload_Fixed.anim", "Left_Double_Hand_Pistol_Reload", false, false),
+        new AnimationBuildTask("Assets/Game/Animations/Left_Double_Hand_Rifle_Reload.fbx", "Assets/Game/Animations/Left_Double_Hand_Rifle_Reload_Fixed.anim", "Left_Double_Hand_Rifle_Reload", false, false),
+        new AnimationBuildTask("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_Before.fbx", "Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_Before_Fixed.anim", "Left_Double_Hand_Shotgun_Reload_Start", false, false),
+        new AnimationBuildTask("Assets/Game/Animations/Left_Double_Hand_Shotgun_Reload_Insert.fbx", "Assets/Game/Animations/Left_Double_Hand_Shotgun_Reload_Insert_Fixed.anim", "Left_Double_Hand_Shotgun_Reload_Insert", false, false),
+        new AnimationBuildTask("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_After.fbx", "Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_After_Fixed.anim", "Left_Double_Hand_Shotgun_Reload_End", false, false),
     };
 
     private static string NormalizeAssetPath(string path)
@@ -219,6 +237,22 @@ public static class RebuildAllWeaponAnimations
                 return true;
         }
         return false;
+    }
+
+    public static List<string> GetStaleFbxPaths()
+    {
+        var stale = new List<string>();
+        foreach (var t in AnimationTasks)
+        {
+            if (string.IsNullOrEmpty(t.FbxPath) || string.IsNullOrEmpty(t.AnimPath)) continue;
+            if (!File.Exists(t.FbxPath)) continue;
+            if (!File.Exists(t.AnimPath)
+                || File.GetLastWriteTimeUtc(t.FbxPath) > File.GetLastWriteTimeUtc(t.AnimPath).AddSeconds(1))
+            {
+                stale.Add(NormalizeAssetPath(t.FbxPath));
+            }
+        }
+        return stale;
     }
 
     public static bool TryRebuildSingleFbx(string fbxPath, bool forceReimport, out string summary)
@@ -239,8 +273,12 @@ public static class RebuildAllWeaponAnimations
     {
         if (t.FbxPath.EndsWith("Double_Hand_Pistol_Fire.fbx", StringComparison.OrdinalIgnoreCase)
             || t.FbxPath.EndsWith("Double_Hand_Pistol_Reload.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Left_Double_Hand_Pistol_Reload.fbx", StringComparison.OrdinalIgnoreCase)
             || t.FbxPath.EndsWith("Double_Hand_Pistol_Run.fbx", StringComparison.OrdinalIgnoreCase)
-            || t.FbxPath.EndsWith("Double_Hand_Pistol_Sprint.fbx", StringComparison.OrdinalIgnoreCase))
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Sprint.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Idle.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Equip.fbx", StringComparison.OrdinalIgnoreCase)
+            || t.FbxPath.EndsWith("Double_Hand_Pistol_Unequip.fbx", StringComparison.OrdinalIgnoreCase))
         {
             ModelImporter mi = AssetImporter.GetAtPath(t.FbxPath) as ModelImporter;
             if (mi != null && mi.animationCompression != ModelImporterAnimationCompression.Off)
@@ -1043,14 +1081,14 @@ public static class RebuildAllWeaponAnimations
                 AddTransition(ws.Run, ws.Reload, 0.04f, false,
                     (AnimatorConditionMode.If, 0, "Reload"));
 
-                AddExitTransition(ws.Reload, ws.Idle, 0.90f, 0.08f,
+                AddExitTransition(ws.Reload, ws.Idle, 0.98f, 0.04f,
                     (AnimatorConditionMode.Less, 0.1f, "Speed"));
 
-                AddExitTransition(ws.Reload, ws.Walk, 0.90f, 0.08f,
+                AddExitTransition(ws.Reload, ws.Walk, 0.98f, 0.04f,
                     (AnimatorConditionMode.Greater, 0.1f, "Speed"),
                     (AnimatorConditionMode.Less, 0.75f, "Speed"));
 
-                AddExitTransition(ws.Reload, ws.Run, 0.90f, 0.08f,
+                AddExitTransition(ws.Reload, ws.Run, 0.98f, 0.04f,
                     (AnimatorConditionMode.Greater, 0.75f, "Speed"));
             }
 

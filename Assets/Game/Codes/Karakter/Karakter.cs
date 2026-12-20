@@ -137,21 +137,28 @@ public class Player1 : MonoBehaviour
     private bool _rightDualShotgunFireQueued = false;
     private bool _leftDualShotgunFireQueued = false;
 
+    // Çift silah (Dual-Wield) 2 elli birleşik reload durumları
+    private Coroutine _dualTwoHandReloadCoroutine = null;
+    private bool _isDualTwoHandReloadActive = false;
+    private bool _dualTwoHandReloadInTempTwoHand = false;
+    private bool _dualTwoHandShotgunStepActive = false;
+    private bool _dualTwoHandShotgunInterruptRequested = false;
+    private bool _dualTwoHandShotgunFireQueuedLeft = false;
+    private bool _dualTwoHandShotgunFireQueuedRight = false;
+
     public bool IsRightDualReloading => _isRightDualMagazineReloading || _isRightDualShotgunReloading;
     public bool IsLeftDualReloading => _isLeftDualMagazineReloading || _isLeftDualShotgunReloading;
-    public bool IsReloading => isMagazineReloading || isShotgunReloading || IsRightDualReloading || IsLeftDualReloading;
+    public bool IsReloading => isMagazineReloading || isShotgunReloading || IsRightDualReloading || IsLeftDualReloading || _isDualTwoHandReloadActive;
 
     [Header("Koşu ve Ateş Dinamikleri (Sprint Mechanics)")]
-    [Tooltip("Hızlı koşarken ateş edildikten sonra tekrar koşuya geçebilmek için toparlanma süresi (saniye)")]
-    public float Sprint_Recovery_Cooldown = 0.35f;
     private bool _sprintInterruptedByFire = false;
-    private float _nextSprintAllowedTime = 0f;
     private bool _requireShiftReleaseBeforeSprintCancel = false;
     private int _reloadStartFrame = -1;
+    private KarakterKontroluDuzeltilmis _moveController;
 
     /// <summary>
     /// Karakterin şu an hızlı koşu (sprint) yapmasına izin var mı?
-    /// Reload yaparken, ateş edildiğinde veya toparlanma süresinde false döner.
+    /// Reload yaparken veya ateşle koşu kesildiğinde (Shift'e tekrar basılana dek) false döner.
     /// </summary>
     public bool IsSprintAllowed
     {
@@ -159,18 +166,16 @@ public class Player1 : MonoBehaviour
         {
             if (IsReloading) return false;
             if (_sprintInterruptedByFire) return false;
-            if (Time.time < _nextSprintAllowedTime) return false;
             return true;
         }
     }
 
     /// <summary>
-    /// Koşuyu anında hem fiziksel hareket hızı hem animasyon olarak keser.
+    /// Koşuyu anında hem fiziksel hareket hızı hem animasyon olarak keser (bekleme süresi yok).
     /// </summary>
-    public void InterruptSprint(float cooldown = -1f)
+    public void InterruptSprint()
     {
         _sprintInterruptedByFire = true;
-        _nextSprintAllowedTime = Time.time + (cooldown >= 0f ? cooldown : Sprint_Recovery_Cooldown);
 
         if (Weapon_Anim_System != null)
         {
@@ -279,6 +284,10 @@ public class Player1 : MonoBehaviour
         if (AudioUI == null)
         {
             AudioUI = GetComponent<AudioTweakUI>() ?? AudioTweakUI.Instance ?? gameObject.AddComponent<AudioTweakUI>();
+        }
+        if (_moveController == null)
+        {
+            _moveController = GetComponent<KarakterKontroluDuzeltilmis>();
         }
         if (GetComponent<FPSWeaponOverlayCamera>() == null && FPSWeaponOverlayCamera.Instance == null)
         {
@@ -454,6 +463,10 @@ public class Player1 : MonoBehaviour
         {
             AudioUI = GetComponent<AudioTweakUI>() ?? AudioTweakUI.Instance ?? gameObject.AddComponent<AudioTweakUI>();
         }
+        if (_moveController == null)
+        {
+            _moveController = GetComponent<KarakterKontroluDuzeltilmis>();
+        }
         if (GetComponent<FPSWeaponOverlayCamera>() == null && FPSWeaponOverlayCamera.Instance == null)
         {
             gameObject.AddComponent<FPSWeaponOverlayCamera>();
@@ -562,6 +575,11 @@ public class Player1 : MonoBehaviour
             FPSWeaponSocket existingSocket = existing.GetComponent<FPSWeaponSocket>();
             if (existingSocket != null)
             {
+                if (targetName == "Dual_Shotgun")
+                {
+                    WeaponMagazineReload strayMag = existing.GetComponent<WeaponMagazineReload>();
+                    if (strayMag != null) Destroy(strayMag);
+                }
                 existingSocket.targetBoneName = "hand_L.L";
                 existingSocket.ApplyOffsets();
                 existingSocket.DisableColliders();
@@ -581,7 +599,20 @@ public class Player1 : MonoBehaviour
             WeaponMagazineReload magReload = clone.GetComponent<WeaponMagazineReload>();
             if (magReload != null)
             {
-                Destroy(magReload);
+                if (targetName == "Dual_Shotgun")
+                {
+                    Destroy(magReload);
+                }
+                else
+                {
+                    magReload.isPistol = (targetName == "Dual_Pistol");
+                    magReload.mirrorHorizontalX = true;
+                    WeaponMagazineReload srcMag = rightSource.GetComponent<WeaponMagazineReload>();
+                    if (srcMag != null)
+                    {
+                        magReload.SyncOriginScaleFrom(srcMag);
+                    }
+                }
             }
         }
 
@@ -666,6 +697,24 @@ public class Player1 : MonoBehaviour
         if (wasDual)
         {
             CancelDualHandReload(isLeftHand: true, instantAnimStop: false);
+            if (Left_Gun_ID == 1 && gunID != 1 && Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(true, 1))
+            {
+                Weapon_Anim_System.PlayDualHandUnequip(true, onComplete: () =>
+                {
+                    if (Is_Dead || !Dual_Weapon_Mode) return;
+                    EnsureDualWeaponModels();
+                    SyncDualWeaponObjectsToAnimSystem();
+                    Left_Gun_ID = gunID;
+                    Dual_Weapon_Mode = true;
+                    RefreshWeaponState(cancelAllReloads: false);
+                    Weapon_Anim_System.SetDualWieldMode(true, Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false);
+                    if (AudioSystem != null)
+                    {
+                        AudioSystem.PlayEquip(gunID);
+                    }
+                });
+                return;
+            }
         }
         else
         {
@@ -694,6 +743,21 @@ public class Player1 : MonoBehaviour
         if (Weapon_Anim_System != null && Weapon_Anim_System.IsAnyHandActionLocked) return;
 
         CancelAllReloads(instantAnimStop: false);
+        if (Weapon_Anim_System != null && Left_Gun_ID == 1 && Weapon_Anim_System.HasDualUnequipClip(true, 1))
+        {
+            Weapon_Anim_System.PlayDualHandUnequip(true, onComplete: () =>
+            {
+                if (Is_Dead || !Dual_Weapon_Mode) return;
+                Dual_Weapon_Mode = false;
+                RefreshWeaponState(cancelAllReloads: false);
+                Weapon_Anim_System.SetDualWieldMode(false, Right_Gun_ID, Left_Gun_ID);
+                if (AudioSystem != null)
+                {
+                    AudioSystem.PlayEquip(Right_Gun_ID);
+                }
+            });
+            return;
+        }
         Dual_Weapon_Mode = false;
         RefreshWeaponState();
 
@@ -820,51 +884,62 @@ public class Player1 : MonoBehaviour
         {
             if (Weapon_Anim_System != null)
             {
+                Weapon_Anim_System.LocomotionTempoScale = 1f;
                 Weapon_Anim_System.SetMovementState(PlayerMovementState.Idle);
             }
             return;
         }
 
+        if (_moveController == null) _moveController = GetComponent<KarakterKontroluDuzeltilmis>();
+
         float h = Input.GetAxisRaw("Horizontal");
         float v = Input.GetAxisRaw("Vertical");
         bool isMoving = (Mathf.Abs(h) > 0.05f || Mathf.Abs(v) > 0.05f);
+        bool sprintDirAllowed = (_moveController == null || !_moveController.sprintForwardOnly || v > 0.1f);
 
-        // Kullanıcı ateşe basıp koşuyu kestiğinde, Shift tuşuna YENİDEN basana kadar hızlı koşuya dönemez!
-        if (Input.GetKeyDown(KeyCode.LeftShift))
+        bool shiftDown = Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift);
+        // Kullanıcı ateşe basıp koşuyu kestiğinde, Shift tuşuna YENİDEN bastığı an beklemesiz koşuya döner!
+        if (shiftDown)
         {
-            if (Time.time >= _nextSprintAllowedTime)
-            {
-                _sprintInterruptedByFire = false;
-            }
+            _sprintInterruptedByFire = false;
         }
 
         // Shift basılı mı ve toparlanma süresi doldu mu?
         bool isCrouchingLow = PlayerSlideController.IsCrouchingLow;
-        bool shiftHeld = !isCrouchingLow && Input.GetKey(KeyCode.LeftShift);
+        bool shiftHeld = !isCrouchingLow && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
 
         if (!IsReloading || !shiftHeld)
         {
             _requireShiftReleaseBeforeSprintCancel = false;
         }
 
+        bool blockedByWall = _moveController != null && _moveController.IsMoveBlockedByWall;
+        bool sprintSlowedByWall = _moveController != null && _moveController.IsSprintSuppressedBySlowSpeed;
+
         // Reload sirasinda kosmak yasak; oyuncu kosmaya (Shift + hareket) gecerse tum silahlarda (Pompali dahil) reload iptal edilip kosuya gecilir
         if (IsReloading
             && Time.frameCount != _reloadStartFrame
             && isMoving
+            && !blockedByWall
+            && !sprintSlowedByWall
+            && sprintDirAllowed
             && shiftHeld
             && !PlayerSlideController.IsSlidingActive
-            && (!_requireShiftReleaseBeforeSprintCancel || Input.GetKeyDown(KeyCode.LeftShift)))
+            && (!_requireShiftReleaseBeforeSprintCancel || shiftDown))
         {
+            if (Weapon_Anim_System != null)
+            {
+                Weapon_Anim_System.SetMovementState(PlayerMovementState.Run);
+            }
             CancelAllReloads(instantAnimStop: false);
             _sprintInterruptedByFire = false;
-            _nextSprintAllowedTime = 0f;
             _requireShiftReleaseBeforeSprintCancel = false;
         }
 
-        bool canSprint = isMoving && shiftHeld && IsSprintAllowed;
+        bool canSprint = isMoving && !blockedByWall && !sprintSlowedByWall && sprintDirAllowed && shiftHeld && IsSprintAllowed;
 
         PlayerMovementState moveState = PlayerMovementState.Idle;
-        if (PlayerSlideController.IsSlidingActive)
+        if (PlayerSlideController.IsSlidingActive || blockedByWall)
         {
             moveState = PlayerMovementState.Idle;
         }
@@ -875,6 +950,7 @@ public class Player1 : MonoBehaviour
 
         if (Weapon_Anim_System != null)
         {
+            Weapon_Anim_System.LocomotionTempoScale = _moveController != null ? _moveController.LocomotionTempoScale : 1f;
             Weapon_Anim_System.SetMovementState(moveState);
         }
     }
@@ -1012,6 +1088,17 @@ public class Player1 : MonoBehaviour
 
         if (Dual_Weapon_Mode)
         {
+            if (_isDualTwoHandReloadActive)
+            {
+                if (_dualTwoHandShotgunStepActive && (fire1Pressed || fire2Pressed))
+                {
+                    _dualTwoHandShotgunInterruptRequested = true;
+                    if (fire1Pressed) _dualTwoHandShotgunFireQueuedLeft = true;
+                    if (fire2Pressed) _dualTwoHandShotgunFireQueuedRight = true;
+                }
+                return;
+            }
+
             // SOL EL (SOL TIK) - Sağ elden tamamen bağımsız çalışır
             if (_isLeftDualShotgunReloading)
             {
@@ -1618,6 +1705,41 @@ public class Player1 : MonoBehaviour
     /// </summary>
     public void CancelAllReloads(bool instantAnimStop = true)
     {
+        if (_dualTwoHandReloadCoroutine != null)
+        {
+            StopCoroutine(_dualTwoHandReloadCoroutine);
+            _dualTwoHandReloadCoroutine = null;
+        }
+        bool wasInTempTwoHand = _dualTwoHandReloadInTempTwoHand;
+        bool wasDualTwoHandActive = _isDualTwoHandReloadActive;
+        _isDualTwoHandReloadActive = false;
+        _dualTwoHandReloadInTempTwoHand = false;
+        _dualTwoHandShotgunStepActive = false;
+        _dualTwoHandShotgunInterruptRequested = false;
+        _dualTwoHandShotgunFireQueuedLeft = false;
+        _dualTwoHandShotgunFireQueuedRight = false;
+
+        if (Pistol != null)
+        {
+            WeaponMagazineReload pMag = Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (pMag != null) pMag.CancelReload();
+        }
+        if (Rifle != null)
+        {
+            WeaponMagazineReload rMag = Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (rMag != null) rMag.CancelReload();
+        }
+        if (Dual_Pistol != null)
+        {
+            WeaponMagazineReload dpMag = Dual_Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (dpMag != null) dpMag.CancelReload();
+        }
+        if (Dual_Rifle != null)
+        {
+            WeaponMagazineReload drMag = Dual_Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (drMag != null) drMag.CancelReload();
+        }
+
         if (shotgunReloadCoroutine != null)
         {
             StopCoroutine(shotgunReloadCoroutine);
@@ -1638,9 +1760,20 @@ public class Player1 : MonoBehaviour
         CancelDualHandReload(false, instantAnimStop);
         CancelDualHandReload(true, instantAnimStop);
 
+        bool exitedTempTwoHand = false;
+        if (Dual_Weapon_Mode && (wasInTempTwoHand || wasDualTwoHandActive))
+        {
+            RestoreDualWeaponModelsVisual();
+            if (wasInTempTwoHand && Weapon_Anim_System != null)
+            {
+                Weapon_Anim_System.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: false);
+                exitedTempTwoHand = true;
+            }
+        }
+
         Next_Reload_Time = Time.time;
 
-        if (Weapon_Anim_System != null)
+        if (Weapon_Anim_System != null && (instantAnimStop || !exitedTempTwoHand))
         {
             Weapon_Anim_System.InterruptAction(smooth: !instantAnimStop);
         }
@@ -1659,47 +1792,21 @@ public class Player1 : MonoBehaviour
     {
         if (Dual_Weapon_Mode)
         {
-            if (Time.time < Next_Reload_Time) return;
-
-            bool startedAny = false;
-
-            if (!IsRightDualReloading
-                && !(Weapon_Anim_System != null && Weapon_Anim_System.IsDualHandActionLocked(false))
-                && CanReloadGun(Right_Gun_ID, false))
+            if (IsReloading || Time.time < Next_Reload_Time) return;
+            if (Weapon_Anim_System != null
+                && (Weapon_Anim_System.IsDualHandActionLocked(false) || Weapon_Anim_System.IsDualHandActionLocked(true)))
             {
-                if (Right_Gun_ID == 2)
-                {
-                    _rightDualReloadCoroutine = StartCoroutine(DualShotgunReloadRoutine(isLeftHand: false));
-                }
-                else
-                {
-                    float rDur = GetDualReloadDuration(Right_Gun_ID);
-                    _rightDualReloadCoroutine = StartCoroutine(DualMagazineReloadRoutine(isLeftHand: false, Right_Gun_ID, rDur));
-                }
-                startedAny = true;
+                return;
             }
 
-            if (!IsLeftDualReloading
-                && !(Weapon_Anim_System != null && Weapon_Anim_System.IsDualHandActionLocked(true))
-                && CanReloadGun(Left_Gun_ID, true))
-            {
-                if (Left_Gun_ID == 2)
-                {
-                    _leftDualReloadCoroutine = StartCoroutine(DualShotgunReloadRoutine(isLeftHand: true));
-                }
-                else
-                {
-                    float lDur = GetDualReloadDuration(Left_Gun_ID);
-                    _leftDualReloadCoroutine = StartCoroutine(DualMagazineReloadRoutine(isLeftHand: true, Left_Gun_ID, lDur));
-                }
-                startedAny = true;
-            }
+            bool canReloadRightDual = CanReloadGun(Right_Gun_ID, false);
+            bool canReloadLeftDual = CanReloadGun(Left_Gun_ID, true);
+            if (!canReloadRightDual && !canReloadLeftDual) return;
 
-            if (startedAny)
-            {
-                Next_Reload_Time = Time.time + 0.05f;
-                NotifyReloadStarted();
-            }
+            if (_dualTwoHandReloadCoroutine != null) StopCoroutine(_dualTwoHandReloadCoroutine);
+            _dualTwoHandReloadCoroutine = StartCoroutine(DualTwoHandReloadRoutine(canReloadRightDual, canReloadLeftDual, isTestOverride: false));
+            Next_Reload_Time = Time.time + 0.05f;
+            NotifyReloadStarted();
             return;
         }
 
@@ -1728,6 +1835,325 @@ public class Player1 : MonoBehaviour
         if (activeReloadCoroutine != null) StopCoroutine(activeReloadCoroutine);
         activeReloadCoroutine = StartCoroutine(MagazineReloadRoutine(true, false, Right_Gun_ID, Left_Gun_ID, reloadDuration));
         NotifyReloadStarted();
+    }
+
+    public void TriggerDualTwoHandReloadForTest(bool reloadRight, bool reloadLeft)
+    {
+        if (Is_Dead || !Dual_Weapon_Mode) return;
+        if (!reloadRight && !reloadLeft) return;
+
+        CancelAllReloads(instantAnimStop: false);
+        _dualTwoHandReloadCoroutine = StartCoroutine(DualTwoHandReloadRoutine(reloadRight, reloadLeft, isTestOverride: true));
+        Next_Reload_Time = Time.time + 0.05f;
+        NotifyReloadStarted();
+    }
+
+    private void SetWeaponModelsForTemporaryTwoHandReload(int twoHandGunId, bool isLeftHand = false)
+    {
+        if (isLeftHand)
+        {
+            if (Pistol != null) Pistol.SetActive(false);
+            if (Shotgun != null) Shotgun.SetActive(false);
+            if (Rifle != null) Rifle.SetActive(false);
+
+            if (Dual_Pistol != null) Dual_Pistol.SetActive(twoHandGunId == 1);
+            if (Dual_Shotgun != null) Dual_Shotgun.SetActive(twoHandGunId == 2);
+            if (Dual_Rifle != null) Dual_Rifle.SetActive(twoHandGunId == 3);
+        }
+        else
+        {
+            if (Pistol != null) Pistol.SetActive(twoHandGunId == 1);
+            if (Shotgun != null) Shotgun.SetActive(twoHandGunId == 2);
+            if (Rifle != null) Rifle.SetActive(twoHandGunId == 3);
+
+            if (Dual_Pistol != null) Dual_Pistol.SetActive(false);
+            if (Dual_Shotgun != null) Dual_Shotgun.SetActive(false);
+            if (Dual_Rifle != null) Dual_Rifle.SetActive(false);
+        }
+    }
+
+    private void SetLeftDualWeaponsActive(bool active)
+    {
+        if (Dual_Pistol != null) Dual_Pistol.SetActive(active && Dual_Weapon_Mode && Left_Gun_ID == 1);
+        if (Dual_Shotgun != null) Dual_Shotgun.SetActive(active && Dual_Weapon_Mode && Left_Gun_ID == 2);
+        if (Dual_Rifle != null) Dual_Rifle.SetActive(active && Dual_Weapon_Mode && Left_Gun_ID == 3);
+    }
+
+    private void RestoreDualWeaponModelsVisual()
+    {
+        if (Pistol != null) Pistol.SetActive(Right_Gun_ID == 1);
+        if (Shotgun != null) Shotgun.SetActive(Right_Gun_ID == 2);
+        if (Rifle != null) Rifle.SetActive(Right_Gun_ID == 3);
+
+        SetLeftDualWeaponsActive(true);
+    }
+
+    private void TriggerTwoHandMagazineReloadForGun(int gunID, float duration, bool isLeftHand = false)
+    {
+        if (gunID == 2) return;
+        GameObject weaponObj = isLeftHand
+            ? (gunID == 1 ? Dual_Pistol : (gunID == 3 ? Dual_Rifle : null))
+            : (gunID == 1 ? Pistol : (gunID == 3 ? Rifle : null));
+        if (weaponObj == null) return;
+
+        WeaponMagazineReload magReload = weaponObj.GetComponentInChildren<WeaponMagazineReload>(true);
+        if (magReload == null)
+        {
+            magReload = weaponObj.AddComponent<WeaponMagazineReload>();
+        }
+        magReload.isPistol = (gunID == 1);
+        magReload.mirrorHorizontalX = isLeftHand;
+        magReload.StartReload(duration);
+    }
+
+    private IEnumerator DualTwoHandReloadRoutine(bool doRight, bool doLeft, bool isTestOverride)
+    {
+        _isDualTwoHandReloadActive = true;
+        _dualTwoHandReloadInTempTwoHand = false;
+        _dualTwoHandShotgunStepActive = false;
+        _dualTwoHandShotgunInterruptRequested = false;
+        _dualTwoHandShotgunFireQueuedLeft = false;
+        _dualTwoHandShotgunFireQueuedRight = false;
+
+        float unequipMult = Weapon_Anim_System != null ? Mathf.Max(0.25f, Weapon_Anim_System.dualReloadUnequipSpeedMultiplier) : 1.65f;
+        float equipMult = Weapon_Anim_System != null ? Mathf.Max(0.25f, Weapon_Anim_System.dualReloadEquipSpeedMultiplier) : 1.65f;
+
+        if (doRight)
+        {
+            // 1. Sol eldeki silahı hızlıca aşağı indir (Unequip)
+            if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(true, Left_Gun_ID))
+            {
+                Weapon_Anim_System.PlayDualHandUnequip(true, null, unequipMult, allowInterrupt: true);
+                float uDur = Weapon_Anim_System.GetDualHandUnequipDuration(true, unequipMult);
+                if (uDur > 0.01f) yield return new WaitForSeconds(uDur);
+            }
+
+            // 2. Sağ silahı geçici olarak normal 2 elli modda reload et
+            _dualTwoHandReloadInTempTwoHand = true;
+            SetWeaponModelsForTemporaryTwoHandReload(Right_Gun_ID);
+            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Right_Gun_ID);
+
+            IEnumerator rightStep = RunTwoHandReloadStepForDual(isLeftTarget: false, Right_Gun_ID, isTestOverride);
+            while (rightStep.MoveNext()) yield return rightStep.Current;
+
+            bool continueToLeft = doLeft
+                && !_dualTwoHandShotgunInterruptRequested
+                && (isTestOverride || CanReloadGun(Left_Gun_ID, true));
+
+            if (continueToLeft)
+            {
+                // Sağdan sola geç: Sol silah sol ele yükselirken sağ silah aynı anda aşağı iner (simetrik geçiş)
+                _dualTwoHandReloadInTempTwoHand = false;
+                RestoreDualWeaponModelsVisual();
+                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false, equipSpeedMultiplier: equipMult);
+
+                float transitionDur = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(true, equipMult) : 0f;
+                if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(false, Right_Gun_ID))
+                {
+                    Weapon_Anim_System.PlayDualHandUnequip(false, null, unequipMult, allowInterrupt: true);
+                    float uDurR = Weapon_Anim_System.GetDualHandUnequipDuration(false, unequipMult);
+                    if (uDurR > transitionDur) transitionDur = uDurR;
+                }
+                if (transitionDur > 0.01f) yield return new WaitForSeconds(transitionDur);
+
+                // Sol silahı KENDİ SOL ELİNDE (hand_L.L) tutup simetrik 2 elli reload oynat (Gemini animasyonları)
+                _dualTwoHandReloadInTempTwoHand = true;
+                SetWeaponModelsForTemporaryTwoHandReload(Left_Gun_ID, isLeftHand: true);
+                Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, mirroredForLeftHand: true);
+
+                IEnumerator leftStep = RunTwoHandReloadStepForDual(isLeftTarget: true, Left_Gun_ID, isTestOverride);
+                while (leftStep.MoveNext()) yield return leftStep.Current;
+
+                // Dual moda dön & sağ silahı hızlıca geri kaldır (sol silah zaten sol elde kalır)
+                _dualTwoHandReloadInTempTwoHand = false;
+                RestoreDualWeaponModelsVisual();
+                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult);
+                float eDurR = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(false, equipMult) : 0f;
+                if (eDurR > 0.01f) yield return new WaitForSeconds(eDurR);
+            }
+            else
+            {
+                // Dual moda dön & sol silahı hızlıca geri kaldır (Equip)
+                _dualTwoHandReloadInTempTwoHand = false;
+                RestoreDualWeaponModelsVisual();
+                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false, equipSpeedMultiplier: equipMult);
+                float eDurL = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(true, equipMult) : 0f;
+                if (eDurL > 0.01f) yield return new WaitForSeconds(eDurL);
+            }
+        }
+        else if (doLeft)
+        {
+            // Tam tersi: Önce sağ silahı hızlıca aşağı indir (Unequip)
+            if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(false, Right_Gun_ID))
+            {
+                Weapon_Anim_System.PlayDualHandUnequip(false, null, unequipMult, allowInterrupt: true);
+                float uDurR = Weapon_Anim_System.GetDualHandUnequipDuration(false, unequipMult);
+                if (uDurR > 0.01f) yield return new WaitForSeconds(uDurR);
+            }
+
+            // Sol silahı KENDİ SOL ELİNDE (hand_L.L) tutup simetrik 2 elli reload oynat (Gemini animasyonları)
+            _dualTwoHandReloadInTempTwoHand = true;
+            SetWeaponModelsForTemporaryTwoHandReload(Left_Gun_ID, isLeftHand: true);
+            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, mirroredForLeftHand: true);
+
+            IEnumerator leftStep = RunTwoHandReloadStepForDual(isLeftTarget: true, Left_Gun_ID, isTestOverride);
+            while (leftStep.MoveNext()) yield return leftStep.Current;
+
+            // Dual moda dön & sağ silahı hızlıca geri kaldır (Equip)
+            _dualTwoHandReloadInTempTwoHand = false;
+            RestoreDualWeaponModelsVisual();
+            Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult);
+            float eDurR = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(false, equipMult) : 0f;
+            if (eDurR > 0.01f) yield return new WaitForSeconds(eDurR);
+        }
+
+        bool queuedLeft = _dualTwoHandShotgunFireQueuedLeft;
+        bool queuedRight = _dualTwoHandShotgunFireQueuedRight;
+        _isDualTwoHandReloadActive = false;
+        _dualTwoHandReloadInTempTwoHand = false;
+        _dualTwoHandShotgunStepActive = false;
+        _dualTwoHandShotgunInterruptRequested = false;
+        _dualTwoHandShotgunFireQueuedLeft = false;
+        _dualTwoHandShotgunFireQueuedRight = false;
+        _dualTwoHandReloadCoroutine = null;
+        Next_Reload_Time = Time.time + 0.05f;
+
+        if (!Is_Dead
+            && Dual_Weapon_Mode
+            && !WeaponWallAvoidance.IsWeaponBlockedStatic
+            && Cursor.lockState == CursorLockMode.Locked
+            && Time.timeScale > 0.0001f)
+        {
+            if (queuedLeft && GetCurrentMagAmmo(Left_Gun_ID, true) > 0)
+            {
+                Next_Fire_Time_Left = Time.time;
+                InterruptSprint();
+                if (Left_Gun_ID == 1) Fire_Pistol(true);
+                else if (Left_Gun_ID == 2) Fire_Shotgun(true);
+                else if (Left_Gun_ID == 3) Fire_Rifle(true);
+            }
+            if (queuedRight && GetCurrentMagAmmo(Right_Gun_ID, false) > 0)
+            {
+                Next_Fire_Time_Right = Time.time;
+                InterruptSprint();
+                if (Right_Gun_ID == 1) Fire_Pistol(false);
+                else if (Right_Gun_ID == 2) Fire_Shotgun(false);
+                else if (Right_Gun_ID == 3) Fire_Rifle(false);
+            }
+        }
+    }
+
+    private IEnumerator RunTwoHandReloadStepForDual(bool isLeftTarget, int gunId, bool isTestOverride)
+    {
+        if (gunId == 2)
+        {
+            _dualTwoHandShotgunStepActive = true;
+            _dualTwoHandShotgunInterruptRequested = false;
+
+            if (Weapon_Anim_System != null)
+            {
+                Weapon_Anim_System.PlayShotgunPrepBefore();
+            }
+            if (CameraShake.Instance != null)
+            {
+                CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.ShotgunPrep);
+            }
+
+            float prepBeforeTime = Weapon_Anim_System != null ? Weapon_Anim_System.GetShotgunPrepBeforeDuration() : 0.13f;
+            yield return new WaitForSeconds(prepBeforeTime);
+
+            bool insertedAny = false;
+            while ((isLeftTarget ? Left_Current_Bullet_Shotgun : Right_Current_Bullet_Shotgun) < Max_Bullet_Shotgun_Magazine && Total_Shotgun_Ammo > 0)
+            {
+                int currentMag = isLeftTarget ? Left_Current_Bullet_Shotgun : Right_Current_Bullet_Shotgun;
+                if (_dualTwoHandShotgunInterruptRequested && currentMag > 0)
+                    break;
+
+                if (Weapon_Anim_System != null)
+                {
+                    Weapon_Anim_System.PlayShotgunReloadInsert();
+                }
+
+                float insertTime = Weapon_Anim_System != null ? Weapon_Anim_System.GetShotgunInsertDuration() : 0.17f;
+                yield return new WaitForSeconds(insertTime * 0.65f);
+
+                AudioSystem?.PlayShotgunInsert();
+                if (CameraShake.Instance != null)
+                {
+                    CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.ShotgunShellInsert);
+                }
+
+                if (Total_Shotgun_Ammo > 0)
+                {
+                    if (isLeftTarget) Left_Current_Bullet_Shotgun++;
+                    else Right_Current_Bullet_Shotgun++;
+                    Total_Shotgun_Ammo--;
+                    insertedAny = true;
+                    UpdateAllAmmoUI();
+                }
+
+                float remaining = insertTime * 0.35f;
+                if (remaining > 0f)
+                {
+                    yield return new WaitForSeconds(remaining);
+                }
+
+                if (_dualTwoHandShotgunInterruptRequested)
+                    break;
+            }
+
+            // Test butonuna dolu şarjörle basılırsa en az 1 görsel fişek animasyonu oynat
+            if (isTestOverride && !insertedAny)
+            {
+                if (Weapon_Anim_System != null) Weapon_Anim_System.PlayShotgunReloadInsert();
+                float insertTime = Weapon_Anim_System != null ? Weapon_Anim_System.GetShotgunInsertDuration() : 0.17f;
+                yield return new WaitForSeconds(insertTime * 0.65f);
+                AudioSystem?.PlayShotgunInsert();
+                float remaining = insertTime * 0.35f;
+                if (remaining > 0f) yield return new WaitForSeconds(remaining);
+            }
+
+            if (Weapon_Anim_System != null)
+            {
+                Weapon_Anim_System.PlayShotgunPrepAfter();
+            }
+            AudioSystem?.PlayShotgunPump();
+            if (CameraShake.Instance != null)
+            {
+                CameraShake.Instance.ApplyReloadImpulse(CameraShake.ReloadImpulseType.ShotgunPump);
+            }
+
+            float prepAfterTime = Weapon_Anim_System != null ? Weapon_Anim_System.GetShotgunPrepAfterDuration() : 0.31f;
+            yield return new WaitForSeconds(prepAfterTime);
+            _dualTwoHandShotgunStepActive = false;
+            yield break;
+        }
+
+        float reloadDuration = gunId == 1 ? Pistol_Reload_Duration : Rifle_Reload_Duration;
+        if (Weapon_Anim_System != null)
+        {
+            Weapon_Anim_System.PlayReloadWithDuration(reloadDuration);
+        }
+        TriggerTwoHandMagazineReloadForGun(gunId, reloadDuration, isLeftTarget);
+
+        float elapsed = 0f;
+        while (elapsed < reloadDuration)
+        {
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
+
+        if (isLeftTarget)
+        {
+            if (gunId == 1) ReloadSingleMagazine(ref Left_Current_Bullet_Pistol, ref Total_Pistol_Ammo, Max_Bullet_Pistol_Magazine);
+            else if (gunId == 3) ReloadSingleMagazine(ref Left_Current_Bullet_Rifle, ref Total_Rifle_Ammo, Max_Bullet_Rifle_Magazine);
+        }
+        else
+        {
+            if (gunId == 1) ReloadSingleMagazine(ref Right_Current_Bullet_Pistol, ref Total_Pistol_Ammo, Max_Bullet_Pistol_Magazine);
+            else if (gunId == 3) ReloadSingleMagazine(ref Right_Current_Bullet_Rifle, ref Total_Rifle_Ammo, Max_Bullet_Rifle_Magazine);
+        }
+        UpdateAllAmmoUI();
     }
 
     IEnumerator DualMagazineReloadRoutine(bool isLeftHand, int gunId, float duration)

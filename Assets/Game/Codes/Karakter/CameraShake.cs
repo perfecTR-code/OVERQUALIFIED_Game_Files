@@ -400,6 +400,27 @@ public class CameraShake : MonoBehaviour
     [Tooltip("Animasyonlu kamera posZ hareketini FOV değişimine de yansıt (Kapalı = sadece kamera geri çekilir, FOV sabit kalır)")]
     public bool enableAnimCameraFovKick = false;
 
+    [Header("=== ANİMASYON KAMERA STATE GEÇİŞ YUMUŞAKLIĞI ===")]
+    [Tooltip("Idle / Walk / Run hareket durumları arası kamera shake geçiş yumuşaklığı (sn)")]
+    [Range(0f, 0.50f)]
+    public float animCamLocomotionBlendDuration = 0.16f;
+
+    [Tooltip("Ateş (Fire) durumuna geçerken kamera shake giriş yumuşaklığı (sn)")]
+    [Range(0f, 0.15f)]
+    public float animCamFireBlendInDuration = 0.015f;
+
+    [Tooltip("Reload / Equip / Unequip aksiyonlarına girerken kamera shake geçiş yumuşaklığı (sn)")]
+    [Range(0f, 0.35f)]
+    public float animCamActionBlendInDuration = 0.06f;
+
+    [Tooltip("Ateş / Reload / Equip bitip hareket durumuna dönerken kamera shake çıkış yumuşaklığı (sn)")]
+    [Range(0f, 0.45f)]
+    public float animCamActionBlendOutDuration = 0.14f;
+
+    [Tooltip("Kamera eğrisi olan state'ten eğrisiz state'e (0'a) dönüş yumuşaklığı (sn)")]
+    [Range(0f, 0.45f)]
+    public float animCamExitToZeroDuration = 0.18f;
+
     [Header("=== KALICI ATEŞ GERİ TEPME (CROSSHAIR KAYMASI) ===")]
     [Tooltip("Ateş edince kamera ve crosshair hafifçe yukarı/yana kayıp yeni yerinde kalır")]
     public bool enablePersistentFireRecoil = true;
@@ -580,6 +601,12 @@ public class CameraShake : MonoBehaviour
     private Vector3 _reloadTargetPos = Vector3.zero;
     private Vector3 _reloadCurrentPos = Vector3.zero;
 
+    // CoD Yere iniş ağırlık yayı (Landing Weight Dip)
+    private Vector3 _landingPosOffset = Vector3.zero;
+    private Vector3 _landingPosVel = Vector3.zero;
+    private Vector3 _landingRotOffset = Vector3.zero;
+    private Vector3 _landingRotVel = Vector3.zero;
+
     // Kafa sallantısı durumu
     private float bobTimer = 0f;
     private float bobSprintBlend = 0f;
@@ -620,6 +647,11 @@ public class CameraShake : MonoBehaviour
     private Vector3 _prevRawAnimPos = Vector3.zero;
     private Vector3 _interruptCarryEuler = Vector3.zero;
     private Vector3 _interruptCarryPos = Vector3.zero;
+    private Vector3 _stateTransitionOffsetEuler = Vector3.zero;
+    private Vector3 _stateTransitionOffsetPos = Vector3.zero;
+    private float _stateTransitionDecayDuration = 0.14f;
+    private Vector3 _lastAppliedAnimEuler = Vector3.zero;
+    private Vector3 _lastAppliedAnimPos = Vector3.zero;
     private bool _animCamIsLocomotionLoop = false;
 
     // Kalıcı ateş geri tepme durumu (x = yawRight, y = pitchUp)
@@ -762,6 +794,43 @@ public class CameraShake : MonoBehaviour
         _hasAnimCamRest = true;
     }
 
+    private static bool IsAnimCamActionClip(string clipName)
+    {
+        if (string.IsNullOrEmpty(clipName)) return false;
+        return clipName.IndexOf("Fire", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || clipName.IndexOf("Reload", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || clipName.IndexOf("Equip", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || clipName.IndexOf("Unequip", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || clipName.IndexOf("RunPrep", System.StringComparison.OrdinalIgnoreCase) >= 0
+               || clipName.IndexOf("RunAfter", System.StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    private float ResolveAnimCamTransitionDuration(string prevClip, string nextClip)
+    {
+        if (string.IsNullOrEmpty(nextClip))
+        {
+            return Mathf.Clamp(animCamExitToZeroDuration, 0f, 0.45f);
+        }
+        if (nextClip.IndexOf("Fire", System.StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            return Mathf.Clamp(animCamFireBlendInDuration, 0f, 0.15f);
+        }
+        if (IsAnimCamActionClip(nextClip))
+        {
+            if (nextClip.IndexOf("Equip", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || nextClip.IndexOf("Unequip", System.StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return Mathf.Min(Mathf.Clamp(animCamActionBlendInDuration, 0f, 0.35f), 0.02f);
+            }
+            return Mathf.Clamp(animCamActionBlendInDuration, 0f, 0.35f);
+        }
+        if (!string.IsNullOrEmpty(prevClip) && IsAnimCamActionClip(prevClip))
+        {
+            return Mathf.Clamp(animCamActionBlendOutDuration, 0f, 0.45f);
+        }
+        return Mathf.Clamp(animCamLocomotionBlendDuration, 0f, 0.50f);
+    }
+
     private void UpdateAnimatedCameraBone()
     {
         if (_lastPeakHoldTimer > 0f)
@@ -786,6 +855,10 @@ public class CameraShake : MonoBehaviour
             _prevRawAnimPos = Vector3.zero;
             _interruptCarryEuler = Vector3.zero;
             _interruptCarryPos = Vector3.zero;
+            _stateTransitionOffsetEuler = Vector3.zero;
+            _stateTransitionOffsetPos = Vector3.zero;
+            _lastAppliedAnimEuler = Vector3.zero;
+            _lastAppliedAnimPos = Vector3.zero;
             _animCamIsLocomotionLoop = false;
             return;
         }
@@ -807,20 +880,63 @@ public class CameraShake : MonoBehaviour
                 _interruptCarryPos = Vector3.ClampMagnitude(_interruptCarryPos + _prevRawAnimPos, 0.015f);
             }
 
+            Vector3 targetEuler = (animEulerDeg + _interruptCarryEuler) * animCameraShakeIntensity;
+            targetEuler.x = Mathf.Clamp(targetEuler.x, -25f, 25f);
+            targetEuler.y = Mathf.Clamp(targetEuler.y, -25f, 25f);
+            targetEuler.z = Mathf.Clamp(targetEuler.z, -25f, 25f);
+
+            Vector3 targetPos = (animPosMeters + _interruptCarryPos) * animCameraShakeIntensity;
+            targetPos.x = Mathf.Clamp(targetPos.x, -0.08f, 0.08f);
+            targetPos.y = Mathf.Clamp(targetPos.y, -0.08f, 0.08f);
+            targetPos.z = Mathf.Clamp(targetPos.z, -0.45f, 0.45f);
+
+            if (!string.Equals(clipName, _prevAnimClipName, System.StringComparison.Ordinal))
+            {
+                float blendDur = ResolveAnimCamTransitionDuration(_prevAnimClipName, clipName);
+                if (blendDur > 0.002f)
+                {
+                    _stateTransitionOffsetEuler = Vector3.ClampMagnitude(_lastAppliedAnimEuler - targetEuler, 18f);
+                    _stateTransitionOffsetPos = Vector3.ClampMagnitude(_lastAppliedAnimPos - targetPos, 0.18f);
+                    _stateTransitionDecayDuration = blendDur;
+                }
+                else
+                {
+                    _stateTransitionOffsetEuler = Vector3.zero;
+                    _stateTransitionOffsetPos = Vector3.zero;
+                }
+            }
+
+            if (_stateTransitionDecayDuration > 0.002f)
+            {
+                float transDecay = Mathf.Exp(-Time.deltaTime * (4.6f / _stateTransitionDecayDuration));
+                _stateTransitionOffsetEuler *= transDecay;
+                _stateTransitionOffsetPos *= transDecay;
+                if (_stateTransitionOffsetEuler.sqrMagnitude < 0.00001f) _stateTransitionOffsetEuler = Vector3.zero;
+                if (_stateTransitionOffsetPos.sqrMagnitude < 0.00000001f) _stateTransitionOffsetPos = Vector3.zero;
+            }
+            else
+            {
+                _stateTransitionOffsetEuler = Vector3.zero;
+                _stateTransitionOffsetPos = Vector3.zero;
+            }
+
             _prevAnimClipName = clipName;
             _prevAnimClipTime = clipTime;
             _prevRawAnimEuler = animEulerDeg;
             _prevRawAnimPos = animPosMeters;
 
-            Vector3 scaledEuler = (animEulerDeg + _interruptCarryEuler) * animCameraShakeIntensity;
+            Vector3 scaledEuler = targetEuler + _stateTransitionOffsetEuler;
             scaledEuler.x = Mathf.Clamp(scaledEuler.x, -25f, 25f);
             scaledEuler.y = Mathf.Clamp(scaledEuler.y, -25f, 25f);
             scaledEuler.z = Mathf.Clamp(scaledEuler.z, -25f, 25f);
 
-            Vector3 scaledPos = (animPosMeters + _interruptCarryPos) * animCameraShakeIntensity;
+            Vector3 scaledPos = targetPos + _stateTransitionOffsetPos;
             scaledPos.x = Mathf.Clamp(scaledPos.x, -0.08f, 0.08f);
             scaledPos.y = Mathf.Clamp(scaledPos.y, -0.08f, 0.08f);
             scaledPos.z = Mathf.Clamp(scaledPos.z, -0.45f, 0.45f);
+
+            _lastAppliedAnimEuler = scaledEuler;
+            _lastAppliedAnimPos = scaledPos;
 
             _currentAnimCamRot = Quaternion.Euler(scaledEuler);
             _currentAnimCamPos = scaledPos;
@@ -836,22 +952,57 @@ public class CameraShake : MonoBehaviour
             return;
         }
 
+        if (!string.IsNullOrEmpty(_prevAnimClipName))
+        {
+            float exitDur = Mathf.Clamp(animCamExitToZeroDuration, 0f, 0.45f);
+            if (exitDur > 0.002f)
+            {
+                _stateTransitionOffsetEuler = Vector3.ClampMagnitude(_lastAppliedAnimEuler, 18f);
+                _stateTransitionOffsetPos = Vector3.ClampMagnitude(_lastAppliedAnimPos, 0.18f);
+                _stateTransitionDecayDuration = exitDur;
+            }
+            else
+            {
+                _stateTransitionOffsetEuler = Vector3.zero;
+                _stateTransitionOffsetPos = Vector3.zero;
+            }
+        }
+
+        if (_stateTransitionDecayDuration > 0.002f)
+        {
+            float transDecay = Mathf.Exp(-Time.deltaTime * (4.6f / _stateTransitionDecayDuration));
+            _stateTransitionOffsetEuler *= transDecay;
+            _stateTransitionOffsetPos *= transDecay;
+            if (_stateTransitionOffsetEuler.sqrMagnitude < 0.00001f) _stateTransitionOffsetEuler = Vector3.zero;
+            if (_stateTransitionOffsetPos.sqrMagnitude < 0.00000001f) _stateTransitionOffsetPos = Vector3.zero;
+        }
+        else
+        {
+            _stateTransitionOffsetEuler = Vector3.zero;
+            _stateTransitionOffsetPos = Vector3.zero;
+        }
+
         _prevAnimClipName = "";
         _prevAnimClipTime = -1f;
         _prevRawAnimEuler = Vector3.zero;
         _prevRawAnimPos = Vector3.zero;
         _animCamIsLocomotionLoop = false;
 
-        if (_interruptCarryEuler.sqrMagnitude > 0.0001f || _interruptCarryPos.sqrMagnitude > 0.0000001f)
+        Vector3 combinedEuler = _interruptCarryEuler * animCameraShakeIntensity + _stateTransitionOffsetEuler;
+        Vector3 combinedPos = _interruptCarryPos * animCameraShakeIntensity + _stateTransitionOffsetPos;
+        if (combinedEuler.sqrMagnitude > 0.0001f || combinedPos.sqrMagnitude > 0.0000001f)
         {
-            Vector3 scaledCarryEuler = _interruptCarryEuler * animCameraShakeIntensity;
-            _currentAnimCamRot = Quaternion.Euler(scaledCarryEuler);
-            _currentAnimCamPos = _interruptCarryPos * animCameraShakeIntensity;
-            _currentAnimCamAngleDeg = scaledCarryEuler.magnitude;
+            _lastAppliedAnimEuler = combinedEuler;
+            _lastAppliedAnimPos = combinedPos;
+            _currentAnimCamRot = Quaternion.Euler(combinedEuler);
+            _currentAnimCamPos = combinedPos;
+            _currentAnimCamAngleDeg = combinedEuler.magnitude;
             _animCamBoneActiveThisFrame = true;
             return;
         }
 
+        _lastAppliedAnimEuler = Vector3.zero;
+        _lastAppliedAnimPos = Vector3.zero;
         _currentAnimCamRot = Quaternion.identity;
         _currentAnimCamPos = Vector3.zero;
         _animCamBoneActiveThisFrame = false;
@@ -1076,6 +1227,9 @@ public class CameraShake : MonoBehaviour
         _reloadTargetPos = Vector3.MoveTowards(_reloadTargetPos, Vector3.zero, 0.25f * dt);
         _reloadCurrentPos = Vector3.Lerp(_reloadCurrentPos, _reloadTargetPos, 1f - Mathf.Exp(-22f * dt));
 
+        // 2C. Yere iniş ağırlık yayı
+        UpdateLandingSpring(dt);
+
         // 3. Head Bobbing hesaplaması
         UpdateHeadBob(dt);
 
@@ -1106,8 +1260,8 @@ public class CameraShake : MonoBehaviour
         // 5. Kameraya yerel rotasyon ve pozisyonu birleştirip uygula
         Quaternion baseRot = (cachedFPSCamera != null) ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f) : transform.localRotation;
         Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset;
+        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
+        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
         transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
@@ -1137,8 +1291,8 @@ public class CameraShake : MonoBehaviour
             ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f)
             : transform.localRotation;
         Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset;
+        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
+        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
         transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
@@ -1173,6 +1327,61 @@ public class CameraShake : MonoBehaviour
         }
 
         return new Ray(transform.position, transform.forward);
+    }
+
+    /// <summary>
+    /// Yere sert iniş anında CoD tarzı ağırlık çöküşü ve hafif baş eğimi uygular.
+    /// </summary>
+    public void TriggerLandingImpulse(float strength)
+    {
+        if (strength <= 0.001f || (cachedPlayer != null && cachedPlayer.IsDead)) return;
+        float s = Mathf.Clamp(strength, 0f, 2f);
+        _landingPosVel.y -= 0.72f * s;
+        _landingRotVel.x += 24f * s;
+        _landingRotVel.z += (Random.value > 0.5f ? 1f : -1f) * 8f * s;
+    }
+
+    private void UpdateLandingSpring(float dt)
+    {
+        if (cachedPlayer != null && cachedPlayer.IsDead)
+        {
+            _landingPosOffset = Vector3.zero;
+            _landingPosVel = Vector3.zero;
+            _landingRotOffset = Vector3.zero;
+            _landingRotVel = Vector3.zero;
+            return;
+        }
+
+        if (_landingPosOffset.sqrMagnitude < 0.0000001f
+            && _landingPosVel.sqrMagnitude < 0.00001f
+            && _landingRotOffset.sqrMagnitude < 0.00001f
+            && _landingRotVel.sqrMagnitude < 0.0001f)
+        {
+            _landingPosOffset = Vector3.zero;
+            _landingPosVel = Vector3.zero;
+            _landingRotOffset = Vector3.zero;
+            _landingRotVel = Vector3.zero;
+            return;
+        }
+
+        const float stiffness = 190f;
+        const float damping = 24f;
+        float remaining = Mathf.Min(dt, 0.05f);
+        const float maxSubStep = 0.01f;
+
+        while (remaining > 0.00001f)
+        {
+            float step = Mathf.Min(remaining, maxSubStep);
+            _landingPosVel += (-stiffness * _landingPosOffset - damping * _landingPosVel) * step;
+            _landingPosOffset += _landingPosVel * step;
+            _landingRotVel += (-stiffness * _landingRotOffset - damping * _landingRotVel) * step;
+            _landingRotOffset += _landingRotVel * step;
+            remaining -= step;
+        }
+
+        _landingPosOffset.y = Mathf.Clamp(_landingPosOffset.y, -0.14f, 0.03f);
+        _landingRotOffset.x = Mathf.Clamp(_landingRotOffset.x, -3f, 6f);
+        _landingRotOffset.z = Mathf.Clamp(_landingRotOffset.z, -4f, 4f);
     }
 
     /// <summary>
@@ -1226,13 +1435,14 @@ public class CameraShake : MonoBehaviour
         float speedFactor = cachedRigidbody != null ? Mathf.Clamp01(horizSpeed / (walkRef * 0.65f)) : (hasInput ? 1f : 0f);
 
         bool isSprinting = allowInput && isBobbing && (cachedMoveController != null
-            ? cachedMoveController.IsSprinting
+            ? (cachedMoveController.IsSprinting && !cachedMoveController.IsSprintSuppressedBySlowSpeed && !cachedMoveController.IsMoveBlockedByWall)
             : ((Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                && (cachedPlayer == null || cachedPlayer.IsSprintAllowed)));
 
         bobSprintBlend = Mathf.Lerp(bobSprintBlend, isSprinting ? 1f : 0f, 1f - Mathf.Exp(-10f * dt));
 
-        float activeFreq = Mathf.Lerp(profile.walkFrequency, profile.sprintFrequency, bobSprintBlend);
+        float tempo = cachedMoveController != null ? Mathf.Clamp(cachedMoveController.LocomotionTempoScale, 0.45f, 1.15f) : 1f;
+        float activeFreq = Mathf.Lerp(profile.walkFrequency, profile.sprintFrequency, bobSprintBlend) * tempo;
         float activePosX = Mathf.Lerp(profile.walkPosX, profile.sprintPosX, bobSprintBlend);
         float activePosY = Mathf.Lerp(profile.walkPosY, profile.sprintPosY, bobSprintBlend);
         float activeRoll = Mathf.Lerp(profile.walkRoll, profile.sprintRoll, bobSprintBlend);
@@ -1302,7 +1512,7 @@ public class CameraShake : MonoBehaviour
         float v = allowInput ? Input.GetAxisRaw("Vertical") : 0f;
         bool isMoving = (Mathf.Abs(h) > 0.05f || Mathf.Abs(v) > 0.05f);
         bool isSprinting = allowInput && !SuppressSprintFOV && (cachedMoveController != null
-            ? cachedMoveController.IsSprinting
+            ? (cachedMoveController.IsSprinting && !cachedMoveController.IsMoveBlockedByWall && !cachedMoveController.IsSprintSuppressedBySlowSpeed)
             : (isMoving && (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                && (cachedPlayer == null || cachedPlayer.IsSprintAllowed)));
 
@@ -1419,13 +1629,17 @@ public class CameraShake : MonoBehaviour
         if (!enableReloadCameraShake || reloadShakeIntensity <= 0.001f)
             return;
 
+        WeaponAnimationSystem animSys = WeaponAnimationSystem.Instance;
+        bool isDualReload = animSys != null ? animSys.IsDualWieldActive : (cachedPlayer != null && cachedPlayer.Dual_Weapon_Mode);
+        bool hasAnimReloadCurve = isDualReload
+            ? AnimatedCameraCurveDatabase.HasClip("Right_Pistol_Reload")
+            : AnimatedCameraCurveDatabase.HasClip("Pistol_Reload_Fixed");
         if (enableAnimationCameraShake
             && animCameraShakeIntensity > 0.001f
-            && (cachedPlayer == null || !cachedPlayer.Dual_Weapon_Mode)
             && (type == ReloadImpulseType.PistolMagOut
                 || type == ReloadImpulseType.PistolMagIn
                 || type == ReloadImpulseType.PistolRack)
-            && AnimatedCameraCurveDatabase.HasClip("Pistol_Reload_Fixed"))
+            && hasAnimReloadCurve)
         {
             return;
         }
@@ -1609,12 +1823,14 @@ public class CameraShake : MonoBehaviour
         {
             return;
         }
-        if (!isLeftHand
-            && enableAnimationCameraShake
+        bool isDual = cachedPlayer != null && cachedPlayer.Dual_Weapon_Mode;
+        bool hasAnimCurveForHand = isDual
+            ? AnimatedCameraCurveDatabase.HasClip(isLeftHand ? "Left_Pistol_Fire" : "Right_Pistol_Fire")
+            : (!isLeftHand && (HasAnimatedCameraDatabase || _hasAnimCamRest));
+        if (enableAnimationCameraShake
             && animCameraShakeIntensity > 0.001f
             && suppressProceduralPistolFireWhenAnimated
-            && (HasAnimatedCameraDatabase || _hasAnimCamRest)
-            && (cachedPlayer == null || !cachedPlayer.Dual_Weapon_Mode))
+            && hasAnimCurveForHand)
         {
             return;
         }
@@ -1628,6 +1844,17 @@ public class CameraShake : MonoBehaviour
     {
         ApplyPersistentAimKick(2, isLeftHand);
         if (!enableProceduralFireRecoil)
+        {
+            return;
+        }
+        bool isDual = cachedPlayer != null && cachedPlayer.Dual_Weapon_Mode;
+        string shotAnimKey = isDual
+            ? (isLeftHand ? "Left_Shotgun_Fire" : "Right_Shotgun_Fire")
+            : "Shotgun_Fire_Fixed";
+        if (enableAnimationCameraShake
+            && animCameraShakeIntensity > 0.001f
+            && suppressProceduralPistolFireWhenAnimated
+            && AnimatedCameraCurveDatabase.HasClip(shotAnimKey))
         {
             return;
         }

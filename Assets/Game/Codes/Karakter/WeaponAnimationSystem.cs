@@ -82,6 +82,16 @@ public class WeaponAnimationSystem : MonoBehaviour
     public AnimationClip rifleReload;
     public AnimationClip rifleEquip;
 
+    [Header("=== SOL EL SIMETRIK 2 ELLI RELOAD KLIPLERI (GEMINI) ===")]
+    public AnimationClip leftDoubleHandPistolReload;
+    public AnimationClip leftDoubleHandRifleReload;
+    public AnimationClip leftDoubleHandShotgunPrepBefore;
+    public AnimationClip leftDoubleHandShotgunReloadInsert;
+    public AnimationClip leftDoubleHandShotgunPrepAfter;
+
+    private bool _isMirroredLeftTwoHandReload = false;
+    private bool _holdingMirroredExitPose = false;
+
     [Header("=== GEÇİŞ VE YUMUŞATMA (SMOOTH CROSSFADE) ===")]
     [Tooltip("Hareketsizlik (Idle) duruşuna geçiş yumuşatma süresi (saniye)")]
     public float idleTransitionDuration = 0.18f;
@@ -197,6 +207,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         public AnimationClip fire;
         public AnimationClip reload;
         public AnimationClip equip;
+        public AnimationClip unequip;
         public AnimationClip reloadPrepBefore;
         public AnimationClip reloadPrepAfter;
 
@@ -208,6 +219,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         public AnimationClip weaponFire;
         public AnimationClip weaponReload;
         public AnimationClip weaponEquip;
+        public AnimationClip weaponUnequip;
         public AnimationClip weaponReloadPrepBefore;
         public AnimationClip weaponReloadPrepAfter;
     }
@@ -223,12 +235,19 @@ public class WeaponAnimationSystem : MonoBehaviour
         [Range(0.01f, 0.30f)] public float runPhaseBlendDuration = 0.04f;
         public float fireAnimSpeed = 1.0f;
         public float reloadAnimSpeed = 1.0f;
+        public float reloadBottomHoldDuration = 0.0f;
         public float equipAnimSpeed = 1.0f;
+        public float unequipAnimSpeed = 1.0f;
     }
+
+    public const float DualRightPistolReloadHoldStartNorm = 22f / 77f;
+    public const float DualRightPistolReloadHoldEndNorm = 48f / 77f;
+    public const float DualRightPistolReloadMovingRatio = (22f + (77f - 48f)) / 77f; // 51 / 77
 
     [Serializable]
     public class WeaponTransitionConfig
     {
+        [Range(0.01f, 0.40f)] public float generalSmoothness = 0.14f;
         [Range(0.01f, 0.50f)] public float idleTransition = 0.18f;
         [Range(0.01f, 0.50f)] public float walkTransition = 0.18f;
         [Range(0.01f, 0.50f)] public float runTransition = 0.14f;
@@ -236,6 +255,15 @@ public class WeaponAnimationSystem : MonoBehaviour
         [Range(0.00f, 0.40f)] public float fireFadeOut = 0.08f;
         [Range(0.00f, 0.30f)] public float reloadFadeIn = 0.08f;
         [Range(0.00f, 0.40f)] public float reloadFadeOut = 0.12f;
+        public bool hasReloadStateTransitions = true;
+        [Range(0.00f, 0.40f)] public float reloadFromIdleFadeIn = 0.08f;
+        [Range(0.00f, 0.40f)] public float reloadFromWalkFadeIn = 0.10f;
+        [Range(0.00f, 0.40f)] public float reloadFromRunFadeIn = 0.14f;
+        [Range(0.00f, 0.40f)] public float reloadFromFireFadeIn = 0.08f;
+        [Range(0.00f, 0.40f)] public float reloadToIdleFadeOut = 0.12f;
+        [Range(0.00f, 0.40f)] public float reloadToWalkFadeOut = 0.14f;
+        [Range(0.00f, 0.40f)] public float reloadToRunFadeOut = 0.14f;
+        [Range(0.01f, 0.40f)] public float reloadInterruptFadeOut = 0.10f;
         [Range(0.00f, 0.30f)] public float equipFadeIn = 0.06f;
         [Range(0.00f, 0.45f)] public float equipFadeOut = 0.08f;
         [Range(0.00f, 0.30f)] public float unequipFadeIn = 0.04f;
@@ -255,6 +283,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         public void CopyFrom(WeaponTransitionConfig other)
         {
             if (other == null) return;
+            generalSmoothness = other.generalSmoothness;
             idleTransition = other.idleTransition;
             walkTransition = other.walkTransition;
             runTransition = other.runTransition;
@@ -262,11 +291,78 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = other.fireFadeOut;
             reloadFadeIn = other.reloadFadeIn;
             reloadFadeOut = other.reloadFadeOut;
+            hasReloadStateTransitions = other.hasReloadStateTransitions;
+            reloadFromIdleFadeIn = other.reloadFromIdleFadeIn;
+            reloadFromWalkFadeIn = other.reloadFromWalkFadeIn;
+            reloadFromRunFadeIn = other.reloadFromRunFadeIn;
+            reloadFromFireFadeIn = other.reloadFromFireFadeIn;
+            reloadToIdleFadeOut = other.reloadToIdleFadeOut;
+            reloadToWalkFadeOut = other.reloadToWalkFadeOut;
+            reloadToRunFadeOut = other.reloadToRunFadeOut;
+            reloadInterruptFadeOut = other.reloadInterruptFadeOut;
             equipFadeIn = other.equipFadeIn;
             equipFadeOut = other.equipFadeOut;
             unequipFadeIn = other.unequipFadeIn;
             unequipFadeOut = other.unequipFadeOut;
             interruptFadeOut = other.interruptFadeOut;
+        }
+
+        public float GetUnifiedSmoothness()
+        {
+            return generalSmoothness > 0.005f
+                ? Mathf.Clamp(generalSmoothness, 0.01f, 0.40f)
+                : Mathf.Clamp(idleTransition > 0.005f ? idleTransition : 0.14f, 0.01f, 0.40f);
+        }
+
+        public void ApplyUnifiedSmoothness(float value)
+        {
+            float v = Mathf.Clamp(value, 0.01f, 0.40f);
+            generalSmoothness = v;
+            idleTransition = v;
+            walkTransition = v;
+            runTransition = v;
+            fireFadeIn = Mathf.Clamp(v * 0.20f, 0f, 0.04f);
+            fireFadeOut = Mathf.Clamp(v * 0.65f, 0.01f, 0.35f);
+            reloadFadeIn = v;
+            reloadFadeOut = v;
+            hasReloadStateTransitions = true;
+            reloadFromIdleFadeIn = v;
+            reloadFromWalkFadeIn = v;
+            reloadFromRunFadeIn = v;
+            reloadFromFireFadeIn = v;
+            reloadToIdleFadeOut = v;
+            reloadToWalkFadeOut = v;
+            reloadToRunFadeOut = v;
+            reloadInterruptFadeOut = Mathf.Max(0.01f, v * 0.85f);
+            equipFadeIn = Mathf.Clamp(v * 0.50f, 0.01f, 0.25f);
+            equipFadeOut = v;
+            unequipFadeIn = Mathf.Clamp(v * 0.35f, 0.01f, 0.20f);
+            unequipFadeOut = Mathf.Clamp(v * 0.45f, 0.01f, 0.20f);
+            interruptFadeOut = Mathf.Max(0.01f, v * 0.60f);
+        }
+
+        public float GetReloadEntryFadeIn(bool wasFiring, PlayerMovementState moveState)
+        {
+            if (!hasReloadStateTransitions) return Mathf.Clamp(reloadFadeIn, 0f, 0.40f);
+            if (wasFiring) return Mathf.Clamp(reloadFromFireFadeIn, 0f, 0.40f);
+            if (moveState == PlayerMovementState.Run) return Mathf.Clamp(reloadFromRunFadeIn, 0f, 0.40f);
+            if (moveState == PlayerMovementState.Walk) return Mathf.Clamp(reloadFromWalkFadeIn, 0f, 0.40f);
+            return Mathf.Clamp(reloadFromIdleFadeIn, 0f, 0.40f);
+        }
+
+        public float GetReloadExitFadeOut(PlayerMovementState moveState)
+        {
+            if (!hasReloadStateTransitions) return Mathf.Clamp(reloadFadeOut, 0f, 0.40f);
+            if (moveState == PlayerMovementState.Run) return Mathf.Clamp(reloadToRunFadeOut, 0f, 0.40f);
+            if (moveState == PlayerMovementState.Walk) return Mathf.Clamp(reloadToWalkFadeOut, 0f, 0.40f);
+            return Mathf.Clamp(reloadToIdleFadeOut, 0f, 0.40f);
+        }
+
+        public float GetReloadInterruptFadeOut(PlayerMovementState moveState)
+        {
+            if (!hasReloadStateTransitions) return Mathf.Clamp(interruptFadeOut, 0.01f, 0.40f);
+            if (moveState == PlayerMovementState.Run) return Mathf.Clamp(reloadToRunFadeOut, 0.01f, 0.40f);
+            return Mathf.Clamp(reloadInterruptFadeOut, 0.01f, 0.40f);
         }
 
         public static WeaponTransitionConfig CreateDefaultTwoHandPistol() => new WeaponTransitionConfig
@@ -278,6 +374,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.015f,
             reloadFadeIn = 0.08f,
             reloadFadeOut = 0.12f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.08f,
+            reloadFromWalkFadeIn = 0.10f,
+            reloadFromRunFadeIn = 0.14f,
+            reloadFromFireFadeIn = 0.08f,
+            reloadToIdleFadeOut = 0.12f,
+            reloadToWalkFadeOut = 0.14f,
+            reloadToRunFadeOut = 0.14f,
+            reloadInterruptFadeOut = 0.10f,
             equipFadeIn = 0.025f,
             equipFadeOut = 0.16f,
             unequipFadeIn = 0.04f,
@@ -294,6 +399,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.10f,
             reloadFadeIn = 0.02f,
             reloadFadeOut = 0.05f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.02f,
+            reloadFromWalkFadeIn = 0.04f,
+            reloadFromRunFadeIn = 0.08f,
+            reloadFromFireFadeIn = 0.03f,
+            reloadToIdleFadeOut = 0.05f,
+            reloadToWalkFadeOut = 0.07f,
+            reloadToRunFadeOut = 0.09f,
+            reloadInterruptFadeOut = 0.08f,
             equipFadeIn = 0.06f,
             equipFadeOut = 0.08f,
             unequipFadeIn = 0.04f,
@@ -310,6 +424,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.025f,
             reloadFadeIn = 0.08f,
             reloadFadeOut = 0.12f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.08f,
+            reloadFromWalkFadeIn = 0.10f,
+            reloadFromRunFadeIn = 0.14f,
+            reloadFromFireFadeIn = 0.08f,
+            reloadToIdleFadeOut = 0.12f,
+            reloadToWalkFadeOut = 0.14f,
+            reloadToRunFadeOut = 0.14f,
+            reloadInterruptFadeOut = 0.10f,
             equipFadeIn = 0.06f,
             equipFadeOut = 0.08f,
             unequipFadeIn = 0.04f,
@@ -326,6 +449,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.012f,
             reloadFadeIn = 0.08f,
             reloadFadeOut = 0.12f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.08f,
+            reloadFromWalkFadeIn = 0.10f,
+            reloadFromRunFadeIn = 0.14f,
+            reloadFromFireFadeIn = 0.08f,
+            reloadToIdleFadeOut = 0.12f,
+            reloadToWalkFadeOut = 0.14f,
+            reloadToRunFadeOut = 0.14f,
+            reloadInterruptFadeOut = 0.10f,
             equipFadeIn = 0.06f,
             equipFadeOut = 0.08f,
             unequipFadeIn = 0.04f,
@@ -342,6 +474,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.10f,
             reloadFadeIn = 0.02f,
             reloadFadeOut = 0.05f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.02f,
+            reloadFromWalkFadeIn = 0.04f,
+            reloadFromRunFadeIn = 0.08f,
+            reloadFromFireFadeIn = 0.03f,
+            reloadToIdleFadeOut = 0.05f,
+            reloadToWalkFadeOut = 0.07f,
+            reloadToRunFadeOut = 0.09f,
+            reloadInterruptFadeOut = 0.08f,
             equipFadeIn = 0.06f,
             equipFadeOut = 0.08f,
             unequipFadeIn = 0.04f,
@@ -358,6 +499,15 @@ public class WeaponAnimationSystem : MonoBehaviour
             fireFadeOut = 0.025f,
             reloadFadeIn = 0.08f,
             reloadFadeOut = 0.12f,
+            hasReloadStateTransitions = true,
+            reloadFromIdleFadeIn = 0.08f,
+            reloadFromWalkFadeIn = 0.10f,
+            reloadFromRunFadeIn = 0.14f,
+            reloadFromFireFadeIn = 0.08f,
+            reloadToIdleFadeOut = 0.12f,
+            reloadToWalkFadeOut = 0.14f,
+            reloadToRunFadeOut = 0.14f,
+            reloadInterruptFadeOut = 0.10f,
             equipFadeIn = 0.06f,
             equipFadeOut = 0.08f,
             unequipFadeIn = 0.04f,
@@ -421,6 +571,15 @@ public class WeaponAnimationSystem : MonoBehaviour
 
     [Range(0.04f, 0.40f)]
     public float dualWieldBlendDuration = 0.14f;
+    [Tooltip("Çift el reload sırasında diğer silahı indirme (Unequip) ekstra hız çarpanı")]
+    [Range(0.50f, 4.00f)]
+    public float dualReloadUnequipSpeedMultiplier = 1.65f;
+    [Tooltip("Çift el reload sonrası diğer silahı geri kaldırma (Equip) ekstra hız çarpanı")]
+    [Range(0.50f, 4.00f)]
+    public float dualReloadEquipSpeedMultiplier = 1.65f;
+    [Tooltip("Çift el reload'da 2 elli moda giriş/çıkış animasyon harmanlama süresi (saniye)")]
+    [Range(0.02f, 0.30f)]
+    public float dualReloadModeBlendDuration = 0.09f;
 
     [Header("=== ÇİFT SİLAH (DUAL WIELD) BAĞIMSIZ HIZ AYARLARI ===")]
     public bool enableIndependentDualWeaponClips = true;
@@ -428,7 +587,7 @@ public class WeaponAnimationSystem : MonoBehaviour
     public bool hideArmsInDualRifle = false;
     [Range(0.50f, 2.00f)] public float dualRightHandSpeedMultiplier = 1.0f;
     [Range(0.50f, 2.00f)] public float dualLeftHandSpeedMultiplier = 1.0f;
-    public DualWieldWeaponSpeedConfig dualPistolSpeeds = new DualWieldWeaponSpeedConfig();
+    public DualWieldWeaponSpeedConfig dualPistolSpeeds = new DualWieldWeaponSpeedConfig { reloadBottomHoldDuration = 0.55f };
     public DualWieldWeaponSpeedConfig dualShotgunSpeeds = new DualWieldWeaponSpeedConfig();
     public DualWieldWeaponSpeedConfig dualRifleSpeeds = new DualWieldWeaponSpeedConfig { fireAnimSpeed = 0.65f };
 
@@ -525,6 +684,7 @@ public class WeaponAnimationSystem : MonoBehaviour
     private bool _isDualWieldMode = false;
     private float _dualBlend = 0f;
     private float _targetDualBlend = 0f;
+    private float _dualBlendDurationOverride = -1f;
     private int _dualRightWeaponID = 1;
     private int _dualLeftWeaponID = 1;
 
@@ -600,7 +760,7 @@ public class WeaponAnimationSystem : MonoBehaviour
     {
         if (weaponId == 1)
         {
-            if (dualPistolSpeeds == null) dualPistolSpeeds = new DualWieldWeaponSpeedConfig();
+            if (dualPistolSpeeds == null) dualPistolSpeeds = new DualWieldWeaponSpeedConfig { reloadBottomHoldDuration = 0.55f };
             return dualPistolSpeeds;
         }
         if (weaponId == 2)
@@ -782,6 +942,8 @@ public class WeaponAnimationSystem : MonoBehaviour
         _isTwoHandShotgunFiring = false;
         _isTwoHandPistolEquipping = false;
         _isTwoHandPistolUnequipping = false;
+        _holdingMirroredExitPose = false;
+        _isMirroredLeftTwoHandReload = false;
         _actionCoroutine = null;
         _fadeOutCoroutine = null;
 
@@ -1064,11 +1226,14 @@ public class WeaponAnimationSystem : MonoBehaviour
         ? Mathf.Clamp(shotgunRunPhaseBlendDuration, 0.01f, 0.30f)
         : Mathf.Clamp(rifleRunPhaseBlendDuration, 0.01f, 0.30f);
 
+    public float LocomotionTempoScale { get; set; } = 1f;
+
     private void ApplyMovementClipSpeeds(float idle, float walk, float run, float prep, float after)
     {
+        float tempo = Mathf.Clamp(LocomotionTempoScale, 0.30f, 1.35f);
         if (_idlePlayable.IsValid())     _idlePlayable.SetSpeed(Mathf.Max(0.05f, idle));
-        if (_walkPlayable.IsValid())     _walkPlayable.SetSpeed(Mathf.Max(0.05f, walk));
-        if (_runPlayable.IsValid())      _runPlayable.SetSpeed(Mathf.Max(0.05f, run));
+        if (_walkPlayable.IsValid())     _walkPlayable.SetSpeed(Mathf.Max(0.05f, walk * tempo));
+        if (_runPlayable.IsValid())      _runPlayable.SetSpeed(Mathf.Max(0.05f, run * tempo));
         if (_runPrepPlayable.IsValid())  _runPrepPlayable.SetSpeed(Mathf.Max(0.05f, prep));
         if (_runAfterPlayable.IsValid()) _runAfterPlayable.SetSpeed(Mathf.Max(0.05f, after));
     }
@@ -1124,12 +1289,27 @@ public class WeaponAnimationSystem : MonoBehaviour
         float dt = Time.deltaTime;
         if (_layerMixer.IsValid())
         {
-            float blendStep = (dt > 0.0001f && dualWieldBlendDuration > 0.001f)
-                ? (dt / dualWieldBlendDuration)
+            float activeDualBlendDur = _dualBlendDurationOverride > 0.001f
+                ? _dualBlendDurationOverride
+                : dualWieldBlendDuration;
+            float blendStep = (dt > 0.0001f && activeDualBlendDur > 0.001f)
+                ? (dt / activeDualBlendDur)
                 : 1f;
             _dualBlend = Mathf.MoveTowards(_dualBlend, _targetDualBlend, blendStep);
+            if (Mathf.Abs(_dualBlend - _targetDualBlend) <= 0.0001f)
+            {
+                _dualBlend = _targetDualBlend;
+                _dualBlendDurationOverride = -1f;
+            }
             _layerMixer.SetInputWeight(1, _dualBlend);
             _layerMixer.SetInputWeight(2, _dualBlend);
+
+            if (_holdingMirroredExitPose && _dualBlend >= 0.995f)
+            {
+                _holdingMirroredExitPose = false;
+                _isMirroredLeftTwoHandReload = false;
+                InterruptAction(smooth: false, force: true);
+            }
         }
 
         if (_isDualWieldMode || _dualBlend > 0.001f)
@@ -1516,6 +1696,10 @@ public class WeaponAnimationSystem : MonoBehaviour
                     isNonInterruptibleShotgunFire: (ch.weaponId == 2),
                     allowExtendedFadeOut: (fadeOut > 0.03f),
                     actionState: WeaponLiveState.Fire);
+                if (isLeftHand && ch.weaponId == 1 && WeaponSwaySystem.Instance != null)
+                {
+                    WeaponSwaySystem.Instance.TriggerTwoHandPistolFireTremor();
+                }
             }
             else if (onComplete != null)
             {
@@ -1581,6 +1765,8 @@ public class WeaponAnimationSystem : MonoBehaviour
     public void PlayReload(Action onComplete = null)
     {
         if (IsTwoHandActionLocked) return;
+        bool wasFiring = _isActionPlaying && _activeActionState == WeaponLiveState.Fire;
+        PlayerMovementState entryMoveState = _currentMovementState;
         CancelRunPhase();
 
         AnimationClip clip = null;
@@ -1588,19 +1774,27 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (_currentWeaponID == 1)
         {
-            clip = pistolReload;
+            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null)
+                ? leftDoubleHandPistolReload
+                : pistolReload;
             speed = Mathf.Max(0.05f, pistolReloadAnimSpeed);
         }
         else if (_currentWeaponID == 3)
         {
-            clip = rifleReload;
+            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandRifleReload != null)
+                ? leftDoubleHandRifleReload
+                : rifleReload;
             speed = Mathf.Max(0.05f, rifleReloadAnimSpeed);
         }
 
         if (clip != null)
         {
             WeaponTransitionConfig tr = GetTransitionConfig(false, _currentWeaponID);
-            PlayAction(clip, speed, tr.reloadFadeIn, tr.reloadFadeOut, onComplete, allowExtendedFadeOut: (tr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+            bool isTwoHandPistolReload = _currentWeaponID == 1;
+            float fadeIn = tr.GetReloadEntryFadeIn(wasFiring, entryMoveState);
+            float fadeOut = tr.GetReloadExitFadeOut(_currentMovementState);
+            bool allowExt = !isTwoHandPistolReload && (fadeOut > 0.03f);
+            PlayAction(clip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut: allowExt, actionState: WeaponLiveState.Reload, holdFullClipBeforeFadeOut: isTwoHandPistolReload, useLiveReloadExitFadeOut: true);
         }
         else
         {
@@ -1614,6 +1808,8 @@ public class WeaponAnimationSystem : MonoBehaviour
     public void PlayReloadWithDuration(float desiredDuration, Action onComplete = null)
     {
         if (IsTwoHandActionLocked) return;
+        bool wasFiring = _isActionPlaying && _activeActionState == WeaponLiveState.Fire;
+        PlayerMovementState entryMoveState = _currentMovementState;
         CancelRunPhase();
 
         AnimationClip clip = null;
@@ -1621,19 +1817,28 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (_currentWeaponID == 1)
         {
-            clip = pistolReload;
+            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null)
+                ? leftDoubleHandPistolReload
+                : pistolReload;
             speed = (clip != null && desiredDuration > 0.05f) ? (clip.length / desiredDuration) : pistolReloadAnimSpeed;
         }
         else if (_currentWeaponID == 3)
         {
-            clip = rifleReload;
+            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandRifleReload != null)
+                ? leftDoubleHandRifleReload
+                : rifleReload;
             speed = (clip != null && desiredDuration > 0.05f) ? (clip.length / desiredDuration) : 1.0f;
         }
 
         if (clip != null)
         {
             WeaponTransitionConfig tr = GetTransitionConfig(false, _currentWeaponID);
-            PlayAction(clip, speed, tr.reloadFadeIn, tr.reloadFadeOut, onComplete, allowExtendedFadeOut: (tr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+            bool isTwoHandPistolReload = _currentWeaponID == 1;
+            bool holdFull = isTwoHandPistolReload || _isMirroredLeftTwoHandReload;
+            float fadeIn = _isMirroredLeftTwoHandReload ? 0.02f : tr.GetReloadEntryFadeIn(wasFiring, entryMoveState);
+            float fadeOut = tr.GetReloadExitFadeOut(_currentMovementState);
+            bool allowExt = !holdFull && (fadeOut > 0.03f);
+            PlayAction(clip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut: allowExt, actionState: WeaponLiveState.Reload, holdFullClipBeforeFadeOut: holdFull, useLiveReloadExitFadeOut: true);
         }
         else
         {
@@ -1670,7 +1875,7 @@ public class WeaponAnimationSystem : MonoBehaviour
             WeaponTransitionConfig tr = GetTransitionConfig(false, _currentWeaponID);
             if (_currentWeaponID == 1)
             {
-                PlayAction(clip, speed, tr.equipFadeIn, tr.equipFadeOut, onComplete, isNonInterruptiblePistolEquip: true, allowExtendedFadeOut: true, actionState: WeaponLiveState.Equip);
+                PlayAction(clip, speed, tr.equipFadeIn, tr.equipFadeOut, onComplete, isNonInterruptiblePistolEquip: true, allowExtendedFadeOut: true, actionState: WeaponLiveState.Equip, holdFullClipBeforeFadeOut: true);
             }
             else
             {
@@ -1715,11 +1920,17 @@ public class WeaponAnimationSystem : MonoBehaviour
     public void PlayShotgunPrepBefore(Action onComplete = null)
     {
         if (IsTwoHandActionLocked) return;
+        bool wasFiring = _isActionPlaying && _activeActionState == WeaponLiveState.Fire;
+        PlayerMovementState entryMoveState = _currentMovementState;
         CancelRunPhase();
-        if (shotgunPrepBefore != null)
+        AnimationClip beforeClip = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunPrepBefore != null)
+            ? leftDoubleHandShotgunPrepBefore
+            : shotgunPrepBefore;
+        if (beforeClip != null)
         {
             WeaponTransitionConfig tr = GetTransitionConfig(false, 2);
-            PlayAction(shotgunPrepBefore, Mathf.Max(0.05f, shotgunReloadPrepBeforeSpeed), tr.reloadFadeIn, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
+            float fadeIn = _isMirroredLeftTwoHandReload ? 0.02f : tr.GetReloadEntryFadeIn(wasFiring, entryMoveState);
+            PlayAction(beforeClip, Mathf.Max(0.05f, shotgunReloadPrepBeforeSpeed), fadeIn, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
         }
         else
         {
@@ -1733,9 +1944,12 @@ public class WeaponAnimationSystem : MonoBehaviour
     public void PlayShotgunReloadInsert(Action onComplete = null)
     {
         if (IsTwoHandActionLocked) return;
-        if (shotgunReloadInsert != null)
+        AnimationClip insertClip = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunReloadInsert != null)
+            ? leftDoubleHandShotgunReloadInsert
+            : shotgunReloadInsert;
+        if (insertClip != null)
         {
-            PlayAction(shotgunReloadInsert, Mathf.Max(0.05f, shotgunReloadInsertSpeed), 0.01f, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
+            PlayAction(insertClip, Mathf.Max(0.05f, shotgunReloadInsertSpeed), 0.01f, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
         }
         else
         {
@@ -1749,10 +1963,15 @@ public class WeaponAnimationSystem : MonoBehaviour
     public void PlayShotgunPrepAfter(Action onComplete = null)
     {
         if (IsTwoHandActionLocked) return;
-        if (shotgunPrepAfter != null)
+        AnimationClip afterClip = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunPrepAfter != null)
+            ? leftDoubleHandShotgunPrepAfter
+            : shotgunPrepAfter;
+        if (afterClip != null)
         {
             WeaponTransitionConfig tr = GetTransitionConfig(false, 2);
-            PlayAction(shotgunPrepAfter, Mathf.Max(0.05f, shotgunReloadPrepAfterSpeed), 0.02f, tr.reloadFadeOut, onComplete, allowExtendedFadeOut: (tr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+            float fadeOut = tr.GetReloadExitFadeOut(_currentMovementState);
+            bool holdFull = _isMirroredLeftTwoHandReload;
+            PlayAction(afterClip, Mathf.Max(0.05f, shotgunReloadPrepAfterSpeed), 0.02f, fadeOut, onComplete, allowExtendedFadeOut: (!holdFull && fadeOut > 0.03f), actionState: WeaponLiveState.Reload, holdFullClipBeforeFadeOut: holdFull, useLiveReloadExitFadeOut: true);
         }
         else
         {
@@ -1764,7 +1983,7 @@ public class WeaponAnimationSystem : MonoBehaviour
     /// Tek seferlik bir animasyon klibini kök mikserdeki Action katmanında oynatır.
     /// Önceki aksiyon varsa anında keser (interrupt).
     /// </summary>
-    public void PlayAction(AnimationClip clip, float speed = 1.0f, float fadeIn = 0.02f, float fadeOut = 0.08f, Action onComplete = null, bool isNonInterruptibleShotgunFire = false, bool isNonInterruptiblePistolEquip = false, bool isNonInterruptiblePistolUnequip = false, bool allowExtendedFadeOut = false, WeaponLiveState actionState = WeaponLiveState.Fire)
+    public void PlayAction(AnimationClip clip, float speed = 1.0f, float fadeIn = 0.02f, float fadeOut = 0.08f, Action onComplete = null, bool isNonInterruptibleShotgunFire = false, bool isNonInterruptiblePistolEquip = false, bool isNonInterruptiblePistolUnequip = false, bool allowExtendedFadeOut = false, WeaponLiveState actionState = WeaponLiveState.Fire, bool holdFullClipBeforeFadeOut = false, bool useLiveReloadExitFadeOut = false)
     {
         if ((_isTwoHandShotgunFiring || _isTwoHandPistolEquipping || _isTwoHandPistolUnequipping) && _isActionPlaying)
         {
@@ -1793,10 +2012,10 @@ public class WeaponAnimationSystem : MonoBehaviour
         _isTwoHandShotgunFiring = isNonInterruptibleShotgunFire;
         _isTwoHandPistolEquipping = isNonInterruptiblePistolEquip;
         _isTwoHandPistolUnequipping = isNonInterruptiblePistolUnequip;
-        _actionCoroutine = StartCoroutine(ActionRoutine(clip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut));
+        _actionCoroutine = StartCoroutine(ActionRoutine(clip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut, holdFullClipBeforeFadeOut, useLiveReloadExitFadeOut));
     }
 
-    private IEnumerator ActionRoutine(AnimationClip clip, float speed, float fadeIn, float fadeOut, Action onComplete, bool allowExtendedFadeOut = false)
+    private IEnumerator ActionRoutine(AnimationClip clip, float speed, float fadeIn, float fadeOut, Action onComplete, bool allowExtendedFadeOut = false, bool holdFullClipBeforeFadeOut = false, bool useLiveReloadExitFadeOut = false)
     {
         _isActionPlaying = true;
 
@@ -1813,7 +2032,11 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         float clipDuration = clip.length / Mathf.Max(0.01f, Mathf.Abs(speed));
         bool extendedFadeActive = false;
-        if (allowExtendedFadeOut && (fadeIn + fadeOut > clipDuration * 0.75f))
+        if (holdFullClipBeforeFadeOut)
+        {
+            fadeIn = Mathf.Min(fadeIn, clipDuration * 0.25f);
+        }
+        else if (allowExtendedFadeOut && (fadeIn + fadeOut > clipDuration * 0.75f))
         {
             fadeIn = Mathf.Min(fadeIn, clipDuration * 0.25f);
             extendedFadeActive = true;
@@ -1853,9 +2076,19 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
 
         float actualFadeIn = fadeIn > 0.002f ? fadeIn : 0f;
-        float playDuration = extendedFadeActive
-            ? Mathf.Max(0f, clipDuration * 0.80f - actualFadeIn)
-            : Mathf.Max(0f, clipDuration - actualFadeIn - fadeOut);
+        float playDuration;
+        if (holdFullClipBeforeFadeOut)
+        {
+            playDuration = Mathf.Max(0f, clipDuration - actualFadeIn);
+        }
+        else if (extendedFadeActive)
+        {
+            playDuration = Mathf.Max(0f, clipDuration * 0.80f - actualFadeIn);
+        }
+        else
+        {
+            playDuration = Mathf.Max(0f, clipDuration - actualFadeIn - fadeOut);
+        }
         float remainingClipAfterFadeStart = Mathf.Max(0f, clipDuration - actualFadeIn - playDuration);
 
         if (playDuration > 0f)
@@ -1863,7 +2096,17 @@ public class WeaponAnimationSystem : MonoBehaviour
             yield return new WaitForSeconds(playDuration);
         }
 
+        if (useLiveReloadExitFadeOut)
+        {
+            WeaponTransitionConfig liveTr = GetTransitionConfig(false, _currentWeaponID);
+            if (liveTr != null)
+            {
+                fadeOut = liveTr.GetReloadExitFadeOut(_currentMovementState);
+            }
+        }
+
         // Fade Out: Yumuşakça ana hareket katmanına (Idle/Run) geri dön
+        ResetTwoHandIdleToStart();
         if (fadeOut <= 0.002f)
         {
             _rootMixer.SetInputWeight(0, 1f);
@@ -1879,7 +2122,7 @@ public class WeaponAnimationSystem : MonoBehaviour
                 float w = rawW * rawW * (3f - 2f * rawW);
                 _rootMixer.SetInputWeight(0, w);
                 _rootMixer.SetInputWeight(1, 1f - w);
-                if (allowExtendedFadeOut && _isTwoHandPistolEquipping && t >= remainingClipAfterFadeStart)
+                if ((allowExtendedFadeOut || holdFullClipBeforeFadeOut) && _isTwoHandPistolEquipping && t >= remainingClipAfterFadeStart)
                 {
                     _isTwoHandPistolEquipping = false;
                 }
@@ -1900,6 +2143,8 @@ public class WeaponAnimationSystem : MonoBehaviour
         _isTwoHandShotgunFiring = false;
         _isTwoHandPistolEquipping = false;
         _isTwoHandPistolUnequipping = false;
+        _holdingMirroredExitPose = false;
+        _isMirroredLeftTwoHandReload = false;
         _actionCoroutine = null;
 
         GameObject currentTwoHandWpn = GetRegisteredWeapon(false, _currentWeaponID);
@@ -1936,7 +2181,10 @@ public class WeaponAnimationSystem : MonoBehaviour
 
             if (smooth && gameObject.activeInHierarchy && _actionPlayable.IsValid())
             {
-                float intDur = Mathf.Clamp(GetTransitionConfig(false, _currentWeaponID).interruptFadeOut, 0.01f, 0.30f);
+                WeaponTransitionConfig tr = GetTransitionConfig(false, _currentWeaponID);
+                float intDur = (_activeActionState == WeaponLiveState.Reload)
+                    ? tr.GetReloadInterruptFadeOut(_currentMovementState)
+                    : Mathf.Clamp(tr.interruptFadeOut, 0.01f, 0.30f);
                 _fadeOutCoroutine = StartCoroutine(FastFadeOutRoutine(intDur));
             }
             else
@@ -1963,8 +2211,36 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
     }
 
+    private void ResetTwoHandIdleToStart()
+    {
+        if (_idlePlayable.IsValid())
+        {
+            _idlePlayable.SetTime(0);
+            _idlePlayable.SetTime(0);
+        }
+    }
+
+    private static void ResetDualChannelIdleToStart(DualHandChannel ch)
+    {
+        if (ch == null) return;
+        if (ch.idlePlayable.IsValid())
+        {
+            ch.idlePlayable.SetTime(0);
+            ch.idlePlayable.SetTime(0);
+        }
+        if (ch.weaponIdlePlayable.IsValid())
+        {
+            ch.weaponIdlePlayable.SetTime(0);
+            ch.weaponIdlePlayable.SetTime(0);
+        }
+    }
+
     private IEnumerator FastFadeOutRoutine(float duration)
     {
+        if (_currentMovementState == PlayerMovementState.Idle)
+        {
+            ResetTwoHandIdleToStart();
+        }
         float t = 0f;
         float startActionWeight = _rootMixer.IsValid() ? _rootMixer.GetInputWeight(1) : 0f;
 
@@ -2009,6 +2285,8 @@ public class WeaponAnimationSystem : MonoBehaviour
         _isTwoHandShotgunFiring = false;
         _isTwoHandPistolEquipping = false;
         _isTwoHandPistolUnequipping = false;
+        _holdingMirroredExitPose = false;
+        _isMirroredLeftTwoHandReload = false;
     }
 
     // =========================================================================
@@ -2145,7 +2423,10 @@ public class WeaponAnimationSystem : MonoBehaviour
         float moveW = ch.rootMixer.GetInputWeight(0);
         float actionW = ch.rootMixer.GetInputWeight(1);
 
-        TrySamplePlayableCamera(ch.actionPlayable, actionW, ref accumEuler, ref accumPos, ref dominantClip, ref dominantWeight, ref dominantClipTime, ref dominantClipIsLooping);
+        float camActionW = (ch.isActionPlaying && ch.activeActionState == WeaponLiveState.Equip && actionW > 0.04f)
+            ? Mathf.Clamp01(actionW * 2.5f)
+            : actionW;
+        TrySamplePlayableCamera(ch.actionPlayable, camActionW, ref accumEuler, ref accumPos, ref dominantClip, ref dominantWeight, ref dominantClipTime, ref dominantClipIsLooping);
 
         if (moveW > 0.001f && ch.movementMixer.IsValid())
         {
@@ -2226,9 +2507,21 @@ public class WeaponAnimationSystem : MonoBehaviour
     public float GetShotgunFireClipLength() => shotgunFire != null ? shotgunFire.length : 0.62f;
     public float GetShotgunPrepClipLength() => shotgunRunPrep != null ? shotgunRunPrep.length : 0.24f;
     public float GetShotgunAfterClipLength() => shotgunRunAfter != null ? shotgunRunAfter.length : 0.41f;
-    public float GetShotgunReloadBeforeClipLength() => shotgunPrepBefore != null ? shotgunPrepBefore.length : 0.13f;
-    public float GetShotgunReloadInsertClipLength() => shotgunReloadInsert != null ? shotgunReloadInsert.length : 0.17f;
-    public float GetShotgunReloadAfterClipLength() => shotgunPrepAfter != null ? shotgunPrepAfter.length : 0.31f;
+    public float GetShotgunReloadBeforeClipLength()
+    {
+        AnimationClip c = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunPrepBefore != null) ? leftDoubleHandShotgunPrepBefore : shotgunPrepBefore;
+        return c != null ? c.length : 0.13f;
+    }
+    public float GetShotgunReloadInsertClipLength()
+    {
+        AnimationClip c = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunReloadInsert != null) ? leftDoubleHandShotgunReloadInsert : shotgunReloadInsert;
+        return c != null ? c.length : 0.17f;
+    }
+    public float GetShotgunReloadAfterClipLength()
+    {
+        AnimationClip c = (_isMirroredLeftTwoHandReload && leftDoubleHandShotgunPrepAfter != null) ? leftDoubleHandShotgunPrepAfter : shotgunPrepAfter;
+        return c != null ? c.length : 0.31f;
+    }
 
     public string GetActiveMovementStatusLabel()
     {
@@ -2275,6 +2568,12 @@ public class WeaponAnimationSystem : MonoBehaviour
         if (rifleFire == null) rifleFire = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Fire_Fixed.anim");
         if (rifleReload == null) rifleReload = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Reload_Fixed.anim");
         if (rifleEquip == null) rifleEquip = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Rifle_Equip_Fixed.anim");
+
+        if (leftDoubleHandPistolReload == null) leftDoubleHandPistolReload = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Pistol_Reload_Fixed.anim");
+        if (leftDoubleHandRifleReload == null) leftDoubleHandRifleReload = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Rifle_Reload_Fixed.anim");
+        if (leftDoubleHandShotgunPrepBefore == null) leftDoubleHandShotgunPrepBefore = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_Before_Fixed.anim");
+        if (leftDoubleHandShotgunReloadInsert == null) leftDoubleHandShotgunReloadInsert = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Reload_Insert_Fixed.anim");
+        if (leftDoubleHandShotgunPrepAfter == null) leftDoubleHandShotgunPrepAfter = UnityEditor.AssetDatabase.LoadAssetAtPath<AnimationClip>("Assets/Game/Animations/Left_Double_Hand_Shotgun_Preparation_After_Fixed.anim");
 #endif
         AutoLoadDualWieldClipsIfNull();
     }
@@ -2508,6 +2807,12 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
         else
         {
+            if (_holdingMirroredExitPose)
+            {
+                HardStopAction();
+            }
+            _isMirroredLeftTwoHandReload = false;
+            _holdingMirroredExitPose = false;
             InterruptAllDualActions(smooth: true);
             DetachDualWeapon(_dualRightHand);
             DetachDualWeapon(_dualLeftHand);
@@ -2586,20 +2891,51 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (reloadRight && !IsDualHandActionLocked(false))
         {
+            bool rWasFiring = _dualRightHand.isActionPlaying && _dualRightHand.activeActionState == WeaponLiveState.Fire;
+            PlayerMovementState entryMoveState = _currentMovementState;
             CancelDualChannelRunPhase(_dualRightHand);
             DualHandWeaponClips rClips = GetDualClips(_dualRightHand.weaponId, isLeft: false);
             if (rClips.reload != null)
             {
-                float fallbackR = Mathf.Max(0.1f, GetDualWeaponSpeeds(_dualRightHand.weaponId).reloadAnimSpeed * GetDualHandSpeedMultiplier(false));
-                float rSpeed = desiredDuration > 0.05f ? (rClips.reload.length / desiredDuration) : fallbackR;
                 WeaponTransitionConfig rTr = GetTransitionConfig(true, _dualRightHand.weaponId);
-                PlayDualHandAction(_dualRightHand, rClips.reload, rClips.weaponReload, rSpeed, rTr.reloadFadeIn, rTr.reloadFadeOut, null, allowExtendedFadeOut: (rTr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+                float rFadeIn = rTr.GetReloadEntryFadeIn(rWasFiring, entryMoveState);
+                float rFadeOut = rTr.GetReloadExitFadeOut(_currentMovementState);
+                if (_dualRightHand.weaponId == 1)
+                {
+                    float holdDur = Mathf.Clamp(GetDualWeaponSpeeds(1).reloadBottomHoldDuration, 0f, 2.50f);
+                    float rSpeed;
+                    if (desiredDuration > 0.05f)
+                    {
+                        holdDur = Mathf.Min(holdDur, Mathf.Max(0f, desiredDuration - 0.12f));
+                        rSpeed = (rClips.reload.length * DualRightPistolReloadMovingRatio) / Mathf.Max(0.10f, desiredDuration - holdDur);
+                    }
+                    else
+                    {
+                        rSpeed = Mathf.Max(0.10f, GetDualWeaponSpeeds(1).reloadAnimSpeed * GetDualHandSpeedMultiplier(false));
+                    }
+                    PlayDualHandAction(
+                        _dualRightHand, rClips.reload, rClips.weaponReload, rSpeed, rFadeIn, rFadeOut, null,
+                        allowExtendedFadeOut: false,
+                        actionState: WeaponLiveState.Reload,
+                        useLiveReloadExitFadeOut: true,
+                        holdStartNorm: DualRightPistolReloadHoldStartNorm,
+                        holdEndNorm: DualRightPistolReloadHoldEndNorm,
+                        holdDuration: holdDur);
+                }
+                else
+                {
+                    float fallbackR = Mathf.Max(0.1f, GetDualWeaponSpeeds(_dualRightHand.weaponId).reloadAnimSpeed * GetDualHandSpeedMultiplier(false));
+                    float rSpeed = desiredDuration > 0.05f ? (rClips.reload.length / desiredDuration) : fallbackR;
+                    PlayDualHandAction(_dualRightHand, rClips.reload, rClips.weaponReload, rSpeed, rFadeIn, rFadeOut, null, allowExtendedFadeOut: (rFadeOut > 0.03f), actionState: WeaponLiveState.Reload, useLiveReloadExitFadeOut: true);
+                }
                 rightStarted = true;
             }
         }
 
         if (reloadLeft && !IsDualHandActionLocked(true))
         {
+            bool lWasFiring = _dualLeftHand.isActionPlaying && _dualLeftHand.activeActionState == WeaponLiveState.Fire;
+            PlayerMovementState entryMoveState = _currentMovementState;
             CancelDualChannelRunPhase(_dualLeftHand);
             DualHandWeaponClips lClips = GetDualClips(_dualLeftHand.weaponId, isLeft: true);
             if (lClips.reload != null)
@@ -2607,7 +2943,9 @@ public class WeaponAnimationSystem : MonoBehaviour
                 float fallbackL = Mathf.Max(0.1f, GetDualWeaponSpeeds(_dualLeftHand.weaponId).reloadAnimSpeed * GetDualHandSpeedMultiplier(true));
                 float lSpeed = desiredDuration > 0.05f ? (lClips.reload.length / desiredDuration) : fallbackL;
                 WeaponTransitionConfig lTr = GetTransitionConfig(true, _dualLeftHand.weaponId);
-                PlayDualHandAction(_dualLeftHand, lClips.reload, lClips.weaponReload, lSpeed, lTr.reloadFadeIn, lTr.reloadFadeOut, onComplete, allowExtendedFadeOut: (lTr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+                float lFadeIn = lTr.GetReloadEntryFadeIn(lWasFiring, entryMoveState);
+                float lFadeOut = lTr.GetReloadExitFadeOut(_currentMovementState);
+                PlayDualHandAction(_dualLeftHand, lClips.reload, lClips.weaponReload, lSpeed, lFadeIn, lFadeOut, onComplete, allowExtendedFadeOut: (lFadeOut > 0.03f), actionState: WeaponLiveState.Reload, useLiveReloadExitFadeOut: true);
                 leftStarted = true;
             }
         }
@@ -2628,14 +2966,43 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         DualHandChannel ch = isLeftHand ? _dualLeftHand : _dualRightHand;
         if ((ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying) return;
+        bool wasFiring = ch.isActionPlaying && ch.activeActionState == WeaponLiveState.Fire;
+        PlayerMovementState entryMoveState = _currentMovementState;
         CancelDualChannelRunPhase(ch);
         DualHandWeaponClips clips = GetDualClips(ch.weaponId, isLeftHand);
         if (clips.reload != null)
         {
-            float fallback = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).reloadAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand));
-            float speed = desiredDuration > 0.05f ? (clips.reload.length / desiredDuration) : fallback;
             WeaponTransitionConfig tr = GetTransitionConfig(true, ch.weaponId);
-            PlayDualHandAction(ch, clips.reload, clips.weaponReload, speed, tr.reloadFadeIn, tr.reloadFadeOut, onComplete, allowExtendedFadeOut: (tr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+            float fadeIn = tr.GetReloadEntryFadeIn(wasFiring, entryMoveState);
+            float fadeOut = tr.GetReloadExitFadeOut(_currentMovementState);
+            if (ch.weaponId == 1 && !isLeftHand)
+            {
+                float holdDur = Mathf.Clamp(GetDualWeaponSpeeds(1).reloadBottomHoldDuration, 0f, 2.50f);
+                float speed;
+                if (desiredDuration > 0.05f)
+                {
+                    holdDur = Mathf.Min(holdDur, Mathf.Max(0f, desiredDuration - 0.12f));
+                    speed = (clips.reload.length * DualRightPistolReloadMovingRatio) / Mathf.Max(0.10f, desiredDuration - holdDur);
+                }
+                else
+                {
+                    speed = Mathf.Max(0.10f, GetDualWeaponSpeeds(1).reloadAnimSpeed * GetDualHandSpeedMultiplier(false));
+                }
+                PlayDualHandAction(
+                    ch, clips.reload, clips.weaponReload, speed, fadeIn, fadeOut, onComplete,
+                    allowExtendedFadeOut: false,
+                    actionState: WeaponLiveState.Reload,
+                    useLiveReloadExitFadeOut: true,
+                    holdStartNorm: DualRightPistolReloadHoldStartNorm,
+                    holdEndNorm: DualRightPistolReloadHoldEndNorm,
+                    holdDuration: holdDur);
+            }
+            else
+            {
+                float fallback = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).reloadAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand));
+                float speed = desiredDuration > 0.05f ? (clips.reload.length / desiredDuration) : fallback;
+                PlayDualHandAction(ch, clips.reload, clips.weaponReload, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut: (fadeOut > 0.03f), actionState: WeaponLiveState.Reload, useLiveReloadExitFadeOut: true);
+            }
         }
         else if (onComplete != null)
         {
@@ -2647,13 +3014,16 @@ public class WeaponAnimationSystem : MonoBehaviour
     {
         DualHandChannel ch = isLeftHand ? _dualLeftHand : _dualRightHand;
         if ((ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying) return;
+        bool wasFiring = ch.isActionPlaying && ch.activeActionState == WeaponLiveState.Fire;
+        PlayerMovementState entryMoveState = _currentMovementState;
         CancelDualChannelRunPhase(ch);
         DualHandWeaponClips clips = GetDualClips(2, isLeftHand);
         if (clips.reloadPrepBefore != null)
         {
             float speed = Mathf.Max(0.1f, dualShotgunSpeeds.reloadAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand));
             WeaponTransitionConfig tr = GetTransitionConfig(true, 2);
-            PlayDualHandAction(ch, clips.reloadPrepBefore, clips.weaponReloadPrepBefore, speed, tr.reloadFadeIn, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
+            float fadeIn = tr.GetReloadEntryFadeIn(wasFiring, entryMoveState);
+            PlayDualHandAction(ch, clips.reloadPrepBefore, clips.weaponReloadPrepBefore, speed, fadeIn, 0.02f, onComplete, actionState: WeaponLiveState.Reload);
         }
         else if (onComplete != null)
         {
@@ -2689,7 +3059,8 @@ public class WeaponAnimationSystem : MonoBehaviour
         {
             float speed = Mathf.Max(0.1f, dualShotgunSpeeds.reloadAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand));
             WeaponTransitionConfig tr = GetTransitionConfig(true, 2);
-            PlayDualHandAction(ch, armClip, wpnClip, speed, 0.02f, tr.reloadFadeOut, onComplete, allowExtendedFadeOut: (tr.reloadFadeOut > 0.03f), actionState: WeaponLiveState.Reload);
+            float fadeOut = tr.GetReloadExitFadeOut(_currentMovementState);
+            PlayDualHandAction(ch, armClip, wpnClip, speed, 0.02f, fadeOut, onComplete, allowExtendedFadeOut: (fadeOut > 0.03f), actionState: WeaponLiveState.Reload, useLiveReloadExitFadeOut: true);
         }
         else if (onComplete != null)
         {
@@ -2741,15 +3112,155 @@ public class WeaponAnimationSystem : MonoBehaviour
         return rightRifleClips;
     }
 
-    private void PlayDualHandEquip(DualHandChannel ch)
+    private void PlayDualHandEquip(DualHandChannel ch, float extraSpeedMultiplier = 1f, bool allowInterrupt = false, Action onComplete = null)
     {
-        if ((ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying) return;
+        if (!allowInterrupt && (ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying) return;
         DualHandWeaponClips clips = GetDualClips(ch.weaponId, ch.isLeftHand);
         if (clips.equip != null)
         {
-            float spd = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).equipAnimSpeed * GetDualHandSpeedMultiplier(ch.isLeftHand));
+            float spd = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).equipAnimSpeed * GetDualHandSpeedMultiplier(ch.isLeftHand) * Mathf.Max(0.25f, extraSpeedMultiplier));
             WeaponTransitionConfig tr = GetTransitionConfig(true, ch.weaponId);
-            PlayDualHandAction(ch, clips.equip, clips.weaponEquip, spd, tr.equipFadeIn, tr.equipFadeOut, null, isNonInterruptiblePistolEquip: (ch.weaponId == 1), allowExtendedFadeOut: (tr.equipFadeOut > 0.03f), actionState: WeaponLiveState.Equip);
+            bool isPistol = ch.weaponId == 1;
+            float fadeIn = isPistol ? Mathf.Min(tr.equipFadeIn, 0.012f) : tr.equipFadeIn;
+            PlayDualHandAction(
+                ch, clips.equip, clips.weaponEquip, spd, fadeIn, tr.equipFadeOut, onComplete,
+                isNonInterruptiblePistolEquip: (!allowInterrupt && isPistol),
+                allowExtendedFadeOut: (!isPistol && tr.equipFadeOut > 0.03f),
+                actionState: WeaponLiveState.Equip,
+                holdFullClipBeforeFadeOut: isPistol);
+        }
+        else if (onComplete != null)
+        {
+            onComplete.Invoke();
+        }
+    }
+
+    public void PlayDualHandEquip(bool isLeftHand, float extraSpeedMultiplier = 1f, bool allowInterrupt = false, Action onComplete = null)
+    {
+        if (!_isDualWieldMode || !_graph.IsValid())
+        {
+            if (onComplete != null) onComplete.Invoke();
+            return;
+        }
+        PlayDualHandEquip(isLeftHand ? _dualLeftHand : _dualRightHand, extraSpeedMultiplier, allowInterrupt, onComplete);
+    }
+
+    public float GetDualHandUnequipDuration(bool isLeftHand, float extraSpeedMultiplier = 1f)
+    {
+        DualHandChannel ch = isLeftHand ? _dualLeftHand : _dualRightHand;
+        DualHandWeaponClips clips = GetDualClips(ch.weaponId, isLeftHand);
+        if (clips.unequip == null) return 0f;
+        float spd = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).unequipAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand) * Mathf.Max(0.25f, extraSpeedMultiplier));
+        return Mathf.Max(0.03f, clips.unequip.length / spd);
+    }
+
+    public float GetDualHandEquipDuration(bool isLeftHand, float extraSpeedMultiplier = 1f)
+    {
+        DualHandChannel ch = isLeftHand ? _dualLeftHand : _dualRightHand;
+        DualHandWeaponClips clips = GetDualClips(ch.weaponId, isLeftHand);
+        if (clips.equip == null) return 0f;
+        float spd = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).equipAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand) * Mathf.Max(0.25f, extraSpeedMultiplier));
+        return Mathf.Max(0.03f, clips.equip.length / spd);
+    }
+
+    public void EnterTemporaryTwoHandReload(int targetGunId, float blendDuration = -1f, bool mirroredForLeftHand = false)
+    {
+        _dualBlendDurationOverride = blendDuration > 0.001f
+            ? blendDuration
+            : Mathf.Max(0.02f, dualReloadModeBlendDuration);
+
+        InterruptAllDualActions(smooth: false);
+        DetachDualWeapon(_dualRightHand);
+        DetachDualWeapon(_dualLeftHand);
+
+        _isMirroredLeftTwoHandReload = mirroredForLeftHand;
+        _holdingMirroredExitPose = false;
+        _isDualWieldMode = false;
+        _targetDualBlend = 0f;
+        _currentWeaponID = Mathf.Clamp(targetGunId, 1, 3);
+
+        if (_graph.IsValid())
+        {
+            UpdateMovementPlayables();
+            SetMovementState(_currentMovementState);
+        }
+        UpdateArmMeshVisibility();
+    }
+
+    public void ExitTemporaryTwoHandReload(int rightWeaponId, int leftWeaponId, bool playLeftEquip, bool playRightEquip, float equipSpeedMultiplier = 1f, float blendDuration = -1f)
+    {
+        if (_isMirroredLeftTwoHandReload && _actionPlayable.IsValid() && gameObject.activeInHierarchy)
+        {
+            if (_actionCoroutine != null)
+            {
+                StopCoroutine(_actionCoroutine);
+                _actionCoroutine = null;
+            }
+            if (_fadeOutCoroutine != null)
+            {
+                StopCoroutine(_fadeOutCoroutine);
+                _fadeOutCoroutine = null;
+            }
+            _actionPlayable.SetSpeed(0);
+            _holdingMirroredExitPose = true;
+        }
+        else
+        {
+            _holdingMirroredExitPose = false;
+            _isMirroredLeftTwoHandReload = false;
+            InterruptAction(smooth: true);
+        }
+
+        _dualBlendDurationOverride = blendDuration > 0.001f
+            ? blendDuration
+            : Mathf.Max(0.02f, dualReloadModeBlendDuration);
+
+        SetDualWieldMode(true, rightWeaponId, leftWeaponId, playLeftEquip: false, playRightEquip: false);
+
+        if (playLeftEquip)
+        {
+            PlayDualHandEquip(true, equipSpeedMultiplier, allowInterrupt: true);
+        }
+        if (playRightEquip)
+        {
+            PlayDualHandEquip(false, equipSpeedMultiplier, allowInterrupt: true);
+        }
+    }
+
+    public bool HasDualUnequipClip(bool isLeftHand, int weaponId)
+    {
+        DualHandWeaponClips clips = GetDualClips(weaponId, isLeftHand);
+        return clips.unequip != null;
+    }
+
+    public void PlayDualHandUnequip(bool isLeftHand, Action onComplete = null, float extraSpeedMultiplier = 1f, bool allowInterrupt = false)
+    {
+        DualHandChannel ch = isLeftHand ? _dualLeftHand : _dualRightHand;
+        if (!allowInterrupt && (ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying) return;
+        CancelDualChannelRunPhase(ch);
+        DualHandWeaponClips clips = GetDualClips(ch.weaponId, isLeftHand);
+        if (clips.unequip != null)
+        {
+            float spd = Mathf.Max(0.1f, GetDualWeaponSpeeds(ch.weaponId).unequipAnimSpeed * GetDualHandSpeedMultiplier(isLeftHand) * Mathf.Max(0.25f, extraSpeedMultiplier));
+            WeaponTransitionConfig tr = GetTransitionConfig(true, ch.weaponId);
+            bool isPistol = ch.weaponId == 1;
+            float fadeIn = isPistol ? Mathf.Min(tr.unequipFadeIn, 0.012f) : tr.unequipFadeIn;
+            PlayDualHandAction(
+                ch,
+                clips.unequip,
+                clips.weaponUnequip,
+                spd,
+                fadeIn,
+                tr.unequipFadeOut,
+                onComplete,
+                isNonInterruptiblePistolEquip: (!allowInterrupt && isPistol),
+                allowExtendedFadeOut: (!isPistol && tr.unequipFadeOut > 0.03f),
+                actionState: WeaponLiveState.Equip,
+                holdFullClipBeforeFadeOut: isPistol);
+        }
+        else if (onComplete != null)
+        {
+            onComplete.Invoke();
         }
     }
 
@@ -2992,9 +3503,10 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         DualWieldWeaponSpeedConfig dualSpd = GetDualWeaponSpeeds(ch.weaponId);
         float handMul = GetDualHandSpeedMultiplier(ch.isLeftHand);
+        float tempo = Mathf.Clamp(LocomotionTempoScale, 0.30f, 1.35f);
         float idleSpd = dualSpd.idleSpeed * handMul;
-        float walkSpd = dualSpd.walkSpeed * handMul;
-        float runSpd = dualSpd.runSpeed * handMul;
+        float walkSpd = dualSpd.walkSpeed * handMul * tempo;
+        float runSpd = dualSpd.runSpeed * handMul * tempo;
         float prepSpd = dualSpd.runPrepSpeed * handMul;
         float afterSpd = dualSpd.runAfterSpeed * handMul;
 
@@ -3073,7 +3585,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
     }
 
-    private void PlayDualHandAction(DualHandChannel ch, AnimationClip clip, AnimationClip weaponClip, float speed, float fadeIn, float fadeOut, Action onComplete, bool isNonInterruptibleShotgunFire = false, bool isNonInterruptiblePistolEquip = false, bool allowExtendedFadeOut = false, WeaponLiveState actionState = WeaponLiveState.Fire)
+    private void PlayDualHandAction(DualHandChannel ch, AnimationClip clip, AnimationClip weaponClip, float speed, float fadeIn, float fadeOut, Action onComplete, bool isNonInterruptibleShotgunFire = false, bool isNonInterruptiblePistolEquip = false, bool allowExtendedFadeOut = false, WeaponLiveState actionState = WeaponLiveState.Fire, bool useLiveReloadExitFadeOut = false, float holdStartNorm = -1f, float holdEndNorm = -1f, float holdDuration = -1f, bool holdFullClipBeforeFadeOut = false)
     {
         if ((ch.isShotgunFiring || ch.isPistolEquipping) && ch.isActionPlaying)
         {
@@ -3100,7 +3612,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         ch.activeActionState = actionState;
         ch.isShotgunFiring = isNonInterruptibleShotgunFire;
         ch.isPistolEquipping = isNonInterruptiblePistolEquip;
-        ch.actionCoroutine = StartCoroutine(DualActionRoutine(ch, clip, weaponClip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut));
+        ch.actionCoroutine = StartCoroutine(DualActionRoutine(ch, clip, weaponClip, speed, fadeIn, fadeOut, onComplete, allowExtendedFadeOut, useLiveReloadExitFadeOut, holdStartNorm, holdEndNorm, holdDuration, holdFullClipBeforeFadeOut));
     }
 
     private void SetDualRootActionWeights(DualHandChannel ch, float moveW, float actionW, bool driveWeapon)
@@ -3125,7 +3637,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
     }
 
-    private IEnumerator DualActionRoutine(DualHandChannel ch, AnimationClip clip, AnimationClip weaponClip, float speed, float fadeIn, float fadeOut, Action onComplete, bool allowExtendedFadeOut = false)
+    private IEnumerator DualActionRoutine(DualHandChannel ch, AnimationClip clip, AnimationClip weaponClip, float speed, float fadeIn, float fadeOut, Action onComplete, bool allowExtendedFadeOut = false, bool useLiveReloadExitFadeOut = false, float holdStartNorm = -1f, float holdEndNorm = -1f, float holdDuration = -1f, bool holdFullClipBeforeFadeOut = false)
     {
         ch.isActionPlaying = true;
 
@@ -3154,9 +3666,28 @@ public class WeaponAnimationSystem : MonoBehaviour
             _graph.Connect(ch.weaponActionPlayable, 0, ch.weaponRootMixer, 1);
         }
 
-        float clipDuration = clip.length / Mathf.Max(0.01f, Mathf.Abs(speed));
+        float absSpd = Mathf.Max(0.01f, Mathf.Abs(speed));
+        bool useSplitHold = holdStartNorm > 0f && holdEndNorm > holdStartNorm && holdDuration >= 0f;
+        float dropRealDur = 0f;
+        float bakedHoldClipSpan = 0f;
+        float riseRealDur = 0f;
+        float clipDuration = clip.length / absSpd;
         bool extendedFadeActive = false;
-        if (allowExtendedFadeOut && (fadeIn + fadeOut > clipDuration * 0.75f))
+
+        if (useSplitHold)
+        {
+            float dropClipSpan = clip.length * holdStartNorm;
+            bakedHoldClipSpan = clip.length * (holdEndNorm - holdStartNorm);
+            float riseClipSpan = clip.length * (1f - holdEndNorm);
+            dropRealDur = dropClipSpan / absSpd;
+            riseRealDur = riseClipSpan / absSpd;
+            fadeIn = Mathf.Min(fadeIn, dropRealDur * 0.60f);
+        }
+        else if (holdFullClipBeforeFadeOut)
+        {
+            fadeIn = Mathf.Min(fadeIn, clipDuration * 0.20f);
+        }
+        else if (allowExtendedFadeOut && (fadeIn + fadeOut > clipDuration * 0.75f))
         {
             fadeIn = Mathf.Min(fadeIn, clipDuration * 0.35f);
             extendedFadeActive = true;
@@ -3192,14 +3723,66 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
 
         float actualFadeIn = fadeIn > 0.002f ? fadeIn : 0f;
-        float playDuration = extendedFadeActive
-            ? Mathf.Max(0f, clipDuration * 0.78f - actualFadeIn)
-            : Mathf.Max(0f, clipDuration - actualFadeIn - fadeOut);
-        if (playDuration > 0f)
+        if (useSplitHold)
         {
-            yield return new WaitForSeconds(playDuration);
+            float dropRemain = Mathf.Max(0f, dropRealDur - actualFadeIn);
+            if (dropRemain > 0f)
+            {
+                yield return new WaitForSeconds(dropRemain);
+            }
+
+            if (holdDuration <= 0.005f)
+            {
+                double jumpTime = clip.length * holdEndNorm;
+                if (ch.actionPlayable.IsValid()) ch.actionPlayable.SetTime(jumpTime);
+                if (hasWeaponAction && ch.weaponActionPlayable.IsValid()) ch.weaponActionPlayable.SetTime(jumpTime);
+            }
+            else
+            {
+                float holdSpeed = bakedHoldClipSpan / holdDuration;
+                if (ch.actionPlayable.IsValid()) ch.actionPlayable.SetSpeed(holdSpeed);
+                if (hasWeaponAction && ch.weaponActionPlayable.IsValid()) ch.weaponActionPlayable.SetSpeed(holdSpeed);
+                yield return new WaitForSeconds(holdDuration);
+                if (ch.actionPlayable.IsValid()) ch.actionPlayable.SetSpeed(speed);
+                if (hasWeaponAction && ch.weaponActionPlayable.IsValid()) ch.weaponActionPlayable.SetSpeed(speed);
+            }
+
+            if (riseRealDur > 0f)
+            {
+                yield return new WaitForSeconds(riseRealDur);
+            }
+        }
+        else
+        {
+            float playDuration;
+            if (holdFullClipBeforeFadeOut)
+            {
+                playDuration = Mathf.Max(0f, clipDuration - actualFadeIn);
+            }
+            else if (extendedFadeActive)
+            {
+                playDuration = Mathf.Max(0f, clipDuration * 0.78f - actualFadeIn);
+            }
+            else
+            {
+                playDuration = Mathf.Max(0f, clipDuration - actualFadeIn - fadeOut);
+            }
+            if (playDuration > 0f)
+            {
+                yield return new WaitForSeconds(playDuration);
+            }
         }
 
+        if (useLiveReloadExitFadeOut)
+        {
+            WeaponTransitionConfig liveTr = GetTransitionConfig(true, ch.weaponId);
+            if (liveTr != null)
+            {
+                fadeOut = liveTr.GetReloadExitFadeOut(_currentMovementState);
+            }
+        }
+
+        ResetDualChannelIdleToStart(ch);
         if (fadeOut <= 0.002f)
         {
             SetDualRootActionWeights(ch, 1f, 0f, hasWeaponAction);
@@ -3258,7 +3841,10 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (smooth && gameObject.activeInHierarchy && ch.actionPlayable.IsValid())
         {
-            float intDur = Mathf.Clamp(GetTransitionConfig(true, ch.weaponId).interruptFadeOut, 0.01f, 0.30f);
+            WeaponTransitionConfig tr = GetTransitionConfig(true, ch.weaponId);
+            float intDur = (ch.activeActionState == WeaponLiveState.Reload)
+                ? tr.GetReloadInterruptFadeOut(_currentMovementState)
+                : Mathf.Clamp(tr.interruptFadeOut, 0.01f, 0.30f);
             ch.fadeOutCoroutine = StartCoroutine(DualFastFadeOutRoutine(ch, intDur));
         }
         else
@@ -3269,6 +3855,10 @@ public class WeaponAnimationSystem : MonoBehaviour
 
     private IEnumerator DualFastFadeOutRoutine(DualHandChannel ch, float duration)
     {
+        if (_currentMovementState == PlayerMovementState.Idle)
+        {
+            ResetDualChannelIdleToStart(ch);
+        }
         float t = 0f;
         float startW = ch.rootMixer.IsValid() ? ch.rootMixer.GetInputWeight(1) : 0f;
         bool hasWpn = ch.weaponActionPlayable.IsValid() && ch.weaponRootMixer.IsValid();
@@ -3337,6 +3927,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Left_Pistol_RunAfter", ref leftPistolClips.runAfter, ref leftPistolClips.weaponRunAfter);
         LoadDualPair("Left_Pistol_Reload", ref leftPistolClips.reload, ref leftPistolClips.weaponReload);
         LoadDualPair("Left_Pistol_Equip", ref leftPistolClips.equip, ref leftPistolClips.weaponEquip);
+        LoadDualPair("Left_Pistol_Unequip", ref leftPistolClips.unequip, ref leftPistolClips.weaponUnequip);
 
         // Sol El - Tüfek
         LoadDualPair("Left_Rifle_Idle", ref leftRifleClips.idle, ref leftRifleClips.weaponIdle);
@@ -3347,6 +3938,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Left_Rifle_Fire", ref leftRifleClips.fire, ref leftRifleClips.weaponFire);
         LoadDualPair("Left_Rifle_Reload", ref leftRifleClips.reload, ref leftRifleClips.weaponReload);
         LoadDualPair("Left_Rifle_Equip", ref leftRifleClips.equip, ref leftRifleClips.weaponEquip);
+        LoadDualPair("Left_Rifle_Unequip", ref leftRifleClips.unequip, ref leftRifleClips.weaponUnequip);
 
         // Sol El - Pompalı
         LoadDualPair("Left_Shotgun_Idle", ref leftShotgunClips.idle, ref leftShotgunClips.weaponIdle);
@@ -3358,6 +3950,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Left_Shotgun_ReloadPrep", ref leftShotgunClips.reloadPrepBefore, ref leftShotgunClips.weaponReloadPrepBefore);
         LoadDualPair("Left_Shotgun_ReloadPrepAfter", ref leftShotgunClips.reloadPrepAfter, ref leftShotgunClips.weaponReloadPrepAfter);
         LoadDualPair("Left_Shotgun_Equip", ref leftShotgunClips.equip, ref leftShotgunClips.weaponEquip);
+        LoadDualPair("Left_Shotgun_Unequip", ref leftShotgunClips.unequip, ref leftShotgunClips.weaponUnequip);
 
         // Sağ El - Tabanca
         LoadDualPair("Right_Pistol_Fire", ref rightPistolClips.fire, ref rightPistolClips.weaponFire);
@@ -3368,6 +3961,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Right_Pistol_RunAfter", ref rightPistolClips.runAfter, ref rightPistolClips.weaponRunAfter);
         LoadDualPair("Right_Pistol_Reload", ref rightPistolClips.reload, ref rightPistolClips.weaponReload);
         LoadDualPair("Right_Pistol_Equip", ref rightPistolClips.equip, ref rightPistolClips.weaponEquip);
+        LoadDualPair("Right_Pistol_Unequip", ref rightPistolClips.unequip, ref rightPistolClips.weaponUnequip);
 
         // Sağ El - Tüfek
         LoadDualPair("Right_Rifle_Idle", ref rightRifleClips.idle, ref rightRifleClips.weaponIdle);
@@ -3378,6 +3972,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Right_Rifle_Fire", ref rightRifleClips.fire, ref rightRifleClips.weaponFire);
         LoadDualPair("Right_Rifle_Reload", ref rightRifleClips.reload, ref rightRifleClips.weaponReload);
         LoadDualPair("Right_Rifle_Equip", ref rightRifleClips.equip, ref rightRifleClips.weaponEquip);
+        LoadDualPair("Right_Rifle_Unequip", ref rightRifleClips.unequip, ref rightRifleClips.weaponUnequip);
 
         // Sağ El - Pompalı
         LoadDualPair("Right_Shotgun_Fire", ref rightShotgunClips.fire, ref rightShotgunClips.weaponFire);
@@ -3389,6 +3984,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         LoadDualPair("Right_Shotgun_Reload", ref rightShotgunClips.reload, ref rightShotgunClips.weaponReload);
         LoadDualPair("Right_Shotgun_ReloadPrepAfter", ref rightShotgunClips.reloadPrepAfter, ref rightShotgunClips.weaponReloadPrepAfter);
         LoadDualPair("Right_Shotgun_Equip", ref rightShotgunClips.equip, ref rightShotgunClips.weaponEquip);
+        LoadDualPair("Right_Shotgun_Unequip", ref rightShotgunClips.unequip, ref rightShotgunClips.weaponUnequip);
     }
 
     void Reset()
