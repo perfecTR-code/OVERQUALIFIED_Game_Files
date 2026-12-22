@@ -101,6 +101,8 @@ public class Player1 : MonoBehaviour
     [Tooltip("Tabanca (Pistol) şarjör doldurma süresi (saniye). Animasyon, şarjör hareketi ve mermi dolumu bu süreye kilitlenir.")]
     [Range(0.5f, 5.0f)]
     public float Pistol_Reload_Duration = 2.08f;
+    [Tooltip("Çift silah modunda sol el 2 elli tabanca reload süresi (saniye)")]
+    public float Left_TwoHand_Pistol_Reload_Duration = 1.88f;
 
     [Tooltip("Tüfek (Rifle / AK-74) şarjör doldurma süresi (saniye).")]
     [Range(0.5f, 5.0f)]
@@ -554,6 +556,7 @@ public class Player1 : MonoBehaviour
         {
             Dual_Rifle = CreateMirroredLeftWeapon("Dual_Rifle", Rifle);
         }
+        RifleAnimationTweakUI.Instance?.ReapplySavedLeftPistolFineOffset();
     }
 
     private GameObject CreateMirroredLeftWeapon(string targetName, GameObject rightSource)
@@ -966,7 +969,14 @@ public class Player1 : MonoBehaviour
 
         if (Dual_Weapon_Mode)
         {
-            CancelDualHandReload(isLeftHand: false, instantAnimStop: false);
+            if (_isDualTwoHandReloadActive)
+            {
+                CancelAllReloads(instantAnimStop: false);
+            }
+            else
+            {
+                CancelDualHandReload(isLeftHand: false, instantAnimStop: false);
+            }
         }
         else
         {
@@ -1903,6 +1913,7 @@ public class Player1 : MonoBehaviour
         }
         magReload.isPistol = (gunID == 1);
         magReload.mirrorHorizontalX = isLeftHand;
+        magReload.useLeftTwoHandFinalPistolTrack = (gunID == 1 && isLeftHand);
         magReload.StartReload(duration);
     }
 
@@ -2129,7 +2140,9 @@ public class Player1 : MonoBehaviour
             yield break;
         }
 
-        float reloadDuration = gunId == 1 ? Pistol_Reload_Duration : Rifle_Reload_Duration;
+        float reloadDuration = gunId == 1
+            ? (isLeftTarget ? Left_TwoHand_Pistol_Reload_Duration : Pistol_Reload_Duration)
+            : Rifle_Reload_Duration;
         if (Weapon_Anim_System != null)
         {
             Weapon_Anim_System.PlayReloadWithDuration(reloadDuration);
@@ -2488,6 +2501,7 @@ public class Player1 : MonoBehaviour
             {
                 magReload = weaponObj.AddComponent<WeaponMagazineReload>();
             }
+            magReload.useLeftTwoHandFinalPistolTrack = false;
             magReload.StartReload(duration);
         }
     }

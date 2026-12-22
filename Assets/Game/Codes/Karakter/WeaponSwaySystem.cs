@@ -580,6 +580,7 @@ public class WeaponSwaySystem : MonoBehaviour
     private const string CharEditorPendingSaveKey = "CharacterControl_PendingEditorSave";
     private const string DefaultCamUpgradePrefsKey = "OVERQUALIFIED_CamDefaults75_126_V1";
     private const string CoDMovementUpgradePrefsKey = "OVERQUALIFIED_CoDMovement_V1";
+    private const string DishonoredSlideUpgradePrefsKey = "OVERQUALIFIED_DishonoredSlide_V1";
     private const float MaxSubStep = 0.008f;
 
     public static WeaponSwaySystem Instance { get; private set; }
@@ -656,6 +657,17 @@ public class WeaponSwaySystem : MonoBehaviour
         public bool enableProceduralFireRecoil = false;
         public bool hasPersistentFireRecoilSettings = false;
         public bool enablePersistentFireRecoil = true;
+        public bool hasWolfensteinFeelSettings = false;
+        public bool enableWolfensteinLocomotionFeel = true;
+        public float wolfensteinStrafeRoll = 1.15f;
+        public float wolfensteinStepImpactWeight = 1.0f;
+        public float wolfensteinStopPlantWeight = 1.0f;
+        public float wolfensteinHybridAnimCamScale = 0.80f;
+        public bool hasWolfensteinStepTremorSettings = false;
+        public float wolfensteinStepMicroTremor = 0.22f;
+        public bool hasWolfensteinCadenceSettings = false;
+        public float wolfensteinStepCadenceMultiplier = 1.75f;
+        public float wolfensteinWeaponInertiaWeight = 1.0f;
         public PersistentRecoilProfile pistolPersistentRecoil;
         public PersistentRecoilProfile shotgunPersistentRecoil;
         public PersistentRecoilProfile riflePersistentRecoil;
@@ -699,10 +711,20 @@ public class WeaponSwaySystem : MonoBehaviour
         public float slideMaxSpeed = 27f;
         public float slideDuration = 0.78f;
         public float slideCooldown = 0.40f;
-        public float slideRollAngle = 7f;
-        public float slideFOVBoost = 9f;
+        public float slideRollAngle = 3.2f;
+        public float slideFOVBoost = 6.5f;
         public float slideJumpBoost = 1.12f;
         public float slideJumpUpVel = 12f;
+        public bool hasDishonoredSlideSettings = false;
+        public float slideEndSpeed = 4.8f;
+        public float slideEnterBlendSpeed = 11.5f;
+        public float slideExitBlendSpeed = 7.8f;
+        public float slideCameraDropY = -0.78f;
+        public float slideProgressiveExtraDropY = -0.18f;
+        public float slideLeanBackPitch = -2.4f;
+        public float slideSwayRollAmplitude = 1.35f;
+        public float slideFrictionRumbleWeight = 1.0f;
+        public bool cancelSlideOnWallHit = true;
 
         // Duvar Kosusu (Wall-Run & Extra Air Jump)
         public bool enableWallRun = true;
@@ -763,6 +785,11 @@ public class WeaponSwaySystem : MonoBehaviour
     private float _prevBodyYaw;
     private bool _hasPrevLookAngles;
 
+    [Header("=== WOLFENSTEIN SILAH AGIRLIK TEPKISI ===")]
+    [Tooltip("Kalkis gecikmesi, durus topuk koyma ve adim mikro-darbelerinin silaha eklenen agirlik carpani (F9 ayarlarini korur)")]
+    [Range(0f, 2f)]
+    public float wolfensteinWeaponInertiaWeight = 1.0f;
+
     // Yay fizigi durum degiskenleri
     private Vector3 _currentPos = Vector3.zero;
     private Vector3 _posVel = Vector3.zero;
@@ -771,6 +798,12 @@ public class WeaponSwaySystem : MonoBehaviour
 
     private Vector2 _smoothLookVel = Vector2.zero;
     private Vector2 _bodycamDrift = Vector2.zero;
+    private Vector3 _prevWorldHorizVel = Vector3.zero;
+    private bool _wasMovingForWeaponPlant = false;
+    private bool _wasSlidingForWeapon = false;
+    private float _lastWeaponPlantTime = -10f;
+    private int _weaponStrideFootSign = 1;
+    private CameraShake _subscribedStrideCam;
     private float _prevVelY = 0f;
     private float _walkBobTimer = 0f;
     private float _actionBlend = 1f;
@@ -863,6 +896,31 @@ public class WeaponSwaySystem : MonoBehaviour
             SaveSettings();
         }
 
+        if (loadSavedSettingsOnStart && _slideController != null && !PlayerPrefs.HasKey(DishonoredSlideUpgradePrefsKey))
+        {
+            if (Mathf.Abs(_slideController.slideCameraRollAngle - 7.0f) < 0.05f)
+            {
+                _slideController.slideCameraRollAngle = 3.2f;
+            }
+            if (Mathf.Abs(_slideController.slideFOVBoost - 9.0f) < 0.05f)
+            {
+                _slideController.slideFOVBoost = 6.5f;
+            }
+            if (Mathf.Abs(_slideController.slideEndSpeed - 9.0f) < 0.05f)
+            {
+                _slideController.slideEndSpeed = 4.8f;
+            }
+            PlayerPrefs.SetInt(DishonoredSlideUpgradePrefsKey, 1);
+            if (PlayerPrefs.HasKey(CharPrefsKey))
+            {
+                SaveSettings();
+            }
+            else
+            {
+                PlayerPrefs.Save();
+            }
+        }
+
         EnsureSwayPivot();
         if (_player != null)
         {
@@ -873,9 +931,52 @@ public class WeaponSwaySystem : MonoBehaviour
         _startupCharJson = ExportCharacterAndBobToJson();
     }
 
+    void OnDisable()
+    {
+        if (_subscribedStrideCam != null)
+        {
+            _subscribedStrideCam.OnStrideFootstep -= OnWolfensteinWeaponStrideStep;
+            _subscribedStrideCam = null;
+        }
+    }
+
     void OnDestroy()
     {
+        if (_subscribedStrideCam != null)
+        {
+            _subscribedStrideCam.OnStrideFootstep -= OnWolfensteinWeaponStrideStep;
+            _subscribedStrideCam = null;
+        }
         if (Instance == this) Instance = null;
+    }
+
+    private void EnsureWeaponStrideSubscription()
+    {
+        CameraShake cs = _cameraShake != null ? _cameraShake : CameraShake.Instance;
+        if (cs == _subscribedStrideCam) return;
+        if (_subscribedStrideCam != null)
+        {
+            _subscribedStrideCam.OnStrideFootstep -= OnWolfensteinWeaponStrideStep;
+        }
+        _subscribedStrideCam = cs;
+        if (_subscribedStrideCam != null)
+        {
+            _subscribedStrideCam.OnStrideFootstep += OnWolfensteinWeaponStrideStep;
+        }
+    }
+
+    private void OnWolfensteinWeaponStrideStep(bool isSprinting, float stepStrength)
+    {
+        if (wolfensteinWeaponInertiaWeight <= 0.001f) return;
+        if (_cameraShake != null && !_cameraShake.enableWolfensteinLocomotionFeel) return;
+        if (_player != null && _player.IsDead) return;
+        if (PlayerSlideController.IsSlidingActive) return;
+
+        _weaponStrideFootSign = -_weaponStrideFootSign;
+        float w = wolfensteinWeaponInertiaWeight * stepStrength * _actionBlend;
+        _posVel.y -= (isSprinting ? 0.28f : 0.16f) * w;
+        _rotVel.x += (isSprinting ? 26f : 14f) * w;
+        _rotVel.z += _weaponStrideFootSign * (isSprinting ? 13f : 6.5f) * w;
     }
 
     private void EnsureProfilesInitialized()
@@ -1020,6 +1121,9 @@ public class WeaponSwaySystem : MonoBehaviour
         EvaluatePistolTremor(dt);
         if (!enableSway || profile == null || isDead)
         {
+            _prevWorldHorizVel = Vector3.zero;
+            _wasMovingForWeaponPlant = false;
+            _wasSlidingForWeapon = false;
             StepSpring(ref _currentPos, ref _posVel, Vector3.zero, 16f, 0.9f, dt);
             StepSpring(ref _currentRot, ref _rotVel, Vector3.zero, 16f, 0.9f, dt);
             ApplyPivotTransform(profile);
@@ -1064,13 +1168,38 @@ public class WeaponSwaySystem : MonoBehaviour
         EvaluateLookInertia(lookDelta, lookDt, profile, ref targetPos, ref targetRot);
         EvaluateBodycamDrift(lookDelta, dt, profile, ref targetPos, ref targetRot);
         EvaluateMovementTilt(menuBlocking, dt, profile, ref targetPos, ref targetRot);
+        EvaluateWolfensteinMovementInertia(menuBlocking, scaledDt, profile, ref targetPos, ref targetRot);
         EvaluateJumpAndLanding(dt, profile, ref targetPos, ref targetRot);
         EvaluateBreathingAndWalkBob(scaledDt, profile, ref targetPos, ref targetRot);
 
-        if (PlayerSlideController.IsSlidingActive)
+        bool isSlidingNow = PlayerSlideController.IsSlidingActive;
+        if (isSlidingNow && !_wasSlidingForWeapon)
         {
-            targetRot.z += PlayerSlideController.CurrentSlideRoll * 0.55f;
-            targetPos.y -= 0.012f;
+            _posVel.y -= 0.24f * _actionBlend;
+            _rotVel.x += 18f * _actionBlend;
+        }
+        else if (!isSlidingNow && _wasSlidingForWeapon && (_slideController == null || !_slideController.IsCarryingAirMomentum))
+        {
+            _posVel.y -= 0.14f * _actionBlend;
+            _rotVel.x += 12f * _actionBlend;
+        }
+        _wasSlidingForWeapon = isSlidingNow;
+
+        if (_slideController != null && _slideController.SlideBlend > 0.001f)
+        {
+            float sBlend = _slideController.SlideBlend;
+            float speedNorm = _slideController.CurrentSlideSpeedNormalized;
+            targetRot.z += PlayerSlideController.CurrentSlideRoll * 0.85f;
+            targetRot.x += PlayerSlideController.CurrentSlidePitch * 0.95f;
+            targetPos.y -= 0.024f * sBlend;
+            targetPos.z -= 0.016f * sBlend * (isSlidingNow ? 1f : 0.4f);
+            if (isSlidingNow && _slideController.slideFrictionRumbleWeight > 0.001f)
+            {
+                float rAmp = _slideController.slideFrictionRumbleWeight * speedNorm * sBlend;
+                float rt = Time.time * 24f;
+                targetPos.y += (Mathf.PerlinNoise(_seed + 9.1f, rt) * 2f - 1f) * 0.0025f * rAmp;
+                targetRot.z += (Mathf.PerlinNoise(_seed + 13.7f, rt) * 2f - 1f) * 0.35f * rAmp;
+            }
         }
 
         if (_kickController != null && _kickController.WeaponDipNormalized > 0.001f)
@@ -1210,6 +1339,80 @@ public class WeaponSwaySystem : MonoBehaviour
         targetRot.x += v * p.forwardPitch;
         targetRot.y += h * p.strafeYawOffset * _strafeTiltScale;
         targetRot.z += -h * p.strafeTiltRoll * strafeDir * _strafeTiltScale;
+    }
+
+    private void EvaluateWolfensteinMovementInertia(bool menuBlocking, float dt, WeaponSwayProfile p, ref Vector3 targetPos, ref Vector3 targetRot)
+    {
+        EnsureWeaponStrideSubscription();
+        if (dt <= 0.00001f || wolfensteinWeaponInertiaWeight <= 0.001f || _rb == null || menuBlocking)
+        {
+            _prevWorldHorizVel = Vector3.zero;
+            _wasMovingForWeaponPlant = false;
+            return;
+        }
+        if (_cameraShake != null && !_cameraShake.enableWolfensteinLocomotionFeel)
+        {
+            _prevWorldHorizVel = Vector3.zero;
+            _wasMovingForWeaponPlant = false;
+            return;
+        }
+
+        Vector3 worldHoriz = new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z);
+        float horizSpeed = worldHoriz.magnitude;
+        Vector3 planarRight = _fpsCamera != null ? _fpsCamera.PlanarRight : (_player != null ? _player.transform.right : transform.right);
+        Vector3 planarFwd = _fpsCamera != null ? _fpsCamera.PlanarForward : (_player != null ? _player.transform.forward : transform.forward);
+
+        bool grounded = (_slideController != null && _slideController.isActiveAndEnabled)
+            ? _slideController.IsGrounded
+            : (_moveController != null ? _moveController.IsGrounded : Mathf.Abs(_rb.linearVelocity.y) < 1.2f);
+        bool isMoving = horizSpeed > 0.45f;
+
+        if (grounded && !PlayerSlideController.IsSlidingActive)
+        {
+            // Dunya uzayinda ivme hesabi (hizli fare donusu sahte darbe uretmez; slow-mo uyumlu scaledDt)
+            Vector3 worldAccel = (worldHoriz - _prevWorldHorizVel) / Mathf.Max(0.004f, dt);
+            Vector2 localAccel = new Vector2(Vector3.Dot(worldAccel, planarRight), Vector3.Dot(worldAccel, planarFwd));
+            float w = wolfensteinWeaponInertiaWeight;
+            float walkRef = _moveController != null ? Mathf.Max(4f, _moveController.charspeed) : 10f;
+
+            // Kalkis / ivme gecikmesi: silah hafif geriden gelip oturur
+            float fwdLag = Mathf.Clamp(localAccel.y / 65f, -1f, 1f);
+            float latLag = Mathf.Clamp(localAccel.x / 65f, -1f, 1f);
+            if (!p.lockWasdLateralPosition)
+            {
+                targetPos.z += -fwdLag * 0.017f * w;
+                targetPos.x += -latLag * 0.013f * w;
+            }
+            targetRot.x += -fwdLag * 1.85f * w;
+            targetRot.y += -latLag * 2.1f * w;
+            targetRot.z += -latLag * 2.6f * w;
+
+            // Ani durus / topuk koyma (boot-plant) oturma darbesi
+            float prevSpeed = _prevWorldHorizVel.magnitude;
+            bool stoppedHard = prevSpeed > 2.6f
+                               && ((_wasMovingForWeaponPlant && !isMoving)
+                                   || ((prevSpeed - horizSpeed > 1.0f)
+                                       && worldAccel.sqrMagnitude > 35f * 35f
+                                       && Vector3.Dot(worldAccel, _prevWorldHorizVel) < -0.5f * prevSpeed * 35f));
+            if (stoppedHard && Time.time - _lastWeaponPlantTime > 0.14f)
+            {
+                _lastWeaponPlantTime = Time.time;
+                float str = Mathf.Clamp01(prevSpeed / (walkRef * 1.45f)) * w * _actionBlend;
+                Vector3 stopDirWorld = _prevWorldHorizVel / Mathf.Max(0.001f, prevSpeed);
+                Vector2 stopDir = new Vector2(Vector3.Dot(stopDirWorld, planarRight), Vector3.Dot(stopDirWorld, planarFwd));
+                if (!p.lockWasdLateralPosition)
+                {
+                    _posVel.z += stopDir.y * 0.26f * str;
+                    _posVel.x += stopDir.x * 0.17f * str;
+                }
+                _posVel.y -= 0.34f * str;
+                _rotVel.x += (30f + stopDir.y * 22f) * str;
+                _rotVel.z -= stopDir.x * 18f * str;
+            }
+        }
+
+        _prevWorldHorizVel = worldHoriz;
+        _wasMovingForWeaponPlant = isMoving;
     }
 
     private void EvaluateJumpAndLanding(float dt, WeaponSwayProfile p, ref Vector3 targetPos, ref Vector3 targetRot)
@@ -1541,6 +1744,17 @@ public class WeaponSwaySystem : MonoBehaviour
             _cameraShake.EnsurePersistentRecoilProfilesInitialized();
             data.hasPersistentFireRecoilSettings = true;
             data.enablePersistentFireRecoil = _cameraShake.enablePersistentFireRecoil;
+            data.hasWolfensteinFeelSettings = true;
+            data.enableWolfensteinLocomotionFeel = _cameraShake.enableWolfensteinLocomotionFeel;
+            data.wolfensteinStrafeRoll = _cameraShake.wolfensteinStrafeRoll;
+            data.wolfensteinStepImpactWeight = _cameraShake.wolfensteinStepImpactWeight;
+            data.wolfensteinStopPlantWeight = _cameraShake.wolfensteinStopPlantWeight;
+            data.wolfensteinHybridAnimCamScale = _cameraShake.wolfensteinHybridAnimCamScale;
+            data.hasWolfensteinStepTremorSettings = true;
+            data.wolfensteinStepMicroTremor = _cameraShake.wolfensteinStepMicroTremor;
+            data.hasWolfensteinCadenceSettings = true;
+            data.wolfensteinStepCadenceMultiplier = _cameraShake.wolfensteinStepCadenceMultiplier;
+            data.wolfensteinWeaponInertiaWeight = wolfensteinWeaponInertiaWeight;
             data.pistolPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(1).Clone();
             data.shotgunPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(2).Clone();
             data.riflePersistentRecoil = _cameraShake.GetPersistentRecoilProfile(3).Clone();
@@ -1602,6 +1816,16 @@ public class WeaponSwaySystem : MonoBehaviour
             data.slideFOVBoost = _slideController.slideFOVBoost;
             data.slideJumpBoost = _slideController.slideJumpHorizontalBoost;
             data.slideJumpUpVel = _slideController.slideJumpUpVelocity;
+            data.hasDishonoredSlideSettings = true;
+            data.slideEndSpeed = _slideController.slideEndSpeed;
+            data.slideEnterBlendSpeed = _slideController.enterBlendSpeed;
+            data.slideExitBlendSpeed = _slideController.exitBlendSpeed;
+            data.slideCameraDropY = _slideController.slideCameraDropY;
+            data.slideProgressiveExtraDropY = _slideController.slideProgressiveExtraDropY;
+            data.slideLeanBackPitch = _slideController.slideLeanBackPitch;
+            data.slideSwayRollAmplitude = _slideController.slideSwayRollAmplitude;
+            data.slideFrictionRumbleWeight = _slideController.slideFrictionRumbleWeight;
+            data.cancelSlideOnWallHit = _slideController.cancelSlideOnWallHit;
         }
 
         if (_slowMoController != null)
@@ -1698,6 +1922,23 @@ public class WeaponSwaySystem : MonoBehaviour
         _cameraShake.SetBobProfile(1, SanitizeBobProfile(data.pistolBob, 1));
         _cameraShake.SetBobProfile(2, SanitizeBobProfile(data.shotgunBob, 2));
         _cameraShake.SetBobProfile(3, SanitizeBobProfile(data.rifleBob, 3));
+        if (data.hasWolfensteinFeelSettings)
+        {
+            _cameraShake.enableWolfensteinLocomotionFeel = data.enableWolfensteinLocomotionFeel;
+            _cameraShake.wolfensteinStrafeRoll = Mathf.Clamp(data.wolfensteinStrafeRoll, 0f, 6f);
+            _cameraShake.wolfensteinStepImpactWeight = Mathf.Clamp(data.wolfensteinStepImpactWeight, 0f, 2f);
+            _cameraShake.wolfensteinStopPlantWeight = Mathf.Clamp(data.wolfensteinStopPlantWeight, 0f, 2f);
+            _cameraShake.wolfensteinHybridAnimCamScale = Mathf.Clamp01(data.wolfensteinHybridAnimCamScale);
+            if (data.hasWolfensteinStepTremorSettings)
+            {
+                _cameraShake.wolfensteinStepMicroTremor = Mathf.Clamp01(data.wolfensteinStepMicroTremor);
+            }
+            if (data.hasWolfensteinCadenceSettings && data.wolfensteinStepCadenceMultiplier > 0.01f)
+            {
+                _cameraShake.wolfensteinStepCadenceMultiplier = Mathf.Clamp(data.wolfensteinStepCadenceMultiplier, 0.5f, 3.0f);
+            }
+            wolfensteinWeaponInertiaWeight = Mathf.Clamp(data.wolfensteinWeaponInertiaWeight, 0f, 2f);
+        }
     }
 
     private void ApplyCharacterTabData(CharacterControlSaveData data)
@@ -1771,6 +2012,18 @@ public class WeaponSwaySystem : MonoBehaviour
             _slideController.slideFOVBoost = Mathf.Clamp(data.slideFOVBoost, 0f, 20f);
             _slideController.slideJumpHorizontalBoost = data.slideJumpBoost > 0.01f ? Mathf.Clamp(data.slideJumpBoost, 0.8f, 1.6f) : 1.12f;
             _slideController.slideJumpUpVelocity = data.slideJumpUpVel > 0.01f ? Mathf.Clamp(data.slideJumpUpVel, 4f, 24f) : 12f;
+            if (data.hasDishonoredSlideSettings)
+            {
+                _slideController.slideEndSpeed = data.slideEndSpeed > 0.01f ? Mathf.Clamp(data.slideEndSpeed, 2f, 20f) : 4.8f;
+                _slideController.enterBlendSpeed = data.slideEnterBlendSpeed > 0.01f ? Mathf.Clamp(data.slideEnterBlendSpeed, 4f, 30f) : 11.5f;
+                _slideController.exitBlendSpeed = data.slideExitBlendSpeed > 0.01f ? Mathf.Clamp(data.slideExitBlendSpeed, 3f, 25f) : 7.8f;
+                _slideController.slideCameraDropY = data.slideCameraDropY < -0.01f ? Mathf.Clamp(data.slideCameraDropY, -1.2f, -0.2f) : -0.78f;
+                _slideController.slideProgressiveExtraDropY = Mathf.Clamp(data.slideProgressiveExtraDropY, -0.40f, 0f);
+                _slideController.slideLeanBackPitch = Mathf.Clamp(data.slideLeanBackPitch, -6f, 0f);
+                _slideController.slideSwayRollAmplitude = Mathf.Clamp(data.slideSwayRollAmplitude, 0f, 4f);
+                _slideController.slideFrictionRumbleWeight = Mathf.Clamp(data.slideFrictionRumbleWeight, 0f, 2f);
+                _slideController.cancelSlideOnWallHit = data.cancelSlideOnWallHit;
+            }
         }
 
         if (_slowMoController != null)
@@ -2352,6 +2605,28 @@ public class WeaponSwaySystem : MonoBehaviour
 
             if (bobProfile != null)
             {
+                GUILayout.Space(8);
+                GUILayout.Label("<b>--- WOLFENSTEIN AGIRLIK & SALINIM ---</b>");
+                GUILayout.BeginHorizontal();
+                _cameraShake.enableWolfensteinLocomotionFeel = GUILayout.Toggle(_cameraShake.enableWolfensteinLocomotionFeel, " Wolfenstein Agirlik & Adim Senkronu");
+                if (GUILayout.Button("Varsayilan", GUILayout.Width(82), GUILayout.Height(20)))
+                {
+                    _cameraShake.ResetWolfensteinFeelToDefaults();
+                    wolfensteinWeaponInertiaWeight = 1.0f;
+                }
+                GUILayout.EndHorizontal();
+                if (_cameraShake.enableWolfensteinLocomotionFeel)
+                {
+                    DrawSlider("A/D Kamera Yatisi (Strafe Roll)", ref _cameraShake.wolfensteinStrafeRoll, 0f, 6f, "F2", "°");
+                    DrawSlider("Topuk Vurus Agirligi", ref _cameraShake.wolfensteinStepImpactWeight, 0f, 2f, "F2", "x");
+                    DrawSlider("Durus / Kalkis Oturma", ref _cameraShake.wolfensteinStopPlantWeight, 0f, 2f, "F2", "x");
+                    DrawSlider("Hibrit Blender Salinim Orani", ref _cameraShake.wolfensteinHybridAnimCamScale, 0f, 1f, "F2", "x");
+                    DrawSlider("Adim Mikro-Titresim (Tabanca)", ref _cameraShake.wolfensteinStepMicroTremor, 0f, 1f, "F2", "x");
+                    DrawSlider("Adim Sikligi (Yuksel/Dus Hizi)", ref _cameraShake.wolfensteinStepCadenceMultiplier, 0.5f, 3.0f, "F2", "x");
+                    DrawSlider("Silah Kalkis / Durus Agirligi", ref wolfensteinWeaponInertiaWeight, 0f, 2f, "F2", "x");
+                }
+
+                GUILayout.Space(8);
                 GUILayout.Label($"<b>--- {bobProfile.weaponName.ToUpperInvariant()} KAMERA BOB ---</b>");
             DrawSlider("Genel Siddet", ref bobProfile.overallMultiplier, 0f, 2.5f, "F2", "x");
             DrawSlider("Yumusatma (Damping)", ref bobProfile.bobDamping, 3f, 25f, "F1");
@@ -2477,7 +2752,14 @@ public class WeaponSwaySystem : MonoBehaviour
         GUILayout.Label("<b>--- KAYMA (SLIDE) ---</b>");
         if (_slideController != null)
         {
+            GUILayout.BeginHorizontal();
             _slideController.holdToSlide = GUILayout.Toggle(_slideController.holdToSlide, " Basili Tutarak Kay (Hold)");
+            if (GUILayout.Button("Dishonored Varsayilan", GUILayout.Width(148), GUILayout.Height(20)))
+            {
+                _slideController.ResetDishonoredSlideDefaults();
+            }
+            GUILayout.EndHorizontal();
+            _slideController.cancelSlideOnWallHit = GUILayout.Toggle(_slideController.cancelSlideOnWallHit, " Duvara Carpinca Kaymayi Iptal Et");
 
             DrawSlider("Baslangic Hizi", ref _slideController.slideInitialSpeed, 10f, 40f, "F1", " m/s");
             if (_slideController.slideInitialSpeed > _slideController.slideMaxSpeed)
@@ -2495,6 +2777,10 @@ public class WeaponSwaySystem : MonoBehaviour
             DrawSlider("Bekleme (Cooldown)", ref _slideController.slideCooldown, 0f, 1.5f, "F2", " sn");
             DrawSlider("Kayma Roll Acisi", ref _slideController.slideCameraRollAngle, 0f, 18f, "F1", "°");
             DrawSlider("Kayma FOV Artisi", ref _slideController.slideFOVBoost, 0f, 20f, "F1", "°");
+            DrawSlider("Ek Dibe Oturma (Y)", ref _slideController.slideProgressiveExtraDropY, -0.40f, 0f, "F2", " m");
+            DrawSlider("Geri Yaslanma Acisi", ref _slideController.slideLeanBackPitch, -6f, 0f, "F1", "°");
+            DrawSlider("Kayma Yana Salinimi", ref _slideController.slideSwayRollAmplitude, 0f, 4f, "F2", "°");
+            DrawSlider("Zemin Surtunme Titresimi", ref _slideController.slideFrictionRumbleWeight, 0f, 2f, "F2", "x");
             DrawSlider("Slide-Jump Hiz Carpani", ref _slideController.slideJumpHorizontalBoost, 0.80f, 1.60f, "F2", "x");
             DrawSlider("Slide-Jump Ziplama", ref _slideController.slideJumpUpVelocity, 4f, 24f, "F1", " m/s");
         }

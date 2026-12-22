@@ -6,6 +6,8 @@
 - [ ] Pistol Running ve Sprint kamera/el animasyonlarının birlikte revize edilmesi.
 - [ ] Tüm silah animasyonlarının baştan elden geçirilmesi ve animasyon sürelerinin ayarlanması.
 - [ ] **Tek Elli Shotgun (Sağ & Sol) Ateş Animasyonu & Kamera Tepmesi:** Aşırı titreşim olmayacak; ateş anında sert/belirgin şekilde yukarı kalkacak (güçlü tepme), ardından yavaş yavaş aşağı inip toparlanacak şekilde çok daha sade tutulacak.
+- [ ] **Dual Wield (Çift Silah) Modu — Sol El Çift Elli Reload Animasyonu:** Çift silah modunda sol eldeki silah için özel çift elli reload animasyonu hazırlanıp entegre edilecek.
+- [ ] **Sol Tabanca (`Dual_Pistol`) Ele Oturtma:** Sol el 2 elli reload ve sol el tutuşlarında `Dual_Pistol` pozisyon/açısını `hand_L.L` kemiğine Blender animasyonundaki gibi tam oturtma.
 - [ ] Dual (Çift El) modu ve ele oturtulacak kalan silahların hizalanması.
 - [ ] Kamera sway & crosshair sway düzeltmeleri.
 - [ ] Reload'da fiziksel yere düşen şarjör + 3D fırlayan mermi kovanları.
@@ -27,6 +29,7 @@
 ## Çekirdek Oynanış & Mekanikler
 - [ ] Door Breach (kapı tekmeleme / odaya dalma).
 - [ ] Silah Fırlatma / Gun Throw (mermi bitince veya tek tuşla düşmana fırlatıp sersemletme).
+- [ ] **Pause / Görev Menüsü (İngilizce Seçenekler):** Menüye `Restart Mission` ve `Last Checkpoint` / `Retry Checkpoint` (checkpoint'e dönüş) seçenekleri eklenecek.
 
 ## Gore & Düşman Sistemleri
 - [ ] Blender Gore Kitbash (yarım patlak SWAT kafası + üniformalı kopuk kol/el/bacak/ayak).

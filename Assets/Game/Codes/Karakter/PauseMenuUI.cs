@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -19,32 +20,52 @@ public class PauseMenuUI : MonoBehaviour
     private enum PauseView
     {
         Main = 0,
-        Settings = 1,
-        Controls = 2
+        Settings = 1
+    }
+
+    private enum SettingsSubTab
+    {
+        Controls = 0,
+        Gameplay = 1,
+        Video = 2,
+        Audio = 3,
+        Effects = 4
     }
 
     [Serializable]
     private class PauseSettingsData
     {
-        public int version = 1;
+        public int version = 2;
         public float masterVolume = 1.0f;
         public float hitmarkerVolume = 0.55f;
         public bool vsyncEnabled = false;
         public int targetFpsIndex = 0; // 0: Unlimited, 1: 60, 2: 120, 3: 144, 4: 240
         public bool showDevHintBar = true;
+
+        // Preview / upcoming settings fields (guarded against 0f defaults on older saves)
+        public bool hasPreviewFields = true;
+        public int difficultyIndex = 1; // 0: Standard, 1: Hardcore, 2: Nightmare
+        public bool subtitlesEnabled = false;
+        public int brightnessPercent = 100; // 50..150
+        public float sfxVolume = 0.85f;
+        public float musicVolume = 0.70f;
+        public float dialogueVolume = 0.90f;
+        public int goreLevelIndex = 2; // 0: Low, 1: Standard, 2: Brutal
     }
 
     private const string SettingsPrefsKey = "OVERQUALIFIED_PauseSettingsV1";
     private static readonly int[] TargetFpsValues = { -1, 60, 120, 144, 240 };
     private static readonly string[] TargetFpsLabels = { "Unlimited", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
+    private static readonly string[] SettingsTabLabels = { "CONTROLS", "GAMEPLAY", "VIDEO", "AUDIO", "EFFECTS" };
+    private static readonly string[] DifficultyLabels = { "Standard", "Hardcore", "Nightmare" };
+    private static readonly string[] GoreLevelLabels = { "Low", "Standard", "Brutal" };
 
-    // Bottom-up order (0 = bottom-most, 5 = top of bottom-up stack)
+    // Bottom-up order (0 = bottom-most, 4 = top of bottom-up stack)
     private static readonly string[] NavLabels =
     {
         "✕  QUIT GAME",
         "↻  RESTART LEVEL",
-        "🏟️  GORE TEST ARENA",
-        "⌨  CONTROLS",
+        "◆  GORE TEST ARENA",
         "⚙  SETTINGS",
         "▶  RESUME"
     };
@@ -67,10 +88,36 @@ public class PauseMenuUI : MonoBehaviour
     private PauseView _pendingView = PauseView.Main;
 
     // Hover & panel animation state
-    private readonly float[] _navHoverBlend = new float[6];
+    private const float BackdropRevealDuration = 0.62f;
+    private const float SidebarDelaySeconds = 0.72f;
+    private const float SidebarSlideDuration = 0.34f;
+    private const float DominoItemStartOffset = 0.08f;
+    private const float DominoStepDelay = 0.085f;
+    private const float DominoItemDuration = 0.28f;
+    private const float SubViewFadeDuration = 0.24f;
+    private const float ExitAnimDuration = 0.16f;
+
+    private static readonly int ShaderPropUnscaledTime = Shader.PropertyToID("_UnscaledTime");
+    private static readonly int ShaderPropReveal = Shader.PropertyToID("_Reveal");
+
+    private readonly float[] _navHoverBlend = new float[NavLabels.Length];
     private int _lastHoveredNavIndex = -1;
+    private SettingsSubTab _activeSettingsTab = SettingsSubTab.Controls;
+    private int _hoveredSettingRow = 0;
+    private int _lastSettingHoverSoundRow = -1;
+    private string _descTitle = "";
+    private string _descBody = "";
+    private string _descNote = "";
+    private int _currentTabTotalRows = 0;
     private float _menuFadeIn = 0f;
+    private float _pauseElapsedUnscaled = 0f;
+    private float _backdropRevealT = 0f;
     private float _sidebarSlideT = 0f;
+    private float _dominoElapsed = 0f;
+    private float _subViewRevealT = 0f;
+    private bool _isClosing = false;
+    private Material _backdropPsychedelicMat;
+    private bool _psychedelicMatAttempted = false;
 
     // Blur capture state (differential: chromatic blur on right, deep frosted blur on left)
     private Texture2D _lightBlurBackdropTex;
@@ -97,6 +144,7 @@ public class PauseMenuUI : MonoBehaviour
 
     // Cached IMGUI textures & styles
     private Texture2D _fallbackBackdropTex;
+    private Texture2D _bloodGlowVignetteTex;
     private Texture2D _leftPlatformFillTex;
     private Texture2D _platformBorderTex;
     private Texture2D _navHoverBarTex;
@@ -110,6 +158,14 @@ public class PauseMenuUI : MonoBehaviour
     private Texture2D _btnPrimaryTex;
     private Texture2D _btnPrimaryHoverTex;
     private Texture2D _dividerTex;
+    private Texture2D _settingsOverlayBgTex;
+    private Texture2D _tabIdleTex;
+    private Texture2D _tabActiveTex;
+    private Texture2D _rowHairlineTex;
+    private Texture2D _toggleOffTex;
+    private Texture2D _toggleOnTex;
+    private Texture2D _toggleOffHoverTex;
+    private Texture2D _toggleOnHoverTex;
     private Texture2D _whiteTex;
     private Texture2D _logoTex;
     private bool _logoLoadAttempted = false;
@@ -126,6 +182,26 @@ public class PauseMenuUI : MonoBehaviour
     private GUIStyle _footerPrimaryStyle;
     private GUIStyle _toggleStyle;
     private GUIStyle _settingsGroupStyle;
+    private GUIStyle _cctvHeaderStyle;
+    private GUIStyle _cctvSubStyle;
+    private GUIStyle _cctvThreatStyle;
+    private GUIStyle _gtaHeaderStyle;
+    private GUIStyle _gtaTabStyle;
+    private GUIStyle _gtaKeyCapStyle;
+    private GUIStyle _gtaRowLabelStyle;
+    private GUIStyle _gtaRowValueStyle;
+    private GUIStyle _gtaRowCounterStyle;
+    private GUIStyle _gtaArrowBtnStyle;
+    private GUIStyle _gtaDescTitleStyle;
+    private GUIStyle _gtaDescBodyStyle;
+    private GUIStyle _gtaDescNoteStyle;
+    private GUIStyle _gtaFooterCounterStyle;
+    private GUIStyle _gtaFooterActionStyle;
+    private GUIStyle _gtaKeyBadgeRowStyle;
+
+    private readonly List<Canvas> _hiddenHudCanvases = new List<Canvas>();
+    private string _frozenTimecodeStr = "00:00:00:00";
+    private float _cctvHeaderWidth = -1f;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void AutoBootstrap()
@@ -170,9 +246,16 @@ public class PauseMenuUI : MonoBehaviour
     {
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
 
         _isPaused = false;
+        _isClosing = false;
         _currentView = PauseView.Main;
+        _pauseElapsedUnscaled = 0f;
+        _backdropRevealT = 0f;
+        _sidebarSlideT = 0f;
+        _dominoElapsed = 0f;
+        _subViewRevealT = 0f;
         ClearPendingActions();
         ResetHoverState();
 
@@ -195,6 +278,7 @@ public class PauseMenuUI : MonoBehaviour
     {
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
 
         if (Instance == this)
         {
@@ -205,6 +289,11 @@ public class PauseMenuUI : MonoBehaviour
         }
 
         DestroyGeneratedTextures();
+        if (_backdropPsychedelicMat != null)
+        {
+            Destroy(_backdropPsychedelicMat);
+            _backdropPsychedelicMat = null;
+        }
 
         if (_clickClip != null)
         {
@@ -309,17 +398,65 @@ public class PauseMenuUI : MonoBehaviour
         {
             float udt = Mathf.Clamp(Time.unscaledDeltaTime, 0f, 0.05f);
             _menuFadeIn = Mathf.MoveTowards(_menuFadeIn, 1f, udt * 6.5f);
-            _sidebarSlideT = !_capturingBackdrop
-                ? Mathf.MoveTowards(_sidebarSlideT, 1f, udt / 0.28f)
-                : 0f;
+            if (_isClosing)
+            {
+                _sidebarSlideT = Mathf.MoveTowards(_sidebarSlideT, 0f, udt / ExitAnimDuration);
+                _backdropRevealT = Mathf.MoveTowards(_backdropRevealT, 0f, udt / ExitAnimDuration);
+                _subViewRevealT = Mathf.MoveTowards(_subViewRevealT, 0f, udt / ExitAnimDuration);
+                if (_sidebarSlideT <= 0.001f && _backdropRevealT <= 0.001f)
+                {
+                    ResumeGame();
+                    return;
+                }
+            }
+            else if (!_capturingBackdrop)
+            {
+                _pauseElapsedUnscaled += udt;
+                _backdropRevealT = Mathf.MoveTowards(_backdropRevealT, 1f, udt / BackdropRevealDuration);
+                if (_pauseElapsedUnscaled >= SidebarDelaySeconds)
+                {
+                    _sidebarSlideT = Mathf.MoveTowards(_sidebarSlideT, 1f, udt / SidebarSlideDuration);
+                }
+                if (_sidebarSlideT >= 0.55f)
+                {
+                    _dominoElapsed += udt;
+                }
+                if (_currentView != PauseView.Main)
+                {
+                    _subViewRevealT = Mathf.MoveTowards(_subViewRevealT, 1f, udt / SubViewFadeDuration);
+                }
+                else
+                {
+                    _subViewRevealT = 0f;
+                }
+            }
+            else
+            {
+                _pauseElapsedUnscaled = 0f;
+                _backdropRevealT = 0f;
+                _sidebarSlideT = 0f;
+                _dominoElapsed = 0f;
+            }
 
             for (int i = 0; i < _navHoverBlend.Length; i++)
             {
-                bool activeViewHighlight =
-                    (i == 4 && _currentView == PauseView.Settings) ||
-                    (i == 3 && _currentView == PauseView.Controls);
+                bool activeViewHighlight = (i == 3 && _currentView == PauseView.Settings);
                 float target = (_lastHoveredNavIndex == i || activeViewHighlight) ? 1f : 0f;
                 _navHoverBlend[i] = Mathf.MoveTowards(_navHoverBlend[i], target, udt * 10f);
+            }
+
+            if (_currentView == PauseView.Settings)
+            {
+                if (Input.GetKeyDown(KeyCode.Q))
+                {
+                    int next = ((int)_activeSettingsTab - 1 + SettingsTabLabels.Length) % SettingsTabLabels.Length;
+                    SwitchSettingsSubTab((SettingsSubTab)next);
+                }
+                else if (Input.GetKeyDown(KeyCode.E))
+                {
+                    int next = ((int)_activeSettingsTab + 1) % SettingsTabLabels.Length;
+                    SwitchSettingsSubTab((SettingsSubTab)next);
+                }
             }
         }
 
@@ -350,9 +487,13 @@ public class PauseMenuUI : MonoBehaviour
                     _currentView = PauseView.Main;
                     PlayClickSound(isBack: true);
                 }
-                else
+                else if (_isClosing)
                 {
                     ResumeGame();
+                }
+                else
+                {
+                    BeginCloseAnimation();
                 }
             }
             else
@@ -389,7 +530,7 @@ public class PauseMenuUI : MonoBehaviour
         if (_pendingResume)
         {
             ClearPendingActions();
-            ResumeGame();
+            BeginCloseAnimation();
             return;
         }
 
@@ -411,9 +552,31 @@ public class PauseMenuUI : MonoBehaviour
         if (_hasPendingView)
         {
             _hasPendingView = false;
+            bool changed = (_currentView != _pendingView);
             _currentView = _pendingView;
+            if (changed && _currentView == PauseView.Settings)
+            {
+                _subViewRevealT = 0f;
+                _activeSettingsTab = SettingsSubTab.Controls;
+                _hoveredSettingRow = 0;
+                _lastSettingHoverSoundRow = -1;
+                _settingsScroll = Vector2.zero;
+            }
             PlayClickSound(isBack: _pendingView == PauseView.Main);
         }
+    }
+
+    private void SwitchSettingsSubTab(SettingsSubTab tab)
+    {
+        if (_activeSettingsTab == tab) return;
+        _activeSettingsTab = tab;
+        _hoveredSettingRow = 0;
+        _lastSettingHoverSoundRow = -1;
+        _settingsScroll = Vector2.zero;
+        _descTitle = "";
+        _descBody = "";
+        _descNote = "";
+        PlayClickSound(isBack: false);
     }
 
     private void ClearPendingActions()
@@ -447,9 +610,14 @@ public class PauseMenuUI : MonoBehaviour
         _savedFixedDeltaTime = Time.fixedDeltaTime > 0.0001f ? Time.fixedDeltaTime : 0.02f;
 
         _isPaused = true;
+        _isClosing = false;
         _currentView = PauseView.Main;
         _menuFadeIn = 0f;
+        _pauseElapsedUnscaled = 0f;
+        _backdropRevealT = 0f;
         _sidebarSlideT = 0f;
+        _dominoElapsed = 0f;
+        _subViewRevealT = 0f;
         ClearPendingActions();
         ResetHoverState();
 
@@ -458,11 +626,33 @@ public class PauseMenuUI : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
 
+        float tNow = Time.time;
+        int totalSec = Mathf.Max(0, Mathf.FloorToInt(tNow));
+        int hh = (totalSec / 3600) % 100;
+        int mm = (totalSec / 60) % 60;
+        int ss = totalSec % 60;
+        int ff = Mathf.FloorToInt((tNow - Mathf.Floor(tNow)) * 30f) % 30;
+        _frozenTimecodeStr = $"{hh:00}:{mm:00}:{ss:00}:{ff:00}";
+
         PlayClickSound(isBack: false);
 
+        HideHudCanvasesForPause();
         StopBlurCapture();
         DestroyBlurredBackdrop();
         _blurCoroutine = StartCoroutine(CaptureAndBlurBackdropRoutine());
+    }
+
+    private void BeginCloseAnimation()
+    {
+        if (!_isPaused || _isClosing) return;
+        if (_capturingBackdrop)
+        {
+            ResumeGame();
+            return;
+        }
+        _isClosing = true;
+        ClearPendingActions();
+        PlayClickSound(isBack: true);
     }
 
     public void ResumeGame()
@@ -476,10 +666,16 @@ public class PauseMenuUI : MonoBehaviour
 
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
 
         _isPaused = false;
+        _isClosing = false;
         _currentView = PauseView.Main;
+        _pauseElapsedUnscaled = 0f;
+        _backdropRevealT = 0f;
         _sidebarSlideT = 0f;
+        _dominoElapsed = 0f;
+        _subViewRevealT = 0f;
         ResetHoverState();
         LastResumeFrame = Time.frameCount;
 
@@ -509,9 +705,15 @@ public class PauseMenuUI : MonoBehaviour
     {
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
         _isPaused = false;
+        _isClosing = false;
         _currentView = PauseView.Main;
+        _pauseElapsedUnscaled = 0f;
+        _backdropRevealT = 0f;
         _sidebarSlideT = 0f;
+        _dominoElapsed = 0f;
+        _subViewRevealT = 0f;
         ClearPendingActions();
         ResetHoverState();
         Time.timeScale = 1f;
@@ -528,10 +730,15 @@ public class PauseMenuUI : MonoBehaviour
 
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
 
         _isPaused = false;
         _currentView = PauseView.Main;
+        _pauseElapsedUnscaled = 0f;
+        _backdropRevealT = 0f;
         _sidebarSlideT = 0f;
+        _dominoElapsed = 0f;
+        _subViewRevealT = 0f;
         ResetHoverState();
         LastResumeFrame = Time.frameCount;
         AudioListener.pause = false;
@@ -572,6 +779,7 @@ public class PauseMenuUI : MonoBehaviour
 
         StopBlurCapture();
         DestroyBlurredBackdrop();
+        RestoreHiddenHudCanvases();
         _isPaused = false;
         AudioListener.pause = false;
         Time.timeScale = 1f;
@@ -599,6 +807,34 @@ public class PauseMenuUI : MonoBehaviour
     // =========================================================================
     // FULL-SCREEN FRAMEBUFFER BLUR CAPTURE
     // =========================================================================
+
+    private void HideHudCanvasesForPause()
+    {
+        RestoreHiddenHudCanvases();
+        Canvas[] canvases = FindObjectsByType<Canvas>(FindObjectsSortMode.None);
+        for (int i = 0; i < canvases.Length; i++)
+        {
+            Canvas c = canvases[i];
+            if (c != null && c.enabled && c.renderMode != RenderMode.WorldSpace)
+            {
+                c.enabled = false;
+                _hiddenHudCanvases.Add(c);
+            }
+        }
+    }
+
+    private void RestoreHiddenHudCanvases()
+    {
+        for (int i = 0; i < _hiddenHudCanvases.Count; i++)
+        {
+            Canvas c = _hiddenHudCanvases[i];
+            if (c != null)
+            {
+                c.enabled = true;
+            }
+        }
+        _hiddenHudCanvases.Clear();
+    }
 
     private void StopBlurCapture()
     {
@@ -652,21 +888,31 @@ public class PauseMenuUI : MonoBehaviour
                 int rw = rawScreen.width;
                 int rh = rawScreen.height;
 
-                // 1. Rich true-color blur + GTA 6 chromatic RGB-split & scanline glitch on right-side background
-                const int lw = 320;
-                const int lh = 180;
-                Color32[] lightPixels = DownsamplePixels(rawPixels, rw, rh, lw, lh);
-                Color32[] lightScratch = new Color32[lightPixels.Length];
-                ApplyFastBoxBlur(lightPixels, lightScratch, lw, lh, radius: 3, passes: 2);
-                ApplyGta6ChromaticGlitch(lightPixels, lw, lh);
+                // 1. Razor-sharp full-res backdrop for GPU red-black psychedelic shader (unblurred CPU fallback if shader not imported yet)
+                EnsurePsychedelicMaterial();
+                if (_backdropPsychedelicMat != null)
+                {
+                    rawScreen.hideFlags = HideFlags.HideAndDontSave;
+                    rawScreen.filterMode = FilterMode.Bilinear;
+                    rawScreen.wrapMode = TextureWrapMode.Clamp;
+                    _lightBlurBackdropTex = rawScreen;
+                    rawScreen = null;
+                }
+                else
+                {
+                    const int lw = 480;
+                    const int lh = 270;
+                    Color32[] lightPixels = DownsamplePixels(rawPixels, rw, rh, lw, lh);
+                    ApplyCrimsonChromaticGlitch(lightPixels, lw, lh);
 
-                Texture2D lightTex = new Texture2D(lw, lh, TextureFormat.RGBA32, false, false);
-                lightTex.hideFlags = HideFlags.HideAndDontSave;
-                lightTex.filterMode = FilterMode.Bilinear;
-                lightTex.wrapMode = TextureWrapMode.Clamp;
-                lightTex.SetPixels32(lightPixels);
-                lightTex.Apply(false, false);
-                _lightBlurBackdropTex = lightTex;
+                    Texture2D lightTex = new Texture2D(lw, lh, TextureFormat.RGBA32, false, false);
+                    lightTex.hideFlags = HideFlags.HideAndDontSave;
+                    lightTex.filterMode = FilterMode.Bilinear;
+                    lightTex.wrapMode = TextureWrapMode.Clamp;
+                    lightTex.SetPixels32(lightPixels);
+                    lightTex.Apply(false, false);
+                    _lightBlurBackdropTex = lightTex;
+                }
 
                 // 2. Heavy frosted blur strictly behind the left platform (sharp vertical cutoff)
                 const int hw = 160;
@@ -699,9 +945,10 @@ public class PauseMenuUI : MonoBehaviour
                         }
 
                         Color32 c = heavyPixels[row + x];
-                        c.r = (byte)(c.r * 0.72f);
-                        c.g = (byte)(c.g * 0.72f);
-                        c.b = (byte)(c.b * 0.76f);
+                        float hLum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
+                        c.r = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.24f), 0, 255);
+                        c.g = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.22f), 0, 255);
+                        c.b = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.24f), 0, 255);
                         c.a = a;
                         heavyPixels[row + x] = c;
                     }
@@ -724,7 +971,10 @@ public class PauseMenuUI : MonoBehaviour
         {
             if (rawScreen != null) Destroy(rawScreen);
             _capturingBackdrop = false;
+            _pauseElapsedUnscaled = 0f;
+            _backdropRevealT = 0f;
             _sidebarSlideT = 0f;
+            _dominoElapsed = 0f;
             _blurCoroutine = null;
         }
     }
@@ -765,44 +1015,107 @@ public class PauseMenuUI : MonoBehaviour
         return dst;
     }
 
-    private static void ApplyGta6ChromaticGlitch(Color32[] pixels, int width, int height)
+    private static void ApplyCrimsonChromaticGlitch(Color32[] pixels, int width, int height)
     {
         if (pixels == null || pixels.Length == 0 || width <= 8 || height <= 8) return;
 
         Color32[] src = new Color32[pixels.Length];
         Array.Copy(pixels, src, pixels.Length);
 
+        // Half-res bright-highlight glow buffer (subtle crimson bloom)
+        int gw = Mathf.Max(1, width / 2);
+        int gh = Mathf.Max(1, height / 2);
+        Color32[] glowPixels = new Color32[gw * gh];
+        Color32[] glowScratch = new Color32[gw * gh];
+
+        for (int gy = 0; gy < gh; gy++)
+        {
+            int sy = Mathf.Clamp(gy * 2, 0, height - 1);
+            int sRow = sy * width;
+            int gRow = gy * gw;
+            for (int gx = 0; gx < gw; gx++)
+            {
+                int sx = Mathf.Clamp(gx * 2, 0, width - 1);
+                Color32 c = src[sRow + sx];
+                float lum = (c.r * 0.299f + c.g * 0.587f + c.b * 0.114f) / 255f;
+                float bright = Mathf.Clamp01((lum - 0.46f) * 1.6f);
+                byte bVal = (byte)Mathf.RoundToInt(bright * 255f);
+                glowPixels[gRow + gx] = new Color32(bVal, bVal, bVal, 255);
+            }
+        }
+        ApplyFastBoxBlur(glowPixels, glowScratch, gw, gh, radius: 4, passes: 2);
+
+        float invW = 2f / Mathf.Max(1f, width - 1);
+        float invH = 2f / Mathf.Max(1f, height - 1);
+
         for (int y = 0; y < height; y++)
         {
             int row = y * width;
             int rowUp = Mathf.Min(height - 1, y + 1) * width;
             int rowDown = Mathf.Max(0, y - 1) * width;
+            int gRow = Mathf.Min(gh - 1, y >> 1) * gw;
+            float ny = y * invH - 1f;
 
             for (int x = 0; x < width; x++)
             {
-                int rx = Mathf.Clamp(x - 5, 0, width - 1);
-                int bpx = Mathf.Clamp(x + 5, 0, width - 1);
+                Color32 center = src[row + x];
+                float cr = center.r / 255f;
+                float cg = center.g / 255f;
+                float cb = center.b / 255f;
+                float baseLum = cr * 0.299f + cg * 0.587f + cb * 0.114f;
 
-                float r = src[rowUp + rx].r / 255f;
-                float g = src[row + x].g / 255f;
-                float b = src[rowDown + bpx].b / 255f;
+                // 3-stop smoky red-phosphor CRT terminal fallback
+                int rx = Mathf.Clamp(x - 2, 0, width - 1);
+                int bx = Mathf.Clamp(x + 2, 0, width - 1);
+                float splitR = src[rowUp + rx].r / 255f;
+                float splitB = src[rowDown + bx].b / 255f;
 
-                // Moody deep contrast & saturation grade (pure color-only chromatic look, intact geometry)
-                r = Mathf.Clamp01((r - 0.5f) * 1.16f + 0.5f);
-                g = Mathf.Clamp01((g - 0.5f) * 1.16f + 0.5f);
-                b = Mathf.Clamp01((b - 0.5f) * 1.16f + 0.5f);
+                float crLum = Mathf.Clamp01(Mathf.Pow(Mathf.Clamp01(baseLum), 1.24f) * 1.18f);
+                float pR, pG, pB;
+                if (crLum < 0.52f)
+                {
+                    float u = crLum / 0.52f;
+                    pR = Mathf.Lerp(0.02f, 0.58f, u);
+                    pG = Mathf.Lerp(0.008f, 0.20f, u);
+                    pB = Mathf.Lerp(0.010f, 0.22f, u);
+                }
+                else
+                {
+                    float u = (crLum - 0.52f) / 0.48f;
+                    pR = Mathf.Lerp(0.58f, 0.95f, u);
+                    pG = Mathf.Lerp(0.20f, 0.76f, u);
+                    pB = Mathf.Lerp(0.22f, 0.76f, u);
+                }
 
-                float lum = r * 0.299f + g * 0.587f + b * 0.114f;
-                const float sat = 1.24f;
-                const float exp = 0.78f;
-                r = Mathf.Clamp01((lum + (r - lum) * sat) * exp);
-                g = Mathf.Clamp01((lum + (g - lum) * sat) * exp);
-                b = Mathf.Clamp01((lum + (b - lum) * sat) * exp);
+                float r = Mathf.Lerp(Mathf.Lerp(cr, crLum * 0.90f, 0.78f), pR, 0.72f);
+                float g = Mathf.Lerp(Mathf.Lerp(cg, crLum * 0.86f, 0.78f), pG, 0.72f);
+                float b = Mathf.Lerp(Mathf.Lerp(cb, crLum * 0.86f, 0.78f), pB, 0.72f);
+
+                float redness = Mathf.Clamp01((cr - Mathf.Max(cg, cb)) * 2.2f);
+                r = Mathf.Lerp(r, Mathf.Clamp01(cr * 1.18f), redness * 0.45f);
+                g = Mathf.Lerp(g, cg * 0.28f, redness * 0.45f);
+                b = Mathf.Lerp(b, cb * 0.28f, redness * 0.45f);
+
+                r = Mathf.Clamp01(r + (splitR - cr) * 0.85f);
+                b = Mathf.Clamp01(b + (splitB - cb) * 0.65f);
+
+                float glow = glowPixels[gRow + Mathf.Min(gw - 1, x >> 1)].r / 255f;
+                r += glow * 0.13f;
+                g += glow * 0.04f;
+                b += glow * 0.045f;
+
+                float nx = x * invW - 1f;
+                float dist = Mathf.Sqrt(nx * nx + ny * ny);
+                float edge = Mathf.SmoothStep(0.48f, 1.44f, dist);
+
+                r = Mathf.Lerp(r, 0.018f, edge * 0.64f);
+                g = Mathf.Lerp(g, 0.005f, edge * 0.64f);
+                b = Mathf.Lerp(b, 0.006f, edge * 0.64f);
 
                 pixels[row + x] = new Color32(
-                    (byte)Mathf.RoundToInt(r * 255f),
-                    (byte)Mathf.RoundToInt(g * 255f),
-                    (byte)Mathf.RoundToInt(b * 255f),
+                    (byte)Mathf.RoundToInt(Mathf.Clamp01(r) * 255f),
+                    (byte)Mathf.RoundToInt(Mathf.Clamp01(g) * 255f),
+                    (byte)Mathf.RoundToInt(Mathf.Clamp01(b) * 255f),
                     255);
             }
         }
@@ -885,6 +1198,26 @@ public class PauseMenuUI : MonoBehaviour
                 parsed.masterVolume = Mathf.Clamp01(parsed.masterVolume);
                 parsed.hitmarkerVolume = Mathf.Clamp01(parsed.hitmarkerVolume);
                 parsed.targetFpsIndex = Mathf.Clamp(parsed.targetFpsIndex, 0, TargetFpsValues.Length - 1);
+                if (!parsed.hasPreviewFields || parsed.brightnessPercent <= 0)
+                {
+                    parsed.hasPreviewFields = true;
+                    parsed.difficultyIndex = 1;
+                    parsed.subtitlesEnabled = false;
+                    parsed.brightnessPercent = 100;
+                    parsed.sfxVolume = 0.85f;
+                    parsed.musicVolume = 0.70f;
+                    parsed.dialogueVolume = 0.90f;
+                    parsed.goreLevelIndex = 2;
+                }
+                else
+                {
+                    parsed.difficultyIndex = Mathf.Clamp(parsed.difficultyIndex, 0, DifficultyLabels.Length - 1);
+                    parsed.brightnessPercent = Mathf.Clamp(parsed.brightnessPercent, 50, 150);
+                    parsed.sfxVolume = Mathf.Clamp01(parsed.sfxVolume);
+                    parsed.musicVolume = Mathf.Clamp01(parsed.musicVolume);
+                    parsed.dialogueVolume = Mathf.Clamp01(parsed.dialogueVolume);
+                    parsed.goreLevelIndex = Mathf.Clamp(parsed.goreLevelIndex, 0, GoreLevelLabels.Length - 1);
+                }
                 _settings = parsed;
             }
         }
@@ -948,10 +1281,18 @@ public class PauseMenuUI : MonoBehaviour
             _cameraShake.SetBaseFOV(75f);
             _cameraShake.enableReloadCameraShake = true;
             _cameraShake.reloadShakeIntensity = 1.0f;
+            _cameraShake.enableWolfensteinLocomotionFeel = true;
         }
         else if (_fpsCamera != null)
         {
             _fpsCamera.SetFieldOfView(75f);
+        }
+
+        PlayerSlideController slide = PlayerSlideController.Instance;
+        if (slide != null)
+        {
+            slide.holdToSlide = false;
+            slide.cancelSlideOnWallHit = true;
         }
 
         if (_crosshair != null)
@@ -984,70 +1325,182 @@ public class PauseMenuUI : MonoBehaviour
         Color prevColor = GUI.color;
         Color prevBg = GUI.backgroundColor;
 
-        // 1. Color-only chromatic blur on right side + deep frosted blur wiping cleanly with sliding left platform
+        // 1. Stage 1: live GPU psychedelic color-wave backdrop smoothly fades 0->1 over frozen scene
+        float easedBackdrop = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_backdropRevealT));
         float sidebarWidth = GetSidebarWidth();
         float slideT = Mathf.Clamp01(_sidebarSlideT);
         float easedSlide = 1f - Mathf.Pow(1f - slideT, 3f);
         float platformX = Mathf.Lerp(-sidebarWidth, 0f, easedSlide);
         float visibleSidebarW = Mathf.Clamp(platformX + sidebarWidth, 0f, sidebarWidth);
 
-        GUI.color = Color.white;
-        if (_lightBlurBackdropTex != null)
+        if (_lightBlurBackdropTex != null && _backdropPsychedelicMat != null)
         {
-            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _lightBlurBackdropTex, ScaleMode.StretchToFill);
-            if (_heavyBlurSidebarTex != null && visibleSidebarW > 0.5f)
+            if (Event.current.type == EventType.Repaint)
             {
-                GUI.DrawTextureWithTexCoords(
-                    new Rect(0f, 0f, visibleSidebarW, Screen.height),
-                    _heavyBlurSidebarTex,
-                    new Rect(0f, 0f, visibleSidebarW / Mathf.Max(1f, Screen.width), 1f));
+                _backdropPsychedelicMat.SetFloat(ShaderPropUnscaledTime, _pauseElapsedUnscaled);
+                _backdropPsychedelicMat.SetFloat(ShaderPropReveal, easedBackdrop);
+                Graphics.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _lightBlurBackdropTex, _backdropPsychedelicMat);
             }
         }
         else
         {
-            GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _fallbackBackdropTex);
+            GUI.color = new Color(1f, 1f, 1f, easedBackdrop);
+            if (_lightBlurBackdropTex != null)
+            {
+                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _lightBlurBackdropTex, ScaleMode.StretchToFill);
+            }
+            else
+            {
+                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _fallbackBackdropTex);
+            }
+
+            if (_bloodGlowVignetteTex != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, easedBackdrop * 0.36f);
+                GUI.DrawTexture(new Rect(0f, 0f, Screen.width, Screen.height), _bloodGlowVignetteTex, ScaleMode.StretchToFill);
+            }
         }
 
-        // 2. Distinct, sharply separated dark frosted left platform sliding in from left edge (GTA 6 style)
-        GUI.DrawTexture(new Rect(platformX, 0f, sidebarWidth, Screen.height), _leftPlatformFillTex, ScaleMode.StretchToFill);
+        // 1B. Diegetic Big Brother / Simulation CCTV viewport overlay on right side
+        DrawSurveillanceOverlay(visibleSidebarW, easedBackdrop);
 
-        // 3. Minimal top-left header inside sliding left platform (clean custom transparent logo only)
-        float headerX = platformX + 28f;
-        float headerY = 34f;
-        float navStartY;
-        if (_logoTex != null)
+        // 2. Stage 2: delayed left-anchored pure pitch-black sidebar slides in (no vertical divider line)
+        if (_sidebarSlideT > 0.001f)
         {
-            float aspect = _logoTex.width / (float)Mathf.Max(1, _logoTex.height);
-            float logoW = Mathf.Min(sidebarWidth - 68f, 215f);
-            float logoH = logoW / Mathf.Max(0.25f, aspect);
             GUI.color = Color.white;
-            GUI.DrawTexture(new Rect(headerX, headerY, logoW, logoH), _logoTex, ScaleMode.ScaleToFit, true);
-            navStartY = headerY + logoH + 34f;
-        }
-        else
-        {
-            GUI.Label(new Rect(headerX - 1f, headerY, sidebarWidth - 32f, 40f), "OVERQUALIFIED", _titleStyle);
-            navStartY = headerY + 72f;
-        }
+            GUI.DrawTexture(new Rect(platformX, 0f, sidebarWidth, Screen.height), _leftPlatformFillTex, ScaleMode.StretchToFill);
 
-        // 4. Left-aligned, top-down navigation items sliding with left platform
-        DrawNavigation(platformX, sidebarWidth, navStartY);
+            // 3. Domino Step 0: top-left logo / title fades & sharpens from low-contrast darkness
+            float headerX = platformX + 28f;
+            float headerY = 34f;
+            float navStartY;
+            float logoRaw = Mathf.Clamp01(_dominoElapsed / DominoItemDuration);
+            float logoT = logoRaw * logoRaw * (3f - 2f * logoRaw);
+            float logoOffsetX = -8f * (1f - logoT);
 
-        // 5. Right-side detail panel when SETTINGS or CONTROLS is open
-        if (_currentView != PauseView.Main)
-        {
-            float panelX = sidebarWidth + 32f;
-            float availW = Screen.width - panelX - 36f;
-            float panelW = Mathf.Clamp(availW, 400f, 690f);
-            float panelH = Mathf.Min(Screen.height - 96f, 640f);
-            float panelY = (Screen.height - panelH) * 0.5f - 8f;
-            Rect panelRect = new Rect(panelX, Mathf.Max(28f, panelY), panelW, panelH);
+            if (_logoTex != null)
+            {
+                float aspect = _logoTex.width / (float)Mathf.Max(1, _logoTex.height);
+                float logoW = Mathf.Min(sidebarWidth - 68f, 215f);
+                float logoH = logoW / Mathf.Max(0.25f, aspect);
+                if (logoT > 0.001f)
+                {
+                    Color logoTint = Color.Lerp(new Color(0.14f, 0.14f, 0.16f, 0f), Color.white, logoT);
+                    logoTint.a = logoT;
+                    GUI.color = logoTint;
+                    GUI.DrawTexture(new Rect(headerX + logoOffsetX, headerY, logoW, logoH), _logoTex, ScaleMode.ScaleToFit, true);
+                    GUI.color = Color.white;
+                }
+                navStartY = headerY + logoH + 34f;
+            }
+            else
+            {
+                if (logoT > 0.001f)
+                {
+                    Color titleTint = Color.Lerp(new Color(0.14f, 0.14f, 0.16f, 0f), Color.white, logoT);
+                    titleTint.a = logoT;
+                    GUI.color = titleTint;
+                    GUI.Label(new Rect(headerX - 1f + logoOffsetX, headerY, sidebarWidth - 32f, 40f), "OVERQUALIFIED", _titleStyle);
+                    GUI.color = Color.white;
+                }
+                navStartY = headerY + 72f;
+            }
 
-            DrawRightFrostedPanel(panelRect);
+            // 4. Domino Steps 1..N: every navigation category reveals sequentially top-to-bottom
+            DrawNavigation(platformX, sidebarWidth, navStartY);
+
+            // 5. Right-side full-area GTA 6 style SETTINGS panel (fills everything right of the black sidebar)
+            if (_currentView == PauseView.Settings)
+            {
+                float subEase = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(_subViewRevealT));
+                float rightX = Mathf.Max(0f, visibleSidebarW);
+                Rect fullRightArea = new Rect(rightX, 0f, Mathf.Max(0f, Screen.width - rightX), Screen.height);
+                DrawFullRightSettingsPanel(fullRightArea, subEase);
+            }
         }
 
         GUI.backgroundColor = prevBg;
         GUI.color = prevColor;
+    }
+
+    private void DrawSurveillanceOverlay(float leftEdgeX, float revealAlpha)
+    {
+        if (Event.current.type != EventType.Repaint || revealAlpha <= 0.01f || _whiteTex == null)
+            return;
+        if (_currentView != PauseView.Main)
+            return;
+
+        float rightX = Mathf.Max(0f, leftEdgeX);
+        float rightW = Screen.width - rightX;
+        if (rightW < 240f)
+            return;
+
+        float alpha = revealAlpha;
+        Color prev = GUI.color;
+
+        const float inset = 26f;
+        const float arm = 22f;
+        const float thick = 2f;
+
+        float xL = rightX + inset;
+        float xR = Screen.width - inset;
+        float yT = inset;
+        float yB = Screen.height - inset;
+
+        // 4 razor-thin viewfinder corner brackets
+        GUI.color = new Color(0.96f, 0.80f, 0.82f, 0.40f * alpha);
+        GUI.DrawTexture(new Rect(xL, yT, arm, thick), _whiteTex);
+        GUI.DrawTexture(new Rect(xL, yT, thick, arm), _whiteTex);
+
+        GUI.DrawTexture(new Rect(xR - arm, yT, arm, thick), _whiteTex);
+        GUI.DrawTexture(new Rect(xR - thick, yT, thick, arm), _whiteTex);
+
+        GUI.DrawTexture(new Rect(xL, yB - thick, arm, thick), _whiteTex);
+        GUI.DrawTexture(new Rect(xL, yB - arm, thick, arm), _whiteTex);
+
+        GUI.DrawTexture(new Rect(xR - arm, yB - thick, arm, thick), _whiteTex);
+        GUI.DrawTexture(new Rect(xR - thick, yB - arm, thick, arm), _whiteTex);
+
+        // Top-right status: pulsing crimson REC dot + FEED SUSPENDED + frozen timecode
+        const float textW = 310f;
+        float topTextX = xR - textW - 12f;
+        float topTextY = yT + 8f;
+        string headerStr = "REC  //  FEED SUSPENDED";
+        string subTopStr = $"CAM-04  ·  SECTOR B-09  ·  {_frozenTimecodeStr}";
+
+        // Drop shadows for crisp readability on bright walls
+        GUI.color = new Color(0f, 0f, 0f, 0.72f * alpha);
+        GUI.Label(new Rect(topTextX + 1f, topTextY + 1f, textW, 18f), headerStr, _cctvHeaderStyle);
+        GUI.Label(new Rect(topTextX + 1f, topTextY + 18f, textW, 16f), subTopStr, _cctvSubStyle);
+
+        GUI.color = new Color(1f, 1f, 1f, 0.92f * alpha);
+        GUI.Label(new Rect(topTextX, topTextY, textW, 18f), headerStr, _cctvHeaderStyle);
+        GUI.color = new Color(1f, 1f, 1f, 0.78f * alpha);
+        GUI.Label(new Rect(topTextX, topTextY + 17f, textW, 16f), subTopStr, _cctvSubStyle);
+
+        float blink = 0.45f + 0.55f * (0.5f + 0.5f * Mathf.Sin(_pauseElapsedUnscaled * 3.6f));
+        float measuredHeaderW = _cctvHeaderWidth > 1f ? _cctvHeaderWidth : 178f;
+        float dotX = (xR - 12f) - measuredHeaderW - 22f;
+        float dotY = topTextY + 5f;
+        GUI.color = new Color(0.94f, 0.12f, 0.16f, blink * alpha);
+        GUI.DrawTexture(new Rect(dotX, dotY, 8f, 8f), _whiteTex);
+
+        // Bottom-right subtle narrative foreshadowing
+        float botTextX = xR - textW - 12f;
+        float botTextY = yB - 42f;
+        const string evalStr = "SUBJECT #04  //  EVALUATION PAUSED";
+        const string threatStr = "THREAT INDEX: EXCESSIVE";
+
+        GUI.color = new Color(0f, 0f, 0f, 0.72f * alpha);
+        GUI.Label(new Rect(botTextX + 1f, botTextY + 1f, textW, 16f), evalStr, _cctvSubStyle);
+        GUI.Label(new Rect(botTextX + 1f, botTextY + 17f, textW, 16f), threatStr, _cctvThreatStyle);
+
+        GUI.color = new Color(1f, 1f, 1f, 0.72f * alpha);
+        GUI.Label(new Rect(botTextX, botTextY, textW, 16f), evalStr, _cctvSubStyle);
+        GUI.color = new Color(1f, 1f, 1f, 0.92f * alpha);
+        GUI.Label(new Rect(botTextX, botTextY + 16f, textW, 16f), threatStr, _cctvThreatStyle);
+
+        GUI.color = prev;
     }
 
     private void DrawNavigation(float platformX, float sidebarWidth, float startY)
@@ -1060,14 +1513,25 @@ public class PauseMenuUI : MonoBehaviour
         Vector2 mouseGuiPos = Event.current.mousePosition;
         int hoveredNow = -1;
 
-        // Top-down directly below logo: RESUME (5) -> SETTINGS (4) -> CONTROLS (3) -> GORE TEST ARENA (2) -> RESTART LEVEL (1) -> QUIT GAME (0)
+        // Top-down domino sequence directly below logo (scales automatically for any NavLabels count)
         for (int displayRow = 0; displayRow < NavLabels.Length; displayRow++)
         {
-            int i = (NavLabels.Length - 1) - displayRow;
-            float y = startY + (displayRow * (itemHeight + itemSpacing));
-            Rect itemRect = new Rect(platformX + railPaddingLeft, y, itemWidth, itemHeight);
+            float itemStart = DominoItemStartOffset + displayRow * DominoStepDelay;
+            float rawT = Mathf.Clamp01((_dominoElapsed - itemStart) / DominoItemDuration);
+            float reveal = rawT * rawT * (3f - 2f * rawT);
+            if (reveal <= 0.001f)
+            {
+                continue;
+            }
 
-            bool isHover = itemRect.Contains(mouseGuiPos);
+            float animX = -14f * (1f - reveal);
+            float animY = -5f * (1f - reveal);
+            int i = (NavLabels.Length - 1) - displayRow;
+            float y = startY + (displayRow * (itemHeight + itemSpacing)) + animY;
+            Rect itemRect = new Rect(platformX + railPaddingLeft + animX, y, itemWidth, itemHeight);
+
+            bool interactive = reveal > 0.45f;
+            bool isHover = interactive && itemRect.Contains(mouseGuiPos);
             if (isHover)
             {
                 hoveredNow = i;
@@ -1080,19 +1544,24 @@ public class PauseMenuUI : MonoBehaviour
             {
                 if (blend > 0.01f)
                 {
-                    GUI.color = new Color(1f, 1f, 1f, blend);
+                    GUI.color = new Color(1f, 1f, 1f, blend * reveal);
                     GUI.DrawTexture(itemRect, isQuit ? _navQuitBarTex : _navHoverBarTex, ScaleMode.StretchToFill);
                 }
 
-                Color idleCol = new Color(0.84f, 0.87f, 0.92f, 0.90f);
-                Color activeTextCol = isQuit ? Color.white : new Color(0.07f, 0.08f, 0.11f, 1f);
-                Color labelCol = Color.Lerp(idleCol, activeTextCol, blend);
+                Color idleCol = new Color(0.92f, 0.92f, 0.94f, 0.95f);
+                Color activeTextCol = Color.black;
+                Color targetLabelCol = Color.Lerp(idleCol, activeTextCol, blend);
+                Color labelCol = Color.Lerp(new Color(0.14f, 0.14f, 0.16f, 0f), targetLabelCol, reveal);
+                labelCol.a = targetLabelCol.a * reveal;
                 float slideX = 14f + (4f * blend);
 
                 _navLabelStyle.normal.textColor = labelCol;
+                _navLabelStyle.hover.textColor = labelCol;
+                _navLabelStyle.active.textColor = labelCol;
+                _navLabelStyle.focused.textColor = labelCol;
                 GUI.color = Color.white;
                 string navText = (i == 2 && GoreTestArenaController.IsPlayerInArena)
-                    ? "🔙  EXIT GORE ARENA"
+                    ? "◂  EXIT GORE ARENA"
                     : NavLabels[i];
                 GUI.Label(
                     new Rect(itemRect.x + slideX, itemRect.y, itemRect.width - slideX, itemRect.height),
@@ -1100,7 +1569,7 @@ public class PauseMenuUI : MonoBehaviour
                     _navLabelStyle);
             }
 
-            if (GUI.Button(itemRect, GUIContent.none, GUIStyle.none))
+            if (interactive && GUI.Button(itemRect, GUIContent.none, GUIStyle.none))
             {
                 HandleNavClick(i);
             }
@@ -1123,15 +1592,11 @@ public class PauseMenuUI : MonoBehaviour
     {
         switch (navIndex)
         {
-            case 5: // RESUME
+            case 4: // RESUME
                 _pendingResume = true;
                 break;
-            case 4: // SETTINGS
+            case 3: // SETTINGS
                 _pendingView = (_currentView == PauseView.Settings) ? PauseView.Main : PauseView.Settings;
-                _hasPendingView = true;
-                break;
-            case 3: // CONTROLS
-                _pendingView = (_currentView == PauseView.Controls) ? PauseView.Main : PauseView.Controls;
                 _hasPendingView = true;
                 break;
             case 2: // GORE TEST ARENA
@@ -1146,359 +1611,612 @@ public class PauseMenuUI : MonoBehaviour
         }
     }
 
-    private void DrawRightFrostedPanel(Rect panelRect)
+    private void DrawFullRightSettingsPanel(Rect area, float fadeAlpha)
     {
-        GUI.color = Color.white;
-        GUI.DrawTexture(panelRect, _glassCardTex);
-        // Subtle 1px frosted border all around + top accent line
-        GUI.DrawTexture(new Rect(panelRect.x, panelRect.y, panelRect.width, 1f), _platformBorderTex);
-        GUI.DrawTexture(new Rect(panelRect.x, panelRect.yMax - 1f, panelRect.width, 1f), _platformBorderTex);
-        GUI.DrawTexture(new Rect(panelRect.x, panelRect.y, 1f, panelRect.height), _platformBorderTex);
-        GUI.DrawTexture(new Rect(panelRect.xMax - 1f, panelRect.y, 1f, panelRect.height), _platformBorderTex);
-        GUI.DrawTexture(new Rect(panelRect.x, panelRect.y, panelRect.width, 2f), _viceHorizTex, ScaleMode.StretchToFill);
+        if (area.width < 320f || area.height < 260f || fadeAlpha <= 0.01f)
+            return;
 
-        GUILayout.BeginArea(new Rect(panelRect.x + 24f, panelRect.y + 18f, panelRect.width - 48f, panelRect.height - 34f));
+        Color prev = GUI.color;
 
-        string headerTitle = _currentView == PauseView.Settings ? "SETTINGS" : "CONTROLS";
-        GUILayout.Label(headerTitle, _panelHeaderStyle);
-        GUILayout.Space(8f);
+        // Translucent dark crimson-obsidian wash so the red-phosphor scene breathes through softly
+        GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
+        GUI.DrawTexture(area, _settingsOverlayBgTex, ScaleMode.StretchToFill);
 
-        if (_currentView == PauseView.Settings)
+        const float padX = 36f;
+        const float padTop = 26f;
+        const float padBottom = 22f;
+        float slideOffset = 14f * (1f - fadeAlpha);
+
+        Rect inner = new Rect(
+            area.x + padX + slideOffset,
+            area.y + padTop,
+            Mathf.Max(260f, area.width - padX * 2f),
+            Mathf.Max(200f, area.height - padTop - padBottom));
+
+        // 1. Header ("SETTINGS")
+        GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
+        GUI.Label(new Rect(inner.x, inner.y, 260f, 30f), "SETTINGS", _gtaHeaderStyle);
+
+        // 2. GTA 6 horizontal sub-category tab strip directly beneath header: [Q] CONTROLS GAMEPLAY VIDEO AUDIO EFFECTS [E]
+        float tabY = inner.y + 36f;
+        const float tabH = 26f;
+        const float capW = 28f;
+        const float tabGap = 6f;
+        float curX = inner.x;
+
+        DrawStaticKeyCap(new Rect(curX, tabY + 2f, capW, tabH - 4f), "Q", fadeAlpha);
+        curX += capW + 10f;
+
+        Vector2 mousePos = Event.current.mousePosition;
+        for (int t = 0; t < SettingsTabLabels.Length; t++)
         {
-            DrawSettingsView();
+            string lbl = SettingsTabLabels[t];
+            float tw = Mathf.Max(82f, lbl.Length * 8.2f + 22f);
+            Rect tabRect = new Rect(curX, tabY, tw, tabH);
+            bool isSelected = ((int)_activeSettingsTab == t);
+            bool isHover = tabRect.Contains(mousePos);
+            bool highlighted = isSelected || isHover;
+
+            if (Event.current.type == EventType.Repaint)
+            {
+                GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
+                GUI.DrawTexture(tabRect, highlighted ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
+
+                Color txtCol = highlighted ? Color.black : new Color(0.90f, 0.88f, 0.89f, 0.92f);
+                SetStyleAllTextColors(_gtaTabStyle, txtCol);
+                GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
+                GUI.Label(tabRect, lbl, _gtaTabStyle);
+            }
+
+            if (GUI.Button(tabRect, GUIContent.none, GUIStyle.none))
+            {
+                SwitchSettingsSubTab((SettingsSubTab)t);
+            }
+
+            curX += tw + tabGap;
         }
-        else
+
+        DrawStaticKeyCap(new Rect(curX + 4f, tabY + 2f, capW, tabH - 4f), "E", fadeAlpha);
+
+        // Subtle divider below tab bar
+        GUI.color = new Color(1f, 1f, 1f, 0.45f * fadeAlpha);
+        GUI.DrawTexture(new Rect(inner.x, tabY + tabH + 10f, inner.width, 1f), _rowHairlineTex);
+
+        // 3. Two-column body (Left: scrollable options list | Right: live description pane)
+        float bodyY = tabY + tabH + 22f;
+        const float footerH = 38f;
+        float bodyH = Mathf.Max(140f, inner.yMax - bodyY - footerH - 12f);
+
+        float colGap = 38f;
+        float listW = Mathf.Clamp(inner.width * 0.58f, 340f, 620f);
+        float descX = inner.x + listW + colGap;
+        float descW = Mathf.Max(180f, inner.xMax - descX);
+
+        Rect listArea = new Rect(inner.x, bodyY, listW, bodyH);
+        GUILayout.BeginArea(listArea);
+        _settingsScroll = GUILayout.BeginScrollView(_settingsScroll, GUIStyle.none, GUI.skin.verticalScrollbar, GUILayout.Width(listW), GUILayout.Height(bodyH));
+
+        float rowContentW = listW - 18f;
+        if (Event.current.type == EventType.Layout)
         {
-            DrawControlsView();
+            _currentTabTotalRows = 0;
         }
 
-        GUILayout.EndArea();
-    }
-
-    private void DrawSettingsView()
-    {
-        _settingsScroll = GUILayout.BeginScrollView(_settingsScroll, GUILayout.ExpandHeight(true));
-
-        // 1. MOUSE & CAMERA
-        DrawSectionHeader("MOUSE & CAMERA");
-        GUILayout.BeginVertical(_settingsGroupStyle);
+        switch (_activeSettingsTab)
         {
-            bool hasCam = _fpsCamera != null;
-            GUI.enabled = hasCam;
-
-            float sens = hasCam ? _fpsCamera.fareHassasiyeti : 126f;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Mouse Sensitivity", _labelStyle, GUILayout.Width(190f));
-            if (GUILayout.Button("-5", _smallBtnStyle, GUILayout.Width(36f), GUILayout.Height(22f)))
-            {
-                sens = Mathf.Clamp(sens - 5f, 15f, 300f);
-                _fpsCamera.fareHassasiyeti = sens;
-                _settingsDirty = true;
-            }
-            float newSens = GUILayout.HorizontalSlider(sens, 15f, 300f);
-            if (GUILayout.Button("+5", _smallBtnStyle, GUILayout.Width(36f), GUILayout.Height(22f)))
-            {
-                newSens = Mathf.Clamp(newSens + 5f, 15f, 300f);
-            }
-            GUILayout.Label($"{newSens:F0}", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (hasCam && Mathf.Abs(newSens - sens) > 0.05f)
-            {
-                _fpsCamera.fareHassasiyeti = newSens;
-                _settingsDirty = true;
-            }
-
-            GUILayout.Space(4f);
-            bool invY = hasCam && _fpsCamera.fareTersY;
-            bool newInvY = GUILayout.Toggle(invY, "  Invert Y-Axis", _toggleStyle, GUILayout.Height(24f));
-            if (hasCam && newInvY != invY)
-            {
-                _fpsCamera.fareTersY = newInvY;
-                _settingsDirty = true;
-            }
-
-            GUILayout.Space(4f);
-            float fov = _cameraShake != null ? _cameraShake.baseFOV : (hasCam ? _fpsCamera.fieldOfView : 75f);
-            GUI.enabled = hasCam || _cameraShake != null;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Field of View (FOV)", _labelStyle, GUILayout.Width(190f));
-            float newFov = GUILayout.HorizontalSlider(fov, 55f, 105f);
-            GUILayout.Label($"{newFov:F0}°", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (Mathf.Abs(newFov - fov) > 0.05f)
-            {
-                if (_cameraShake != null) _cameraShake.SetBaseFOV(newFov);
-                else if (_fpsCamera != null) _fpsCamera.SetFieldOfView(newFov);
-                _settingsDirty = true;
-            }
-
-            GUILayout.Space(4f);
-            bool hasShake = _cameraShake != null;
-            GUI.enabled = hasShake;
-            bool reloadShakeOn = hasShake && _cameraShake.enableReloadCameraShake;
-            bool newReloadShakeOn = GUILayout.Toggle(reloadShakeOn, "  Reload Camera Shake", _toggleStyle, GUILayout.Height(24f));
-            if (hasShake && newReloadShakeOn != reloadShakeOn)
-            {
-                _cameraShake.enableReloadCameraShake = newReloadShakeOn;
-                _settingsDirty = true;
-            }
-
-            GUI.enabled = hasShake && newReloadShakeOn;
-            float shakeInt = hasShake ? _cameraShake.reloadShakeIntensity : 1.0f;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Shake Intensity", _labelStyle, GUILayout.Width(190f));
-            float newShakeInt = GUILayout.HorizontalSlider(shakeInt, 0f, 2.0f);
-            GUILayout.Label($"{newShakeInt:F2}x", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (hasShake && Mathf.Abs(newShakeInt - shakeInt) > 0.005f)
-            {
-                _cameraShake.reloadShakeIntensity = newShakeInt;
-                _settingsDirty = true;
-            }
-
-            GUI.enabled = true;
+            case SettingsSubTab.Controls:
+                DrawGtaControlsTab(rowContentW);
+                break;
+            case SettingsSubTab.Gameplay:
+                DrawGtaGameplayTab(rowContentW);
+                break;
+            case SettingsSubTab.Video:
+                DrawGtaVideoTab(rowContentW);
+                break;
+            case SettingsSubTab.Audio:
+                DrawGtaAudioTab(rowContentW);
+                break;
+            case SettingsSubTab.Effects:
+                DrawGtaEffectsTab(rowContentW);
+                break;
         }
-        GUILayout.EndVertical();
-
-        GUILayout.Space(10f);
-
-        // 2. AUDIO
-        DrawSectionHeader("AUDIO");
-        GUILayout.BeginVertical(_settingsGroupStyle);
-        {
-            float masterVol = AudioListener.volume;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Master Volume", _labelStyle, GUILayout.Width(190f));
-            float newMasterVol = GUILayout.HorizontalSlider(masterVol, 0f, 1f);
-            GUILayout.Label($"{Mathf.RoundToInt(newMasterVol * 100f)}%", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (Mathf.Abs(newMasterVol - masterVol) > 0.004f)
-            {
-                AudioListener.volume = newMasterVol;
-                _settings.masterVolume = newMasterVol;
-                _settingsDirty = true;
-            }
-
-            GUILayout.Space(4f);
-            bool hasCombatAudio = _combatFeedback != null;
-            GUI.enabled = hasCombatAudio;
-            float hitVol = hasCombatAudio ? _combatFeedback.hitmarkerVolume : _settings.hitmarkerVolume;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Hitmarker Volume", _labelStyle, GUILayout.Width(190f));
-            float newHitVol = GUILayout.HorizontalSlider(hitVol, 0f, 1f);
-            GUILayout.Label($"{Mathf.RoundToInt(newHitVol * 100f)}%", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (hasCombatAudio && Mathf.Abs(newHitVol - hitVol) > 0.004f)
-            {
-                _combatFeedback.hitmarkerVolume = newHitVol;
-                _settings.hitmarkerVolume = newHitVol;
-                _settingsDirty = true;
-            }
-            GUI.enabled = true;
-        }
-        GUILayout.EndVertical();
-
-        GUILayout.Space(10f);
-
-        // 3. DISPLAY & PERFORMANCE
-        DrawSectionHeader("DISPLAY & PERFORMANCE");
-        GUILayout.BeginVertical(_settingsGroupStyle);
-        {
-            bool fs = Screen.fullScreen;
-            bool newFs = GUILayout.Toggle(fs, "  Fullscreen", _toggleStyle, GUILayout.Height(24f));
-            if (newFs != fs)
-            {
-                Screen.fullScreen = newFs;
-                PlayClickSound(isBack: false);
-            }
-
-            bool vsync = QualitySettings.vSyncCount > 0;
-            bool newVsync = GUILayout.Toggle(vsync, "  Vertical Sync (VSync)", _toggleStyle, GUILayout.Height(24f));
-            if (newVsync != vsync)
-            {
-                QualitySettings.vSyncCount = newVsync ? 1 : 0;
-                _settings.vsyncEnabled = newVsync;
-                _settingsDirty = true;
-                PlayClickSound(isBack: false);
-            }
-
-            GUILayout.Space(4f);
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Frame Rate Limit", _labelStyle, GUILayout.Width(190f));
-            int fpsIdx = Mathf.Clamp(_settings.targetFpsIndex, 0, TargetFpsLabels.Length - 1);
-            if (GUILayout.Button(TargetFpsLabels[fpsIdx], _smallBtnStyle, GUILayout.Width(130f), GUILayout.Height(24f)))
-            {
-                fpsIdx = (fpsIdx + 1) % TargetFpsValues.Length;
-                _settings.targetFpsIndex = fpsIdx;
-                Application.targetFrameRate = TargetFpsValues[fpsIdx];
-                _settingsDirty = true;
-                PlayClickSound(isBack: false);
-            }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-
-            GUILayout.Space(4f);
-            string[] qualityNames = QualitySettings.names;
-            if (qualityNames != null && qualityNames.Length > 0)
-            {
-                int qIdx = Mathf.Clamp(QualitySettings.GetQualityLevel(), 0, qualityNames.Length - 1);
-                GUILayout.BeginHorizontal();
-                GUILayout.Label("Graphics Quality", _labelStyle, GUILayout.Width(190f));
-                if (GUILayout.Button("<", _smallBtnStyle, GUILayout.Width(30f), GUILayout.Height(24f)))
-                {
-                    int next = (qIdx - 1 + qualityNames.Length) % qualityNames.Length;
-                    QualitySettings.SetQualityLevel(next, true);
-                    PlayClickSound(isBack: false);
-                }
-                GUILayout.Label(qualityNames[qIdx], _valueLabelStyle, GUILayout.Width(115f));
-                if (GUILayout.Button(">", _smallBtnStyle, GUILayout.Width(30f), GUILayout.Height(24f)))
-                {
-                    int next = (qIdx + 1) % qualityNames.Length;
-                    QualitySettings.SetQualityLevel(next, true);
-                    PlayClickSound(isBack: false);
-                }
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-            }
-
-            GUILayout.Space(6f);
-            bool wmbOn = WeaponMotionBlurSettings.Enabled;
-            bool newWmbOn = GUILayout.Toggle(wmbOn, "  Weapon Motion Blur (CoD MW)", _toggleStyle, GUILayout.Height(24f));
-            if (newWmbOn != wmbOn)
-            {
-                WeaponMotionBlurSettings.Enabled = newWmbOn;
-                _settingsDirty = true;
-                PlayClickSound(isBack: false);
-            }
-
-            GUI.enabled = newWmbOn;
-            float wmbInt = WeaponMotionBlurSettings.Intensity;
-            GUILayout.BeginHorizontal();
-            GUILayout.Label("Weapon Blur Intensity", _labelStyle, GUILayout.Width(190f));
-            float newWmbInt = GUILayout.HorizontalSlider(wmbInt, 0f, 2.0f);
-            GUILayout.Label($"{Mathf.RoundToInt(newWmbInt * 100f)}%", _valueLabelStyle, GUILayout.Width(54f));
-            GUILayout.EndHorizontal();
-            if (Mathf.Abs(newWmbInt - wmbInt) > 0.004f)
-            {
-                WeaponMotionBlurSettings.Intensity = newWmbInt;
-                _settingsDirty = true;
-            }
-            GUI.enabled = true;
-        }
-        GUILayout.EndVertical();
-
-        GUILayout.Space(10f);
-
-        // 4. HUD & INTERFACE
-        DrawSectionHeader("HUD & INTERFACE");
-        GUILayout.BeginVertical(_settingsGroupStyle);
-        {
-            bool hasCross = _crosshair != null;
-            GUI.enabled = hasCross;
-            bool crossOn = hasCross ? _crosshair.enableCrosshair : true;
-            bool newCrossOn = GUILayout.Toggle(crossOn, "  Dynamic Crosshair", _toggleStyle, GUILayout.Height(24f));
-            if (hasCross && newCrossOn != crossOn)
-            {
-                _crosshair.enableCrosshair = newCrossOn;
-                _settingsDirty = true;
-            }
-            GUI.enabled = true;
-
-            bool hintOn = _tuningManager != null ? _tuningManager.showCornerHotkeyHint : _settings.showDevHintBar;
-            bool newHintOn = GUILayout.Toggle(hintOn, "  Show Developer Shortcut Bar [F4–F11]", _toggleStyle, GUILayout.Height(24f));
-            if (newHintOn != hintOn)
-            {
-                _settings.showDevHintBar = newHintOn;
-                if (_tuningManager != null) _tuningManager.showCornerHotkeyHint = newHintOn;
-                _settingsDirty = true;
-            }
-        }
-        GUILayout.EndVertical();
 
         GUILayout.EndScrollView();
+        GUILayout.EndArea();
 
-        GUILayout.Space(12f);
-        GUILayout.BeginHorizontal();
-        if (GUILayout.Button("SAVE & APPLY", _footerPrimaryStyle, GUILayout.Height(38f)))
+        // Right live description column (matches GTA 6 screenshot)
+        if (!string.IsNullOrEmpty(_descTitle))
         {
-            _pendingSaveAndBack = true;
+            float descY = bodyY + 14f;
+            GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
+            GUI.Label(new Rect(descX, descY, descW, 24f), _descTitle.ToUpperInvariant(), _gtaDescTitleStyle);
+
+            GUI.color = new Color(1f, 1f, 1f, 0.85f * fadeAlpha);
+            GUI.DrawTexture(new Rect(descX, descY + 26f, Mathf.Min(descW, 180f), 2f), _viceHorizTex, ScaleMode.StretchToFill);
+
+            GUI.color = new Color(1f, 1f, 1f, 0.86f * fadeAlpha);
+            GUI.Label(new Rect(descX, descY + 40f, descW, 110f), _descBody, _gtaDescBodyStyle);
+
+            if (!string.IsNullOrEmpty(_descNote))
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.94f * fadeAlpha);
+                GUI.Label(new Rect(descX, descY + 146f, descW, 70f), _descNote, _gtaDescNoteStyle);
+            }
         }
-        GUILayout.Space(8f);
-        if (GUILayout.Button("RESET DEFAULTS", _footerBtnStyle, GUILayout.Height(38f), GUILayout.Width(155f)))
+
+        // 4. Footer: row counter on bottom-left (e.g. "2 / 15") + action buttons on bottom-right
+        float footerY = inner.yMax - footerH;
+        GUI.color = new Color(1f, 1f, 1f, 0.35f * fadeAlpha);
+        GUI.DrawTexture(new Rect(inner.x, footerY - 8f, inner.width, 1f), _rowHairlineTex);
+
+        int totalRows = Mathf.Max(1, _currentTabTotalRows);
+        int shownIdx = Mathf.Clamp(_hoveredSettingRow + 1, 1, totalRows);
+        GUI.color = new Color(1f, 1f, 1f, 0.78f * fadeAlpha);
+        GUI.Label(new Rect(inner.x, footerY, 160f, footerH), $"{shownIdx}  /  {totalRows}", _gtaFooterCounterStyle);
+
+        float btnY = footerY + 4f;
+        const float btnH = 30f;
+        float bx = inner.xMax;
+
+        bx -= 118f;
+        if (DrawGtaFooterButton(new Rect(bx, btnY, 118f, btnH), "BACK  [ESC]", fadeAlpha))
+        {
+            _pendingView = PauseView.Main;
+            _hasPendingView = true;
+        }
+
+        bx -= 160f;
+        if (DrawGtaFooterButton(new Rect(bx, btnY, 152f, btnH), "RESTORE DEFAULTS", fadeAlpha))
         {
             _pendingResetDefaults = true;
         }
-        GUILayout.Space(8f);
-        if (GUILayout.Button("CLOSE", _footerBtnStyle, GUILayout.Height(38f), GUILayout.Width(100f)))
+
+        bx -= 136f;
+        if (DrawGtaFooterButton(new Rect(bx, btnY, 128f, btnH), "SAVE & APPLY", fadeAlpha))
         {
-            _pendingView = PauseView.Main;
-            _hasPendingView = true;
+            _pendingSaveAndBack = true;
         }
-        GUILayout.EndHorizontal();
+
+        GUI.color = prev;
     }
 
-    private void DrawControlsView()
+    private void DrawStaticKeyCap(Rect r, string label, float alpha)
     {
-        _controlsScroll = GUILayout.BeginScrollView(_controlsScroll, GUILayout.ExpandHeight(true));
-
-        DrawSectionHeader("MOVEMENT & PARKOUR");
-        DrawKeyRow("W  A  S  D", "Move");
-        DrawKeyRow("LEFT SHIFT", "Sprint");
-        DrawKeyRow("SHIFT + C", "Slide (While Sprinting)");
-        DrawKeyRow("SPACE", "Jump");
-        DrawKeyRow("Q", "Slow-Motion (Bullet Time)");
-
-        GUILayout.Space(10f);
-        DrawSectionHeader("COMBAT & WEAPONS");
-        DrawKeyRow("LEFT CLICK", "Fire (Left Gun in Dual / Main in Single)");
-        DrawKeyRow("RIGHT CLICK", "Fire Right Gun (Dual Wield Mode)");
-        DrawKeyRow("F  /  V", "Kick (Enemies, Doors & Physics Props)");
-        DrawKeyRow("R", "Reload Magazine / Shells");
-        DrawKeyRow("1  /  2  /  3", "Select Right-Hand Weapon");
-        DrawKeyRow("TAB (HOLD)", "Left-Hand Radial Wheel (Dual Wield)");
-        DrawKeyRow("TAB (TAP)", "Drop Left Weapon -> 2-Handed Mode");
-        DrawKeyRow("X", "Quick Toggle Dual Wield Mode");
-
-        GUILayout.Space(10f);
-        DrawSectionHeader("SYSTEM");
-        DrawKeyRow("ESC", "Pause Menu");
-        DrawKeyRow("F4 – F11", "Developer Tuning & Test Panels");
-
-        GUILayout.EndScrollView();
-
-        GUILayout.Space(12f);
-        if (GUILayout.Button("CLOSE  [ESC]", _footerPrimaryStyle, GUILayout.Height(38f)))
-        {
-            _pendingView = PauseView.Main;
-            _hasPendingView = true;
-        }
+        if (Event.current.type != EventType.Repaint) return;
+        GUI.color = new Color(1f, 1f, 1f, alpha);
+        GUI.DrawTexture(r, _whiteTex);
+        SetStyleAllTextColors(_gtaKeyCapStyle, Color.black);
+        GUI.Label(r, label, _gtaKeyCapStyle);
     }
 
-    private void DrawSectionHeader(string title)
+    private bool DrawGtaFooterButton(Rect r, string label, float alpha)
     {
-        GUILayout.BeginHorizontal();
-        Rect r = GUILayoutUtility.GetRect(0f, 24f, GUILayout.ExpandWidth(true));
+        bool hovered = r.Contains(Event.current.mousePosition);
         if (Event.current.type == EventType.Repaint)
         {
-            GUI.DrawTexture(r, _glassSectionTex);
-            GUI.DrawTexture(new Rect(r.x, r.yMax - 1f, r.width, 1f), _viceHorizTex, ScaleMode.StretchToFill);
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(r, hovered ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
+            SetStyleAllTextColors(_gtaFooterActionStyle, hovered ? Color.black : new Color(0.92f, 0.90f, 0.91f, 0.94f));
+            GUI.Label(r, label, _gtaFooterActionStyle);
         }
-        GUI.Label(new Rect(r.x + 10f, r.y + 2f, r.width - 18f, r.height - 4f), title, _sectionTitleStyle);
-        GUILayout.EndHorizontal();
-        GUILayout.Space(4f);
+        return GUI.Button(r, GUIContent.none, GUIStyle.none);
     }
 
-    private void DrawKeyRow(string keyCombo, string actionText)
+    private void UpdateSettingDescription(int rowIdx, bool isHovered, string title, string desc, string note)
     {
-        GUILayout.BeginHorizontal(GUILayout.Height(28f));
-        GUILayout.Label(keyCombo, _keyBadgeStyle, GUILayout.Width(145f), GUILayout.Height(24f));
-        GUILayout.Space(12f);
-        GUILayout.Label(actionText, _labelStyle, GUILayout.Height(24f));
-        GUILayout.EndHorizontal();
+        if (rowIdx + 1 > _currentTabTotalRows)
+        {
+            _currentTabTotalRows = rowIdx + 1;
+        }
+        if (isHovered)
+        {
+            if (_lastSettingHoverSoundRow != rowIdx && Event.current.type == EventType.Repaint)
+            {
+                _lastSettingHoverSoundRow = rowIdx;
+                PlayHoverSound();
+            }
+            _hoveredSettingRow = rowIdx;
+            _descTitle = title;
+            _descBody = desc;
+            _descNote = note;
+        }
+        else if (_hoveredSettingRow == rowIdx || string.IsNullOrEmpty(_descTitle))
+        {
+            _descTitle = title;
+            _descBody = desc;
+            _descNote = note;
+        }
+    }
+
+    private bool DrawGtaToggleRow(int rowIdx, float width, string label, string desc, bool value, string note, out bool newValue, bool enabled = true)
+    {
+        newValue = value;
+        Rect rowRect = GUILayoutUtility.GetRect(width, 40f, GUILayout.Width(width), GUILayout.Height(40f));
+        bool hovered = enabled && rowRect.Contains(Event.current.mousePosition);
+        UpdateSettingDescription(rowIdx, hovered, label, desc, note);
+
+        if (Event.current.type == EventType.Repaint)
+        {
+            DrawGtaRowChrome(rowRect, hovered);
+
+            Color fg = hovered
+                ? Color.black
+                : (enabled ? new Color(0.93f, 0.91f, 0.92f, 0.95f) : new Color(0.55f, 0.52f, 0.53f, 0.65f));
+            SetStyleAllTextColors(_gtaRowLabelStyle, fg);
+            SetStyleAllTextColors(_gtaRowValueStyle, fg);
+
+            GUI.color = Color.white;
+            GUI.Label(new Rect(rowRect.x + 14f, rowRect.y, rowRect.width - 140f, rowRect.height), label, _gtaRowLabelStyle);
+            GUI.Label(new Rect(rowRect.xMax - 122f, rowRect.y, 58f, rowRect.height), value ? "On" : "Off", _gtaRowValueStyle);
+
+            Texture2D pillTex = value
+                ? (hovered ? _toggleOnHoverTex : _toggleOnTex)
+                : (hovered ? _toggleOffHoverTex : _toggleOffTex);
+            if (pillTex != null)
+            {
+                GUI.DrawTexture(new Rect(rowRect.xMax - 54f, rowRect.y + 10f, 40f, 20f), pillTex, ScaleMode.StretchToFill);
+            }
+        }
+
+        if (enabled && GUI.Button(rowRect, GUIContent.none, GUIStyle.none))
+        {
+            newValue = !value;
+            PlayClickSound(isBack: false);
+            return true;
+        }
+        return false;
+    }
+
+    private bool DrawGtaStepperRow(int rowIdx, float width, string label, string desc, string valueText, string counterText, string note, out int delta, bool enabled = true)
+    {
+        delta = 0;
+        Rect rowRect = GUILayoutUtility.GetRect(width, 40f, GUILayout.Width(width), GUILayout.Height(40f));
+        bool hovered = enabled && rowRect.Contains(Event.current.mousePosition);
+        UpdateSettingDescription(rowIdx, hovered, label, desc, note);
+
+        Rect leftArrow = new Rect(rowRect.xMax - 52f, rowRect.y + 6f, 22f, 28f);
+        Rect rightArrow = new Rect(rowRect.xMax - 28f, rowRect.y + 6f, 22f, 28f);
+
+        if (Event.current.type == EventType.Repaint)
+        {
+            DrawGtaRowChrome(rowRect, hovered);
+
+            Color fg = hovered
+                ? Color.black
+                : (enabled ? new Color(0.93f, 0.91f, 0.92f, 0.95f) : new Color(0.55f, 0.52f, 0.53f, 0.65f));
+            Color subFg = hovered
+                ? new Color(0f, 0f, 0f, 0.72f)
+                : new Color(0.76f, 0.70f, 0.72f, 0.85f);
+
+            SetStyleAllTextColors(_gtaRowLabelStyle, fg);
+            SetStyleAllTextColors(_gtaRowValueStyle, fg);
+            SetStyleAllTextColors(_gtaRowCounterStyle, subFg);
+            SetStyleAllTextColors(_gtaArrowBtnStyle, fg);
+
+            GUI.color = Color.white;
+            GUI.Label(new Rect(rowRect.x + 14f, rowRect.y, rowRect.width - 230f, rowRect.height), label, _gtaRowLabelStyle);
+
+            float rightAnchor = rowRect.xMax - 58f;
+            if (!string.IsNullOrEmpty(counterText))
+            {
+                GUI.Label(new Rect(rightAnchor - 48f, rowRect.y, 44f, rowRect.height), counterText, _gtaRowCounterStyle);
+                rightAnchor -= 52f;
+            }
+            GUI.Label(new Rect(rightAnchor - 120f, rowRect.y, 118f, rowRect.height), valueText, _gtaRowValueStyle);
+
+            GUI.Label(leftArrow, "<", _gtaArrowBtnStyle);
+            GUI.Label(rightArrow, ">", _gtaArrowBtnStyle);
+        }
+
+        if (enabled)
+        {
+            if (GUI.Button(leftArrow, GUIContent.none, GUIStyle.none))
+            {
+                delta = -1;
+                PlayClickSound(isBack: false);
+                return true;
+            }
+            if (GUI.Button(rightArrow, GUIContent.none, GUIStyle.none))
+            {
+                delta = 1;
+                PlayClickSound(isBack: false);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void DrawGtaKeybindRow(int rowIdx, float width, string actionLabel, string keyCombo, string desc)
+    {
+        Rect rowRect = GUILayoutUtility.GetRect(width, 38f, GUILayout.Width(width), GUILayout.Height(38f));
+        bool hovered = rowRect.Contains(Event.current.mousePosition);
+        UpdateSettingDescription(rowIdx, hovered, actionLabel, desc, $"Assigned Key: {keyCombo}");
+
+        if (Event.current.type == EventType.Repaint)
+        {
+            DrawGtaRowChrome(rowRect, hovered);
+
+            Color fg = hovered ? Color.black : new Color(0.92f, 0.90f, 0.91f, 0.94f);
+            SetStyleAllTextColors(_gtaRowLabelStyle, fg);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(rowRect.x + 14f, rowRect.y, rowRect.width - 170f, rowRect.height), actionLabel, _gtaRowLabelStyle);
+
+            Rect badgeRect = new Rect(rowRect.xMax - 148f, rowRect.y + 8f, 134f, 22f);
+            GUI.color = hovered ? new Color(0f, 0f, 0f, 0.22f) : new Color(1f, 1f, 1f, 0.12f);
+            GUI.DrawTexture(badgeRect, _whiteTex);
+            GUI.color = Color.white;
+            SetStyleAllTextColors(_gtaKeyBadgeRowStyle, hovered ? Color.black : new Color(0.96f, 0.84f, 0.85f, 1f));
+            GUI.Label(badgeRect, keyCombo, _gtaKeyBadgeRowStyle);
+        }
+    }
+
+    private void DrawGtaRowChrome(Rect rowRect, bool hovered)
+    {
+        if (hovered)
+        {
+            GUI.color = Color.white;
+            GUI.DrawTexture(rowRect, _navHoverBarTex, ScaleMode.StretchToFill);
+        }
+        GUI.color = hovered ? new Color(0f, 0f, 0f, 0.25f) : new Color(1f, 1f, 1f, 0.12f);
+        GUI.DrawTexture(new Rect(rowRect.x, rowRect.yMax - 1f, rowRect.width, 1f), _whiteTex);
+        GUI.color = Color.white;
+    }
+
+    private void DrawGtaControlsTab(float w)
+    {
+        int r = 0;
+
+        bool hasCam = _fpsCamera != null;
+        float sens = hasCam ? _fpsCamera.fareHassasiyeti : 126f;
+        if (DrawGtaStepperRow(r++, w, "Mouse Sensitivity", "Adjusts horizontal and vertical camera look speed during combat and exploration.", $"{sens:F0}", "", hasCam ? "Applies immediately." : "Available in gameplay scene.", out int sensDelta, hasCam))
+        {
+            _fpsCamera.fareHassasiyeti = Mathf.Clamp(sens + sensDelta * 5f, 15f, 300f);
+            _settingsDirty = true;
+        }
+
+        bool invY = hasCam && _fpsCamera.fareTersY;
+        if (DrawGtaToggleRow(r++, w, "Invert Y-Axis", "Reverses vertical mouse look direction.", invY, invY ? "On: Moving mouse up looks down." : "Off: Standard vertical look.", out bool newInvY, hasCam))
+        {
+            _fpsCamera.fareTersY = newInvY;
+            _settingsDirty = true;
+        }
+
+        PlayerSlideController slide = PlayerSlideController.Instance;
+        bool hasSlide = slide != null;
+        bool holdSlide = hasSlide && slide.holdToSlide;
+        if (DrawGtaStepperRow(r++, w, "Slide Input", "Choose whether sliding triggers from a single press or requires holding the key.", holdSlide ? "Hold" : "Toggle", holdSlide ? "2 / 2" : "1 / 2", "Trigger slide while sprinting with C.", out int slideDelta, hasSlide))
+        {
+            slide.holdToSlide = (slideDelta != 0) ? !holdSlide : holdSlide;
+            _settingsDirty = true;
+        }
+
+        DrawGtaKeybindRow(r++, w, "Move", "W A S D", "Directional movement across sectors.");
+        DrawGtaKeybindRow(r++, w, "Sprint", "LEFT SHIFT", "Rapid tactical sprint with weighted momentum.");
+        DrawGtaKeybindRow(r++, w, "Slide", "SHIFT + C", "Grounded combat slide with friction braking.");
+        DrawGtaKeybindRow(r++, w, "Jump", "SPACE", "Jump or chain into a slide-jump boost.");
+        DrawGtaKeybindRow(r++, w, "Slow-Motion", "Q", "Activates bullet-time focus mode.");
+        DrawGtaKeybindRow(r++, w, "Fire Primary / Left", "LEFT CLICK", "Fires main weapon or left-hand dual weapon.");
+        DrawGtaKeybindRow(r++, w, "Fire Right (Dual)", "RIGHT CLICK", "Fires right-hand weapon while dual wielding.");
+        DrawGtaKeybindRow(r++, w, "Kick", "F / V", "Kicks enemies, doors, and loose physics props.");
+        DrawGtaKeybindRow(r++, w, "Reload", "R", "Reloads magazine or shells.");
+        DrawGtaKeybindRow(r++, w, "Select Weapon", "1 / 2 / 3", "Switches right-hand weapon slot.");
+        DrawGtaKeybindRow(r++, w, "Dual Wield Wheel", "TAB (HOLD)", "Opens left-hand weapon selection wheel.");
+        DrawGtaKeybindRow(r++, w, "Quick Dual Toggle", "X", "Toggles between single 2-handed and dual wield.");
+    }
+
+    private void DrawGtaGameplayTab(float w)
+    {
+        int r = 0;
+
+        bool hasCross = _crosshair != null;
+        bool crossOn = hasCross && _crosshair.enableCrosshair;
+        if (DrawGtaToggleRow(r++, w, "Dynamic Crosshair", "Displays a reactive reticle that expands with movement, sprint, and recoil.", crossOn, crossOn ? "On: Dynamic reticle active." : "Off: Minimal immersion mode.", out bool newCrossOn, hasCross))
+        {
+            _crosshair.enableCrosshair = newCrossOn;
+            _settingsDirty = true;
+        }
+
+        PlayerSlideController slide = PlayerSlideController.Instance;
+        bool hasSlide = slide != null;
+        bool cancelWall = !hasSlide || slide.cancelSlideOnWallHit;
+        if (DrawGtaToggleRow(r++, w, "Cancel Slide on Wall Hit", "Automatically interrupts a slide when impacting a solid wall or obstacle.", cancelWall, cancelWall ? "On: Firm wall-stop feel." : "Off: Slide continues along obstacle.", out bool newCancelWall, hasSlide))
+        {
+            slide.cancelSlideOnWallHit = newCancelWall;
+            _settingsDirty = true;
+        }
+
+        bool hintOn = _tuningManager != null ? _tuningManager.showCornerHotkeyHint : _settings.showDevHintBar;
+        if (DrawGtaToggleRow(r++, w, "Developer Shortcut Bar", "Shows the compact F4–F11 tuning shortcut overlay in the corner.", hintOn, "Useful during active development builds.", out bool newHintOn, true))
+        {
+            _settings.showDevHintBar = newHintOn;
+            if (_tuningManager != null) _tuningManager.showCornerHotkeyHint = newHintOn;
+            _settingsDirty = true;
+        }
+
+        int diffIdx = Mathf.Clamp(_settings.difficultyIndex, 0, DifficultyLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Difficulty", "Sets enemy reaction speed, aggression, and incoming damage scaling.", DifficultyLabels[diffIdx], $"{diffIdx + 1} / {DifficultyLabels.Length}", "Preview layout option — gameplay wiring planned.", out int diffDelta, true))
+        {
+            _settings.difficultyIndex = (diffIdx + diffDelta + DifficultyLabels.Length) % DifficultyLabels.Length;
+            _settingsDirty = true;
+        }
+
+        if (DrawGtaToggleRow(r++, w, "Subtitles", "Displays dialogue captions and surveillance broadcast transcripts.", _settings.subtitlesEnabled, "Preview layout option — dialogue system planned.", out bool newSubs, true))
+        {
+            _settings.subtitlesEnabled = newSubs;
+            _settingsDirty = true;
+        }
+    }
+
+    private void DrawGtaVideoTab(float w)
+    {
+        int r = 0;
+
+        bool fs = Screen.fullScreen;
+        if (DrawGtaToggleRow(r++, w, "Fullscreen", "Switches between exclusive fullscreen and windowed display mode.", fs, fs ? "On: Full display coverage." : "Off: Windowed mode.", out bool newFs, true))
+        {
+            Screen.fullScreen = newFs;
+        }
+
+        bool vsync = QualitySettings.vSyncCount > 0;
+        if (DrawGtaToggleRow(r++, w, "Vertical Sync (VSync)", "Synchronizes frame output with monitor refresh rate to prevent tearing.", vsync, vsync ? "On: Tears eliminated." : "Off: Lowest input latency.", out bool newVsync, true))
+        {
+            QualitySettings.vSyncCount = newVsync ? 1 : 0;
+            _settings.vsyncEnabled = newVsync;
+            _settingsDirty = true;
+        }
+
+        int fpsIdx = Mathf.Clamp(_settings.targetFpsIndex, 0, TargetFpsLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Frame Rate Limit", "Caps maximum rendered frames per second for consistent pacing.", TargetFpsLabels[fpsIdx], $"{fpsIdx + 1} / {TargetFpsLabels.Length}", "Applied immediately.", out int fpsDelta, true))
+        {
+            fpsIdx = (fpsIdx + fpsDelta + TargetFpsLabels.Length) % TargetFpsLabels.Length;
+            _settings.targetFpsIndex = fpsIdx;
+            Application.targetFrameRate = TargetFpsValues[fpsIdx];
+            _settingsDirty = true;
+        }
+
+        string[] qNames = QualitySettings.names;
+        if (qNames != null && qNames.Length > 0)
+        {
+            int qIdx = Mathf.Clamp(QualitySettings.GetQualityLevel(), 0, qNames.Length - 1);
+            if (DrawGtaStepperRow(r++, w, "Graphics Quality", "Selects overall URP shadow, texture, and lighting fidelity preset.", qNames[qIdx], $"{qIdx + 1} / {qNames.Length}", "Switching presets may briefly pause rendering.", out int qDelta, true))
+            {
+                int nextQ = (qIdx + qDelta + qNames.Length) % qNames.Length;
+                QualitySettings.SetQualityLevel(nextQ, true);
+            }
+        }
+
+        bool hasFov = _cameraShake != null || _fpsCamera != null;
+        float fov = _cameraShake != null ? _cameraShake.baseFOV : (_fpsCamera != null ? _fpsCamera.fieldOfView : 75f);
+        if (DrawGtaStepperRow(r++, w, "Field of View (FOV)", "Controls camera horizontal viewing angle during normal movement.", $"{fov:F0}°", "", "Recommended range: 70°–95°.", out int fovDelta, hasFov))
+        {
+            float newFov = Mathf.Clamp(fov + fovDelta * 5f, 55f, 105f);
+            if (_cameraShake != null) _cameraShake.SetBaseFOV(newFov);
+            else if (_fpsCamera != null) _fpsCamera.SetFieldOfView(newFov);
+            _settingsDirty = true;
+        }
+
+        int bright = Mathf.Clamp(_settings.brightnessPercent, 50, 150);
+        if (DrawGtaStepperRow(r++, w, "Brightness", "Adjusts overall display gamma and shadow visibility inside dark sectors.", $"{bright}%", "", "Preview layout option — post-volume wiring planned.", out int bDelta, true))
+        {
+            _settings.brightnessPercent = Mathf.Clamp(bright + bDelta * 5, 50, 150);
+            _settingsDirty = true;
+        }
+    }
+
+    private void DrawGtaAudioTab(float w)
+    {
+        int r = 0;
+
+        float master = AudioListener.volume;
+        if (DrawGtaStepperRow(r++, w, "Master Volume", "Controls global output volume across all game audio channels.", $"{Mathf.RoundToInt(master * 100f)}%", "", "Applies immediately.", out int mDelta, true))
+        {
+            float nv = Mathf.Clamp01(Mathf.Round((master + mDelta * 0.05f) * 20f) / 20f);
+            AudioListener.volume = nv;
+            _settings.masterVolume = nv;
+            _settingsDirty = true;
+        }
+
+        bool hasCombat = _combatFeedback != null;
+        float hitVol = hasCombat ? _combatFeedback.hitmarkerVolume : _settings.hitmarkerVolume;
+        if (DrawGtaStepperRow(r++, w, "Hitmarker Volume", "Controls audio feedback loudness on hit confirmation and kills.", $"{Mathf.RoundToInt(hitVol * 100f)}%", "", hasCombat ? "Applies immediately." : "Available in combat scene.", out int hDelta, hasCombat))
+        {
+            float nv = Mathf.Clamp01(Mathf.Round((hitVol + hDelta * 0.05f) * 20f) / 20f);
+            _combatFeedback.hitmarkerVolume = nv;
+            _settings.hitmarkerVolume = nv;
+            _settingsDirty = true;
+        }
+
+        if (DrawGtaStepperRow(r++, w, "SFX Volume", "Adjusts gunfire, footsteps, reloads, and environmental sound effects.", $"{Mathf.RoundToInt(_settings.sfxVolume * 100f)}%", "", "Preview layout option — mixer bus wiring planned.", out int sDelta, true))
+        {
+            _settings.sfxVolume = Mathf.Clamp01(Mathf.Round((_settings.sfxVolume + sDelta * 0.05f) * 20f) / 20f);
+            _settingsDirty = true;
+        }
+
+        if (DrawGtaStepperRow(r++, w, "Music Volume", "Controls background soundtrack and tension ambience volume.", $"{Mathf.RoundToInt(_settings.musicVolume * 100f)}%", "", "Preview layout option — music bus wiring planned.", out int muDelta, true))
+        {
+            _settings.musicVolume = Mathf.Clamp01(Mathf.Round((_settings.musicVolume + muDelta * 0.05f) * 20f) / 20f);
+            _settingsDirty = true;
+        }
+
+        if (DrawGtaStepperRow(r++, w, "Dialogue Volume", "Controls broadcast announcements and character voice loudness.", $"{Mathf.RoundToInt(_settings.dialogueVolume * 100f)}%", "", "Preview layout option — voice bus wiring planned.", out int dDelta, true))
+        {
+            _settings.dialogueVolume = Mathf.Clamp01(Mathf.Round((_settings.dialogueVolume + dDelta * 0.05f) * 20f) / 20f);
+            _settingsDirty = true;
+        }
+    }
+
+    private void DrawGtaEffectsTab(float w)
+    {
+        int r = 0;
+
+        bool wmbOn = WeaponMotionBlurSettings.Enabled;
+        if (DrawGtaToggleRow(r++, w, "Weapon Motion Blur", "Applies CoD-style per-object directional motion blur to first-person weapons.", wmbOn, wmbOn ? "On: Fast weapon motion trails active." : "Off: Razor-sharp weapon frames.", out bool newWmbOn, true))
+        {
+            WeaponMotionBlurSettings.Enabled = newWmbOn;
+            _settingsDirty = true;
+        }
+
+        float wmbInt = WeaponMotionBlurSettings.Intensity;
+        if (DrawGtaStepperRow(r++, w, "Weapon Blur Intensity", "Scales the streak strength of first-person weapon motion blur.", $"{Mathf.RoundToInt(wmbInt * 100f)}%", "", "Requires Weapon Motion Blur enabled.", out int wbDelta, wmbOn))
+        {
+            WeaponMotionBlurSettings.Intensity = Mathf.Clamp(Mathf.Round((wmbInt + wbDelta * 0.1f) * 10f) / 10f, 0f, 2f);
+            _settingsDirty = true;
+        }
+
+        bool hasShake = _cameraShake != null;
+        bool reloadShake = hasShake && _cameraShake.enableReloadCameraShake;
+        if (DrawGtaToggleRow(r++, w, "Reload Camera Shake", "Adds crisp mechanical camera impulses during magazine swaps and pumps.", reloadShake, reloadShake ? "On: Tactile reload feedback." : "Off: Steady camera during reloads.", out bool newReloadShake, hasShake))
+        {
+            _cameraShake.enableReloadCameraShake = newReloadShake;
+            _settingsDirty = true;
+        }
+
+        float shakeInt = hasShake ? _cameraShake.reloadShakeIntensity : 1f;
+        if (DrawGtaStepperRow(r++, w, "Reload Shake Intensity", "Multiplies camera recoil strength during reload actions.", $"{Mathf.RoundToInt(shakeInt * 100f)}%", "", "Applies immediately.", out int shDelta, hasShake && reloadShake))
+        {
+            _cameraShake.reloadShakeIntensity = Mathf.Clamp(Mathf.Round((shakeInt + shDelta * 0.1f) * 10f) / 10f, 0f, 2f);
+            _settingsDirty = true;
+        }
+
+        bool wolfOn = hasShake && _cameraShake.enableWolfensteinLocomotionFeel;
+        if (DrawGtaToggleRow(r++, w, "Weighted Locomotion Feel", "Enables heavy stride bobbing, heel-strike impacts, and boot-plant inertia.", wolfOn, "Fine-tune exact curves anytime with F9.", out bool newWolfOn, hasShake))
+        {
+            _cameraShake.enableWolfensteinLocomotionFeel = newWolfOn;
+            _settingsDirty = true;
+        }
+
+        int goreIdx = Mathf.Clamp(_settings.goreLevelIndex, 0, GoreLevelLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Gore & Blood Level", "Adjusts intensity of blood decals, dismemberment, and gore debris.", GoreLevelLabels[goreIdx], $"{goreIdx + 1} / {GoreLevelLabels.Length}", "Preview layout option — gore hook planned.", out int gDelta, true))
+        {
+            _settings.goreLevelIndex = (goreIdx + gDelta + GoreLevelLabels.Length) % GoreLevelLabels.Length;
+            _settingsDirty = true;
+        }
+    }
+
+    private static void SetStyleAllTextColors(GUIStyle style, Color c)
+    {
+        if (style == null) return;
+        style.normal.textColor = c;
+        style.hover.textColor = c;
+        style.active.textColor = c;
+        style.focused.textColor = c;
+    }
+
+    private void EnsurePsychedelicMaterial()
+    {
+        if (_psychedelicMatAttempted) return;
+        _psychedelicMatAttempted = true;
+        Shader s = Resources.Load<Shader>("UI/PauseMenuPsychedelic");
+        if (s != null && s.isSupported)
+        {
+            _backdropPsychedelicMat = new Material(s);
+            _backdropPsychedelicMat.hideFlags = HideFlags.HideAndDontSave;
+        }
     }
 
     private void EnsureGuiResources()
     {
+        EnsurePsychedelicMaterial();
         if (!_logoLoadAttempted)
         {
             _logoLoadAttempted = true;
@@ -1508,27 +2226,36 @@ public class PauseMenuUI : MonoBehaviour
         if (_whiteTex == null)
         {
             _whiteTex = MakeSolidTex(Color.white);
-            _fallbackBackdropTex = MakeSolidTex(new Color(0.04f, 0.04f, 0.08f, 0.88f));
-            _leftPlatformFillTex = MakeSolidTex(new Color(0.07f, 0.08f, 0.12f, 0.62f));
-            _platformBorderTex = MakeSolidTex(new Color(1.0f, 1.0f, 1.0f, 0.14f));
-            _glassCardTex = MakeSolidTex(new Color(0.07f, 0.08f, 0.12f, 0.68f));
-            _glassSectionTex = MakeSolidTex(new Color(0.11f, 0.12f, 0.19f, 0.58f));
-            _settingsGroupBgTex = MakeSolidTex(new Color(0.05f, 0.06f, 0.10f, 0.44f));
-            _btnNormalTex = MakeSolidTex(new Color(0.14f, 0.16f, 0.24f, 0.94f));
-            _btnHoverTex = MakeSolidTex(new Color(0.24f, 0.26f, 0.38f, 0.98f));
+            _fallbackBackdropTex = MakeSolidTex(new Color(0.06f, 0.008f, 0.01f, 0.92f));
+            _bloodGlowVignetteTex = MakeBloodGlowVignetteTex(128);
+            _leftPlatformFillTex = MakeSolidTex(Color.black);
+            _platformBorderTex = MakeSolidTex(new Color(0.85f, 0.14f, 0.16f, 0.22f));
+            _glassCardTex = MakeSolidTex(new Color(0.04f, 0.04f, 0.048f, 0.88f));
+            _glassSectionTex = MakeSolidTex(new Color(0.09f, 0.04f, 0.045f, 0.78f));
+            _settingsGroupBgTex = MakeSolidTex(new Color(0.025f, 0.025f, 0.03f, 0.62f));
+            _btnNormalTex = MakeSolidTex(new Color(0.11f, 0.11f, 0.13f, 0.96f));
+            _btnHoverTex = MakeSolidTex(new Color(0.20f, 0.12f, 0.13f, 0.98f));
             _btnPrimaryTex = MakeSolidTex(new Color(0.82f, 0.14f, 0.16f, 0.96f));
             _btnPrimaryHoverTex = MakeSolidTex(new Color(0.95f, 0.20f, 0.22f, 1.0f));
-            _dividerTex = MakeSolidTex(new Color(0.28f, 0.32f, 0.44f, 0.65f));
+            _dividerTex = MakeSolidTex(new Color(0.28f, 0.12f, 0.14f, 0.65f));
+            _settingsOverlayBgTex = MakeSolidTex(new Color(0.035f, 0.012f, 0.016f, 0.80f));
+            _tabIdleTex = MakeSolidTex(new Color(1f, 1f, 1f, 0.08f));
+            _tabActiveTex = MakeSolidTex(new Color(0.90f, 0.09f, 0.13f, 0.98f));
+            _rowHairlineTex = MakeSolidTex(new Color(1f, 1f, 1f, 0.18f));
+            _toggleOffTex = MakePillToggleTex(40, 20, isOn: false, isHoveredRow: false);
+            _toggleOnTex = MakePillToggleTex(40, 20, isOn: true, isHoveredRow: false);
+            _toggleOffHoverTex = MakePillToggleTex(40, 20, isOn: false, isHoveredRow: true);
+            _toggleOnHoverTex = MakePillToggleTex(40, 20, isOn: true, isHoveredRow: true);
 
             _navHoverBarTex = MakeHorizontalGradientTex(
-                new Color(0.96f, 0.97f, 0.99f, 0.96f),
-                new Color(0.86f, 0.88f, 0.92f, 0.72f),
-                new Color(0.76f, 0.78f, 0.84f, 0.30f));
+                new Color(0.90f, 0.09f, 0.13f, 0.98f),
+                new Color(0.82f, 0.07f, 0.11f, 0.90f),
+                new Color(0.68f, 0.05f, 0.09f, 0.55f));
 
             _navQuitBarTex = MakeHorizontalGradientTex(
-                new Color(0.96f, 0.26f, 0.34f, 0.94f),
-                new Color(0.86f, 0.22f, 0.30f, 0.68f),
-                new Color(0.72f, 0.16f, 0.24f, 0.28f));
+                new Color(0.84f, 0.06f, 0.10f, 0.98f),
+                new Color(0.74f, 0.05f, 0.09f, 0.90f),
+                new Color(0.58f, 0.04f, 0.07f, 0.55f));
 
             Color logoCrimson = new Color(0.92f, 0.14f, 0.14f, 0.95f);
             Color crimsonSoft = new Color(0.92f, 0.14f, 0.14f, 0.35f);
@@ -1572,7 +2299,7 @@ public class PauseMenuUI : MonoBehaviour
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
             };
-            _sectionTitleStyle.normal.textColor = new Color(0.38f, 0.92f, 1.00f, 1f);
+            _sectionTitleStyle.normal.textColor = new Color(1.00f, 0.46f, 0.44f, 1f);
 
             _labelStyle = new GUIStyle(GUI.skin.label)
             {
@@ -1580,7 +2307,7 @@ public class PauseMenuUI : MonoBehaviour
                 alignment = TextAnchor.MiddleLeft,
                 richText = true
             };
-            _labelStyle.normal.textColor = new Color(0.90f, 0.93f, 0.98f, 1f);
+            _labelStyle.normal.textColor = new Color(0.94f, 0.91f, 0.91f, 1f);
 
             _valueLabelStyle = new GUIStyle(GUI.skin.label)
             {
@@ -1588,7 +2315,7 @@ public class PauseMenuUI : MonoBehaviour
                 fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleRight
             };
-            _valueLabelStyle.normal.textColor = new Color(1.00f, 0.72f, 0.34f, 1f);
+            _valueLabelStyle.normal.textColor = new Color(1.00f, 0.78f, 0.62f, 1f);
 
             _keyBadgeStyle = new GUIStyle(GUI.skin.box)
             {
@@ -1597,7 +2324,7 @@ public class PauseMenuUI : MonoBehaviour
                 alignment = TextAnchor.MiddleCenter
             };
             _keyBadgeStyle.normal.background = _btnNormalTex;
-            _keyBadgeStyle.normal.textColor = new Color(0.32f, 0.94f, 1.00f, 1f);
+            _keyBadgeStyle.normal.textColor = new Color(1.00f, 0.62f, 0.58f, 1f);
 
             _smallBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 12, FontStyle.Bold);
             _footerBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 13, FontStyle.Bold);
@@ -1608,16 +2335,166 @@ public class PauseMenuUI : MonoBehaviour
                 fontSize = 13,
                 alignment = TextAnchor.MiddleLeft
             };
-            _toggleStyle.normal.textColor = new Color(0.90f, 0.93f, 0.98f, 1f);
-            _toggleStyle.onNormal.textColor = new Color(0.35f, 0.94f, 1.00f, 1f);
+            _toggleStyle.normal.textColor = new Color(0.94f, 0.91f, 0.91f, 1f);
+            _toggleStyle.onNormal.textColor = new Color(1.00f, 0.54f, 0.52f, 1f);
             _toggleStyle.hover.textColor = Color.white;
-            _toggleStyle.onHover.textColor = new Color(0.65f, 0.97f, 1.00f, 1f);
+            _toggleStyle.onHover.textColor = new Color(1.00f, 0.76f, 0.74f, 1f);
 
             _settingsGroupStyle = new GUIStyle(GUI.skin.box)
             {
                 padding = new RectOffset(10, 10, 8, 8)
             };
             _settingsGroupStyle.normal.background = _settingsGroupBgTex;
+
+            _cctvHeaderStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+            _cctvHeaderStyle.normal.textColor = new Color(0.94f, 0.96f, 0.99f, 1f);
+
+            _cctvSubStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+            _cctvSubStyle.normal.textColor = new Color(0.86f, 0.74f, 0.76f, 1f);
+
+            _cctvThreatStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 10,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+            _cctvThreatStyle.normal.textColor = new Color(0.95f, 0.16f, 0.20f, 1f);
+            _cctvHeaderWidth = _cctvHeaderStyle.CalcSize(new GUIContent("REC  //  FEED SUSPENDED")).x;
+
+            _gtaHeaderStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 22,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+            _gtaHeaderStyle.normal.textColor = new Color(0.97f, 0.96f, 0.97f, 1f);
+
+            _gtaTabStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaKeyCapStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaRowLabelStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Clip
+            };
+
+            _gtaRowValueStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaRowCounterStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleRight,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaArrowBtnStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaDescTitleStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 15,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+            _gtaDescTitleStyle.normal.textColor = new Color(0.98f, 0.96f, 0.97f, 1f);
+
+            _gtaDescBodyStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 13,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.UpperLeft,
+                wordWrap = true
+            };
+            _gtaDescBodyStyle.normal.textColor = new Color(0.86f, 0.82f, 0.83f, 0.94f);
+
+            _gtaDescNoteStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.UpperLeft,
+                wordWrap = true
+            };
+            _gtaDescNoteStyle.normal.textColor = new Color(0.96f, 0.44f, 0.46f, 0.98f);
+
+            _gtaFooterCounterStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Normal,
+                alignment = TextAnchor.MiddleLeft,
+                wordWrap = false
+            };
+            _gtaFooterCounterStyle.normal.textColor = new Color(0.86f, 0.80f, 0.82f, 0.90f);
+
+            _gtaFooterActionStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
+
+            _gtaKeyBadgeRowStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                fontStyle = FontStyle.Bold,
+                alignment = TextAnchor.MiddleCenter,
+                wordWrap = false,
+                clipping = TextClipping.Overflow
+            };
         }
     }
 
@@ -1685,10 +2562,92 @@ public class PauseMenuUI : MonoBehaviour
         return tex;
     }
 
+    private static Texture2D MakeBloodGlowVignetteTex(int size)
+    {
+        Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        tex.hideFlags = HideFlags.HideAndDontSave;
+        tex.wrapMode = TextureWrapMode.Clamp;
+
+        float inv = 2f / Mathf.Max(1f, size - 1);
+        Color innerCol = new Color(0.62f, 0.05f, 0.06f, 1f);
+        Color outerCol = new Color(0.24f, 0.015f, 0.02f, 1f);
+
+        for (int y = 0; y < size; y++)
+        {
+            float ny = y * inv - 1f;
+            for (int x = 0; x < size; x++)
+            {
+                float nx = x * inv - 1f;
+                float dist = Mathf.Sqrt(nx * nx + ny * ny);
+                float t = Mathf.SmoothStep(0.18f, 1.38f, dist);
+                Color c = Color.Lerp(innerCol, outerCol, t);
+                c.a = Mathf.Lerp(0.02f, 0.42f, t);
+                tex.SetPixel(x, y, c);
+            }
+        }
+        tex.Apply();
+        return tex;
+    }
+
+    private static Texture2D MakePillToggleTex(int w, int h, bool isOn, bool isHoveredRow)
+    {
+        Texture2D tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+        tex.hideFlags = HideFlags.HideAndDontSave;
+        tex.wrapMode = TextureWrapMode.Clamp;
+        tex.filterMode = FilterMode.Bilinear;
+
+        float r = h * 0.5f;
+        float knobR = r - 3f;
+        float knobX = isOn ? (w - r) : r;
+        float knobY = r;
+
+        Color trackCol = isHoveredRow
+            ? (isOn ? new Color(0f, 0f, 0f, 0.82f) : new Color(0f, 0f, 0f, 0.28f))
+            : (isOn ? new Color(0.90f, 0.10f, 0.14f, 0.96f) : new Color(1f, 1f, 1f, 0.20f));
+        Color knobCol = isHoveredRow
+            ? (isOn ? new Color(0.94f, 0.16f, 0.20f, 1f) : Color.black)
+            : Color.white;
+
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                float px = x + 0.5f;
+                float py = y + 0.5f;
+
+                // Capsule SDF for pill track
+                float clampedX = Mathf.Clamp(px, r, w - r);
+                float trackDist = Mathf.Sqrt((px - clampedX) * (px - clampedX) + (py - r) * (py - r)) - (r - 0.5f);
+                float trackAlpha = Mathf.Clamp01(0.5f - trackDist);
+
+                // Circle SDF for knob
+                float knobDist = Mathf.Sqrt((px - knobX) * (px - knobX) + (py - knobY) * (py - knobY)) - knobR;
+                float knobAlpha = Mathf.Clamp01(0.5f - knobDist);
+
+                Color outCol = new Color(trackCol.r, trackCol.g, trackCol.b, trackCol.a * trackAlpha);
+                if (knobAlpha > 0.001f)
+                {
+                    float a = knobAlpha + outCol.a * (1f - knobAlpha);
+                    if (a > 0.0001f)
+                    {
+                        outCol.r = (knobCol.r * knobAlpha + outCol.r * outCol.a * (1f - knobAlpha)) / a;
+                        outCol.g = (knobCol.g * knobAlpha + outCol.g * outCol.a * (1f - knobAlpha)) / a;
+                        outCol.b = (knobCol.b * knobAlpha + outCol.b * outCol.a * (1f - knobAlpha)) / a;
+                    }
+                    outCol.a = a;
+                }
+                tex.SetPixel(x, y, outCol);
+            }
+        }
+        tex.Apply();
+        return tex;
+    }
+
     private void DestroyGeneratedTextures()
     {
         DestroyTex(ref _whiteTex);
         DestroyTex(ref _fallbackBackdropTex);
+        DestroyTex(ref _bloodGlowVignetteTex);
         DestroyTex(ref _leftPlatformFillTex);
         DestroyTex(ref _platformBorderTex);
         DestroyTex(ref _navHoverBarTex);
@@ -1702,6 +2661,14 @@ public class PauseMenuUI : MonoBehaviour
         DestroyTex(ref _btnPrimaryTex);
         DestroyTex(ref _btnPrimaryHoverTex);
         DestroyTex(ref _dividerTex);
+        DestroyTex(ref _settingsOverlayBgTex);
+        DestroyTex(ref _tabIdleTex);
+        DestroyTex(ref _tabActiveTex);
+        DestroyTex(ref _rowHairlineTex);
+        DestroyTex(ref _toggleOffTex);
+        DestroyTex(ref _toggleOnTex);
+        DestroyTex(ref _toggleOffHoverTex);
+        DestroyTex(ref _toggleOnHoverTex);
     }
 
     private static void DestroyTex(ref Texture2D tex)

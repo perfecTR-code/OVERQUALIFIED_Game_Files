@@ -22,6 +22,12 @@ public class FPSWeaponSocket : MonoBehaviour
     public Vector3 dualRotationOffset = Vector3.zero;
     public Vector3 dualScaleMultiplier = Vector3.one;
 
+    [Header("Canlı İnce Ayar Ofseti (F8)")]
+    [Tooltip("F8 menüsünden canlı ayarlanan ek konum ofseti (baz socket değerini bozmaz)")]
+    public Vector3 liveFinePositionOffset = Vector3.zero;
+    [Tooltip("F8 menüsünden canlı ayarlanan ek açı ofseti (baz socket değerini bozmaz)")]
+    public Vector3 liveFineRotationOffset = Vector3.zero;
+
     [System.NonSerialized]
     public bool suspendedByDualAnimation = false;
 
@@ -117,11 +123,13 @@ public class FPSWeaponSocket : MonoBehaviour
 
         if (IsFiniteVector(positionOffset))
         {
-            transform.localPosition = positionOffset;
+            Vector3 finePos = IsFiniteVector(liveFinePositionOffset) ? liveFinePositionOffset : Vector3.zero;
+            transform.localPosition = positionOffset + finePos;
         }
         if (IsFiniteVector(rotationOffset))
         {
-            transform.localEulerAngles = rotationOffset;
+            Vector3 fineRot = IsFiniteVector(liveFineRotationOffset) ? liveFineRotationOffset : Vector3.zero;
+            transform.localRotation = Quaternion.Euler(rotationOffset) * Quaternion.Euler(fineRot);
         }
         if (IsFiniteVector(scaleOffset)
             && Mathf.Abs(scaleOffset.x) > 0.0001f

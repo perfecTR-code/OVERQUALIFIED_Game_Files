@@ -511,6 +511,48 @@ public class CameraShake : MonoBehaviour
     [Tooltip("Tüfek (AK-74) taşırken kamera yürüyüş/koşu sallantısı")]
     public CameraHeadBobProfile tufekBobProfili = CameraHeadBobProfile.CreateIdealRifle();
 
+    [Header("=== WOLFENSTEIN AGIRLIKLI YURUYUS & SALINIM ===")]
+    [Tooltip("Wolfenstein tarzı ağırlıklı yana yatış, adım çöküşü, kalkış/duruş topuk koyma ve ayak sesi senkronunu aç/kapat")]
+    public bool enableWolfensteinLocomotionFeel = true;
+
+    [Tooltip("A/D yan yürüyüşte (strafe) gerçek hıza bağlı kamera yana yatma açısı (Derece; 2.0-2.5 dengeli Wolfenstein)")]
+    [Range(0f, 6f)]
+    public float wolfensteinStrafeRoll = 1.15f;
+
+    [Tooltip("Her adımda topuk yere değdiği an oluşan ağırlık çöküşü / kafa vuruşu çarpanı")]
+    [Range(0f, 2f)]
+    public float wolfensteinStepImpactWeight = 1.0f;
+
+    [Tooltip("Ani duruşta (topuk koyma) ve sert kalkışta hissedilen gövde oturma ağırlığı çarpanı")]
+    [Range(0f, 2f)]
+    public float wolfensteinStopPlantWeight = 1.0f;
+
+    [Tooltip("Blender yürüyüş/koşu kamera eğrisi aktifken eklenecek Wolfenstein prosedürel salınım oranı (hibrit uyum)")]
+    [Range(0f, 1f)]
+    public float wolfensteinHybridAnimCamScale = 0.80f;
+
+    [Tooltip("Her adımda Pistol_Fire_Fixed kamera titreşiminin çok hafif bir mikro-darbesini uygula (0 = kapalı)")]
+    [Range(0f, 1f)]
+    public float wolfensteinStepMicroTremor = 0.22f;
+
+    [Tooltip("Yürürken ve koşarken adım yükselme/düşme sıklığı çarpanı (yüksek = daha sık adım)")]
+    [Range(0.5f, 3.0f)]
+    public float wolfensteinStepCadenceMultiplier = 1.75f;
+
+    public event System.Action<bool, float> OnStrideFootstep;
+    public bool IsStrideStepDriverActive { get; private set; }
+
+    public void ResetWolfensteinFeelToDefaults()
+    {
+        enableWolfensteinLocomotionFeel = true;
+        wolfensteinStrafeRoll = 1.15f;
+        wolfensteinStepImpactWeight = 1.0f;
+        wolfensteinStopPlantWeight = 1.0f;
+        wolfensteinHybridAnimCamScale = 0.80f;
+        wolfensteinStepMicroTremor = 0.22f;
+        wolfensteinStepCadenceMultiplier = 1.75f;
+    }
+
     [HideInInspector, Tooltip("Eski yürüyüş adım frekansı (geriye dönük uyumluluk)")]
     public float walkBobSpeed = 9.5f;
 
@@ -609,9 +651,27 @@ public class CameraShake : MonoBehaviour
 
     // Kafa sallantısı durumu
     private float bobTimer = 0f;
+    private float _prevBobTimer = 0f;
+    private int _lastStepFootSign = 1;
     private float bobSprintBlend = 0f;
     private Vector3 currentBobPos = Vector3.zero;
     private Vector3 currentBobRot = Vector3.zero;
+
+    // Wolfenstein ağırlıklı yürüyüş, strafe roll ve topuk koyma yayları
+    private float _wolfStrafeRoll = 0f;
+    private float _wolfStrafeRollVel = 0f;
+    private Vector3 _wolfInertiaPos = Vector3.zero;
+    private Vector3 _wolfInertiaPosVel = Vector3.zero;
+    private Vector3 _wolfInertiaRot = Vector3.zero;
+    private Vector3 _wolfInertiaRotVel = Vector3.zero;
+    private Vector3 _prevWorldHorizVel = Vector3.zero;
+    private bool _wasPhysicallyMovingForPlant = false;
+    private float _lastPlantImpulseTime = -10f;
+    private float _wolfStepTremorTimer = -1f;
+    private float _wolfStepTremorAmp = 0f;
+    private int _wolfStepTremorFootSign = 1;
+    private Vector3 _wolfStepTremorRot = Vector3.zero;
+    private const float WolfStepTremorDuration = 0.125f;
 
     // Dinamik FOV
     private Camera targetCamera;
@@ -1123,6 +1183,15 @@ public class CameraShake : MonoBehaviour
         bobSprintBlend = 0f;
         currentBobPos = Vector3.zero;
         currentBobRot = Vector3.zero;
+        _wolfStrafeRoll = 0f;
+        _wolfStrafeRollVel = 0f;
+        _wolfInertiaPos = Vector3.zero;
+        _wolfInertiaPosVel = Vector3.zero;
+        _wolfInertiaRot = Vector3.zero;
+        _wolfInertiaRotVel = Vector3.zero;
+        _wolfStepTremorTimer = -1f;
+        _wolfStepTremorAmp = 0f;
+        _wolfStepTremorRot = Vector3.zero;
         targetRecoilRot = Vector3.zero;
         currentRecoilRot = Vector3.zero;
         targetRecoilPos = Vector3.zero;
@@ -1260,8 +1329,8 @@ public class CameraShake : MonoBehaviour
         // 5. Kameraya yerel rotasyon ve pozisyonu birleştirip uygula
         Quaternion baseRot = (cachedFPSCamera != null) ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f) : transform.localRotation;
         Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
+        Vector3 totalPosOffset = currentBobPos + _wolfInertiaPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
+        Vector3 totalRotOffset = currentBobRot + _wolfInertiaRot + _wolfStepTremorRot + new Vector3(0f, 0f, _wolfStrafeRoll) + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
         transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
@@ -1291,8 +1360,8 @@ public class CameraShake : MonoBehaviour
             ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f)
             : transform.localRotation;
         Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
-        Vector3 totalPosOffset = currentBobPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
-        Vector3 totalRotOffset = currentBobRot + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
+        Vector3 totalPosOffset = currentBobPos + _wolfInertiaPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
+        Vector3 totalRotOffset = currentBobRot + _wolfInertiaRot + _wolfStepTremorRot + new Vector3(0f, 0f, _wolfStrafeRoll) + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
 
         transform.localPosition = initialLocalPos + totalPosOffset;
         transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
@@ -1385,7 +1454,8 @@ public class CameraShake : MonoBehaviour
     }
 
     /// <summary>
-    /// Silah bazlı Lissajous eğrisi + Pitch/Roll/Yaw + Strafe yatışlı kafa sallantısı
+    /// Silah bazlı Wolfenstein tarzı ağırlıklı adım eğrisi + adım-kilitli topuk darbesi +
+    /// strafe yana yatışı + kalkış/duruş topuk koyma (boot-plant) yayları.
     /// </summary>
     private void UpdateHeadBob(float dt)
     {
@@ -1397,13 +1467,24 @@ public class CameraShake : MonoBehaviour
         float activeDamping = profile != null ? Mathf.Max(1f, profile.bobDamping) : 12f;
         bool isDead = cachedPlayer != null && cachedPlayer.IsDead;
 
-        if (!enableHeadBob || SuppressHeadBob || isDead || profile == null
-            || (enableAnimationCameraShake && animCameraShakeIntensity > 0.001f && _animCamIsLocomotionLoop))
+        if (isDead)
         {
             float offBlend = 1f - Mathf.Exp(-activeDamping * dt);
             currentBobPos = Vector3.Lerp(currentBobPos, Vector3.zero, offBlend);
             currentBobRot = Vector3.Lerp(currentBobRot, Vector3.zero, offBlend);
             bobSprintBlend = Mathf.Lerp(bobSprintBlend, 0f, 1f - Mathf.Exp(-10f * dt));
+            _wolfStrafeRoll = 0f;
+            _wolfStrafeRollVel = 0f;
+            _wolfInertiaPos = Vector3.zero;
+            _wolfInertiaPosVel = Vector3.zero;
+            _wolfInertiaRot = Vector3.zero;
+            _wolfInertiaRotVel = Vector3.zero;
+            _prevWorldHorizVel = Vector3.zero;
+            _wasPhysicallyMovingForPlant = false;
+            _wolfStepTremorTimer = -1f;
+            _wolfStepTremorAmp = 0f;
+            _wolfStepTremorRot = Vector3.zero;
+            IsStrideStepDriverActive = false;
             return;
         }
 
@@ -1424,11 +1505,23 @@ public class CameraShake : MonoBehaviour
                 ? cachedMoveController.IsGrounded
                 : (cachedRigidbody == null || Mathf.Abs(cachedRigidbody.linearVelocity.y) < 1.0f));
 
+        Vector3 worldHoriz = Vector3.zero;
+        Vector3 planarRight = cachedFPSCamera != null
+            ? cachedFPSCamera.PlanarRight
+            : (cachedPlayer != null ? cachedPlayer.transform.right : transform.right);
+        Vector3 planarFwd = cachedFPSCamera != null
+            ? cachedFPSCamera.PlanarForward
+            : (cachedPlayer != null ? cachedPlayer.transform.forward : transform.forward);
+        Vector2 localHorizVel = Vector2.zero;
         float horizSpeed = 0f;
         if (cachedRigidbody != null)
         {
-            horizSpeed = new Vector2(cachedRigidbody.linearVelocity.x, cachedRigidbody.linearVelocity.z).magnitude;
+            worldHoriz = new Vector3(cachedRigidbody.linearVelocity.x, 0f, cachedRigidbody.linearVelocity.z);
+            horizSpeed = worldHoriz.magnitude;
+            localHorizVel.x = Vector3.Dot(worldHoriz, planarRight);
+            localHorizVel.y = Vector3.Dot(worldHoriz, planarFwd);
         }
+
         float walkRef = cachedMoveController != null ? Mathf.Max(1f, cachedMoveController.charspeed) : 10f;
         bool isPhysicallyMoving = cachedRigidbody != null ? (horizSpeed > 0.35f) : hasInput;
         bool isBobbing = isGrounded && isPhysicallyMoving;
@@ -1439,39 +1532,242 @@ public class CameraShake : MonoBehaviour
             : ((Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
                && (cachedPlayer == null || cachedPlayer.IsSprintAllowed)));
 
+        // --- A. WOLFENSTEIN STRAFE YATISI & KALKIS/DURUS TOPUK KOYMA ---
+        float cadenceScale = enableWolfensteinLocomotionFeel
+            ? Mathf.Clamp(wolfensteinStepCadenceMultiplier, 0.5f, 3.0f)
+            : 1f;
+        if (enableWolfensteinLocomotionFeel && !SuppressHeadBob)
+        {
+            // 1. Gercek yanal hiza bagli yumusak kamera yatisi (A/D strafe roll)
+            float latNorm = Mathf.Clamp(localHorizVel.x / Mathf.Max(2f, walkRef), -1.25f, 1.25f);
+            float effectiveStrafeRoll = wolfensteinStrafeRoll + (profile != null ? profile.strafeRoll : 0f);
+            float targetRoll = -latNorm * effectiveStrafeRoll * (isGrounded ? 1f : 0.45f);
+
+            const float rollK = 145f;
+            const float rollC = 21f;
+            float rollRem = Mathf.Min(dt, 0.05f);
+            while (rollRem > 0.00001f)
+            {
+                float s = Mathf.Min(rollRem, 0.01f);
+                _wolfStrafeRollVel += ((targetRoll - _wolfStrafeRoll) * rollK - _wolfStrafeRollVel * rollC) * s;
+                _wolfStrafeRoll += _wolfStrafeRollVel * s;
+                rollRem -= s;
+            }
+            _wolfStrafeRoll = Mathf.Clamp(_wolfStrafeRoll, -6.5f, 6.5f);
+
+            // 2. Kalkis egimi & ani durus topuk koyma (dunya uzayinda ivme — hizli fare donusu sahte darbe uretmez)
+            Vector3 worldAccel = (worldHoriz - _prevWorldHorizVel) / Mathf.Max(0.004f, dt);
+            float prevSpeed = _prevWorldHorizVel.magnitude;
+            bool stoppedHard = isGrounded
+                               && prevSpeed > 2.6f
+                               && ((_wasPhysicallyMovingForPlant && !isPhysicallyMoving)
+                                   || ((prevSpeed - horizSpeed > 1.0f)
+                                       && worldAccel.sqrMagnitude > 35f * 35f
+                                       && Vector3.Dot(worldAccel, _prevWorldHorizVel) < -0.5f * prevSpeed * 35f));
+
+            if (stoppedHard && wolfensteinStopPlantWeight > 0.001f && Time.time - _lastPlantImpulseTime > 0.14f)
+            {
+                _lastPlantImpulseTime = Time.time;
+                float plantStr = Mathf.Clamp01(prevSpeed / Mathf.Max(4f, walkRef * 1.45f)) * wolfensteinStopPlantWeight;
+                Vector3 stopDirWorld = _prevWorldHorizVel / Mathf.Max(0.001f, prevSpeed);
+                Vector2 stopDir = new Vector2(Vector3.Dot(stopDirWorld, planarRight), Vector3.Dot(stopDirWorld, planarFwd));
+                _wolfInertiaPosVel.y -= 0.78f * plantStr;
+                _wolfInertiaPosVel.x += stopDir.x * 0.12f * plantStr;
+                _wolfInertiaPosVel.z += stopDir.y * 0.18f * plantStr;
+                _wolfInertiaRotVel.x += (5.5f + stopDir.y * 12.5f) * plantStr;
+                _wolfInertiaRotVel.z -= stopDir.x * 4.5f * plantStr;
+            }
+
+            float fwdLean = isGrounded ? Mathf.Clamp(localHorizVel.y / Mathf.Max(4f, walkRef * 1.8f), -0.6f, 1.0f) : 0f;
+            Vector3 targetInertiaPos = Vector3.zero;
+            Vector3 targetInertiaRot = new Vector3(fwdLean * 0.35f * wolfensteinStopPlantWeight, 0f, 0f);
+
+            float springCadence = Mathf.Lerp(1f, cadenceScale, 0.55f);
+            float inertK = 140f * springCadence;
+            float inertC = 19.5f * Mathf.Sqrt(springCadence);
+            float inRem = Mathf.Min(dt, 0.05f);
+            while (inRem > 0.00001f)
+            {
+                float s = Mathf.Min(inRem, 0.01f);
+                _wolfInertiaPosVel += ((targetInertiaPos - _wolfInertiaPos) * inertK - _wolfInertiaPosVel * inertC) * s;
+                _wolfInertiaPos += _wolfInertiaPosVel * s;
+                _wolfInertiaRotVel += ((targetInertiaRot - _wolfInertiaRot) * inertK - _wolfInertiaRotVel * inertC) * s;
+                _wolfInertiaRot += _wolfInertiaRotVel * s;
+                inRem -= s;
+            }
+
+            _wolfInertiaPos.x = Mathf.Clamp(_wolfInertiaPos.x, -0.055f, 0.055f);
+            _wolfInertiaPos.y = Mathf.Clamp(_wolfInertiaPos.y, -0.11f, 0.055f);
+            _wolfInertiaPos.z = Mathf.Clamp(_wolfInertiaPos.z, -0.06f, 0.06f);
+            _wolfInertiaRot.x = Mathf.Clamp(_wolfInertiaRot.x, -4.0f, 5.5f);
+            _wolfInertiaRot.y = Mathf.Clamp(_wolfInertiaRot.y, -2.5f, 2.5f);
+            _wolfInertiaRot.z = Mathf.Clamp(_wolfInertiaRot.z, -2.8f, 2.8f);
+        }
+        else
+        {
+            float decay = 1f - Mathf.Exp(-14f * dt);
+            _wolfStrafeRoll = Mathf.Lerp(_wolfStrafeRoll, 0f, decay);
+            _wolfStrafeRollVel = 0f;
+            _wolfInertiaPos = Vector3.Lerp(_wolfInertiaPos, Vector3.zero, decay);
+            _wolfInertiaPosVel = Vector3.zero;
+            _wolfInertiaRot = Vector3.Lerp(_wolfInertiaRot, Vector3.zero, decay);
+            _wolfInertiaRotVel = Vector3.zero;
+            _wolfStepTremorTimer = -1f;
+            _wolfStepTremorAmp = 0f;
+            _wolfStepTremorRot = Vector3.Lerp(_wolfStepTremorRot, Vector3.zero, decay);
+        }
+
+        _prevWorldHorizVel = worldHoriz;
+        _wasPhysicallyMovingForPlant = isPhysicallyMoving;
+
+        // --- B. HIBRIT WOLFENSTEIN ADIM SALINIMI & ADIM-KILITLI AYAK SESI ---
+        bool animCamLoopActive = enableAnimationCameraShake && animCameraShakeIntensity > 0.001f && _animCamIsLocomotionLoop;
+        float hybridScale = animCamLoopActive
+            ? (enableWolfensteinLocomotionFeel ? Mathf.Clamp01(wolfensteinHybridAnimCamScale) : 0f)
+            : 1f;
+
+        if (!enableHeadBob || SuppressHeadBob || profile == null)
+        {
+            float offBlend = 1f - Mathf.Exp(-activeDamping * dt);
+            currentBobPos = Vector3.Lerp(currentBobPos, Vector3.zero, offBlend);
+            currentBobRot = Vector3.Lerp(currentBobRot, Vector3.zero, offBlend);
+            bobSprintBlend = Mathf.Lerp(bobSprintBlend, 0f, 1f - Mathf.Exp(-10f * dt));
+            _wolfStepTremorTimer = -1f;
+            _wolfStepTremorAmp = 0f;
+            _wolfStepTremorRot = Vector3.zero;
+            IsStrideStepDriverActive = false;
+            return;
+        }
+
         bobSprintBlend = Mathf.Lerp(bobSprintBlend, isSprinting ? 1f : 0f, 1f - Mathf.Exp(-10f * dt));
 
         float tempo = cachedMoveController != null ? Mathf.Clamp(cachedMoveController.LocomotionTempoScale, 0.45f, 1.15f) : 1f;
-        float activeFreq = Mathf.Lerp(profile.walkFrequency, profile.sprintFrequency, bobSprintBlend) * tempo;
+        float activeFreq = Mathf.Lerp(profile.walkFrequency, profile.sprintFrequency, bobSprintBlend) * tempo * cadenceScale;
         float activePosX = Mathf.Lerp(profile.walkPosX, profile.sprintPosX, bobSprintBlend);
         float activePosY = Mathf.Lerp(profile.walkPosY, profile.sprintPosY, bobSprintBlend);
         float activeRoll = Mathf.Lerp(profile.walkRoll, profile.sprintRoll, bobSprintBlend);
         float activePitch = Mathf.Lerp(profile.walkPitch, profile.sprintPitch, bobSprintBlend);
         float activeYaw = Mathf.Lerp(0f, profile.sprintYaw, bobSprintBlend);
-        float mult = profile.overallMultiplier;
+        float mult = profile.overallMultiplier * hybridScale;
 
         Vector3 targetBobPos = Vector3.zero;
         Vector3 targetBobRot = Vector3.zero;
+        bool strideDriven = enableWolfensteinLocomotionFeel && isBobbing;
+        IsStrideStepDriverActive = strideDriven;
 
         if (isBobbing)
         {
+            _prevBobTimer = bobTimer;
             bobTimer = (bobTimer + dt * activeFreq) % (4f * Mathf.PI);
+
+            // Topuk yere degis anini (PI = sol ayak, 3*PI = sag ayak) tam yakala
+            bool crossedLeft = (_prevBobTimer < Mathf.PI && bobTimer >= Mathf.PI);
+            bool crossedRight = (_prevBobTimer < 3f * Mathf.PI && bobTimer >= 3f * Mathf.PI);
+            if (enableWolfensteinLocomotionFeel && (crossedLeft || crossedRight))
+            {
+                _lastStepFootSign = crossedLeft ? -1 : 1;
+                float stepWeight = wolfensteinStepImpactWeight * speedFactor;
+                if (stepWeight > 0.001f)
+                {
+                    _wolfInertiaPosVel.y -= (isSprinting ? 0.82f : 0.46f) * stepWeight;
+                    _wolfInertiaRotVel.x += (isSprinting ? 18.0f : 9.5f) * stepWeight;
+                    _wolfInertiaRotVel.z += _lastStepFootSign * (isSprinting ? 4.8f : 2.5f) * stepWeight;
+                }
+                if (wolfensteinStepMicroTremor > 0.001f && !PlayerSlideController.IsSlidingActive)
+                {
+                    _wolfStepTremorTimer = 0f;
+                    _wolfStepTremorFootSign = _lastStepFootSign;
+                    _wolfStepTremorAmp = wolfensteinStepMicroTremor * (isSprinting ? 0.90f : 0.55f) * speedFactor;
+                }
+                OnStrideFootstep?.Invoke(isSprinting, speedFactor);
+            }
+
             float halfSin = Mathf.Sin(bobTimer * 0.5f);
             float fullCos = Mathf.Cos(bobTimer);
 
-            targetBobPos.x = halfSin * activePosX * speedFactor * mult;
-            targetBobPos.y = (fullCos - 1f) * 0.5f * activePosY * speedFactor * mult;
+            // Asimetrik Wolfenstein agirlikli adim egrisi (ustte yumusak suzulme, dipte tok basma)
+            float rawDrop = (1f - fullCos) * 0.5f;
+            float shapedDrop = enableWolfensteinLocomotionFeel ? Mathf.Pow(rawDrop, 1.38f) : rawDrop;
 
-            targetBobRot.x = (1f - fullCos) * 0.5f * activePitch * speedFactor * mult;
-            targetBobRot.y = halfSin * activeYaw * speedFactor * mult;
-            targetBobRot.z = -halfSin * activeRoll * speedFactor * mult;
+            if (enableWolfensteinLocomotionFeel)
+            {
+                float vertHybrid = (animCamLoopActive && wolfensteinHybridAnimCamScale > 0.05f)
+                    ? Mathf.Max(hybridScale, 0.72f)
+                    : hybridScale;
+                float vertImpactScale = Mathf.Clamp(0.5f + 0.5f * wolfensteinStepImpactWeight, 0.4f, 1.8f);
+                float vertMult = profile.overallMultiplier * vertHybrid * vertImpactScale;
+                float centeredWave = shapedDrop - 0.28f;
+
+                targetBobPos.x = halfSin * activePosX * speedFactor * vertMult * Mathf.Lerp(1.85f, 2.35f, bobSprintBlend);
+                targetBobPos.y = -centeredWave * activePosY * speedFactor * vertMult * Mathf.Lerp(1.65f, 1.85f, bobSprintBlend);
+
+                float subtleVerticalPitchPlay = -Mathf.Sin(bobTimer) * Mathf.Lerp(0.10f, 0.20f, bobSprintBlend) * speedFactor * vertHybrid * vertImpactScale;
+                targetBobRot.x = centeredWave * activePitch * speedFactor * vertMult * Mathf.Lerp(1.55f, 1.75f, bobSprintBlend) + subtleVerticalPitchPlay;
+                float strideYaw = Mathf.Lerp(0.32f, Mathf.Max(activeYaw, 0.85f), bobSprintBlend);
+                targetBobRot.y = halfSin * strideYaw * speedFactor * vertMult;
+                targetBobRot.z = -halfSin * activeRoll * speedFactor * mult * 0.70f;
+            }
+            else
+            {
+                targetBobPos.x = halfSin * activePosX * speedFactor * mult;
+                targetBobPos.y = -shapedDrop * activePosY * speedFactor * mult;
+                targetBobRot.x = shapedDrop * activePitch * speedFactor * mult;
+                targetBobRot.y = halfSin * activeYaw * speedFactor * mult;
+                targetBobRot.z = -halfSin * activeRoll * speedFactor * mult;
+            }
         }
         else if (currentBobPos.sqrMagnitude < 0.000001f && currentBobRot.sqrMagnitude < 0.0001f)
         {
             bobTimer = 0f;
+            _prevBobTimer = 0f;
         }
 
-        float blend = 1f - Mathf.Exp(-activeDamping * dt);
+        if (!enableWolfensteinLocomotionFeel || SuppressHeadBob || PlayerSlideController.IsSlidingActive || wolfensteinStepMicroTremor <= 0.001f)
+        {
+            _wolfStepTremorTimer = -1f;
+            _wolfStepTremorAmp = 0f;
+            _wolfStepTremorRot = Vector3.zero;
+        }
+        else if (_wolfStepTremorTimer >= 0f)
+        {
+            _wolfStepTremorTimer += dt;
+            if (_wolfStepTremorTimer >= WolfStepTremorDuration)
+            {
+                _wolfStepTremorTimer = -1f;
+                _wolfStepTremorAmp = 0f;
+                _wolfStepTremorRot = Vector3.zero;
+            }
+            else
+            {
+                Vector3 rawTremor;
+                if (AnimatedCameraCurveDatabase.TryEvaluate("Pistol_Fire_Fixed", _wolfStepTremorTimer, out Vector3 fireEuler))
+                {
+                    rawTremor = new Vector3(
+                        fireEuler.x * _wolfStepTremorAmp,
+                        fireEuler.y * _wolfStepTremorAmp * _wolfStepTremorFootSign,
+                        fireEuler.z * _wolfStepTremorAmp * 0.60f * _wolfStepTremorFootSign);
+                }
+                else
+                {
+                    float env = Mathf.Exp(-24f * _wolfStepTremorTimer);
+                    float wave = Mathf.Sin(_wolfStepTremorTimer * 188f) * env;
+                    rawTremor = new Vector3(
+                        -0.75f * wave * _wolfStepTremorAmp,
+                        0.06f * wave * _wolfStepTremorAmp * _wolfStepTremorFootSign,
+                        0.24f * wave * _wolfStepTremorAmp * _wolfStepTremorFootSign);
+                }
+
+                _wolfStepTremorRot = new Vector3(
+                    Mathf.Clamp(rawTremor.x, -0.8f, 0.8f),
+                    Mathf.Clamp(rawTremor.y, -0.35f, 0.35f),
+                    Mathf.Clamp(rawTremor.z, -0.45f, 0.45f));
+            }
+        }
+
+        float effectiveDamping = (enableWolfensteinLocomotionFeel && isBobbing)
+            ? Mathf.Max(activeDamping * cadenceScale, 26f)
+            : activeDamping;
+        float blend = 1f - Mathf.Exp(-effectiveDamping * dt);
         currentBobPos = Vector3.Lerp(currentBobPos, targetBobPos, blend);
         currentBobRot = Vector3.Lerp(currentBobRot, targetBobRot, blend);
     }

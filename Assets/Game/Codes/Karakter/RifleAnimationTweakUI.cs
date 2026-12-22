@@ -61,6 +61,10 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public float pistolEquipFadeOutDuration = 0.16f;
         public float pistolFireCooldown = 0.15f;
         public float pistolReloadDuration = 2.08f;
+        public float leftTwoHandPistolReloadAnimSpeed = 0.35f;
+        public float leftTwoHandPistolReloadDuration = 1.88f;
+        public bool hasPhysicalMagDropSetting = false;
+        public bool dropPhysicalMagazine = true;
         public bool hasPistolTremorSettings = false;
         public bool pistolTremorEnabled = true;
         public float pistolFireTremorIntensity = 1.15f;
@@ -126,10 +130,17 @@ public class RifleAnimationTweakUI : MonoBehaviour
         public WeaponAnimationSystem.WeaponTransitionConfig dualPistolTransitions = new WeaponAnimationSystem.WeaponTransitionConfig();
         public WeaponAnimationSystem.WeaponTransitionConfig dualShotgunTransitions = new WeaponAnimationSystem.WeaponTransitionConfig();
         public WeaponAnimationSystem.WeaponTransitionConfig dualRifleTransitions = new WeaponAnimationSystem.WeaponTransitionConfig();
+
+        // Sol Tabanca (Dual_Pistol) F8 canlı el hizası ofsetleri
+        public bool hasLeftPistolSocketFineOffset = false;
+        public Vector3 leftPistolSocketFinePos = Vector3.zero;
+        public Vector3 leftPistolSocketFineRot = Vector3.zero;
     }
 
     private Player1 _player;
     private WeaponAnimationSystem _animSys;
+    private Vector3 _leftPistolFinePos = Vector3.zero;
+    private Vector3 _leftPistolFineRot = Vector3.zero;
 
     private bool _showMenu = false;
     private int _selectedWeaponTab = 0; // 0: AK-74, 1: Pompali, 2: Tabanca, 3: Cift Silah
@@ -214,6 +225,40 @@ public class RifleAnimationTweakUI : MonoBehaviour
             mag = _player.Dual_Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
         }
         return (mag != null && mag.isPistol) ? mag : null;
+    }
+
+    private void ApplyPhysicalMagDropToPistols(bool enabled)
+    {
+        CacheReferences();
+        if (_player == null) return;
+        if (_player.Pistol != null)
+        {
+            var mag = _player.Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (mag != null && mag.isPistol) mag.dropPhysicalMagazine = enabled;
+        }
+        if (_player.Dual_Pistol != null)
+        {
+            var mag = _player.Dual_Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
+            if (mag != null && mag.isPistol) mag.dropPhysicalMagazine = enabled;
+        }
+    }
+
+    private static bool IsFiniteVec3(Vector3 v)
+    {
+        return !float.IsNaN(v.x) && !float.IsInfinity(v.x)
+            && !float.IsNaN(v.y) && !float.IsInfinity(v.y)
+            && !float.IsNaN(v.z) && !float.IsInfinity(v.z);
+    }
+
+    public void ReapplySavedLeftPistolFineOffset()
+    {
+        CacheReferences();
+        if (_player == null || _player.Dual_Pistol == null) return;
+        FPSWeaponSocket sock = _player.Dual_Pistol.GetComponent<FPSWeaponSocket>();
+        if (sock == null) return;
+        sock.liveFinePositionOffset = _leftPistolFinePos;
+        sock.liveFineRotationOffset = _leftPistolFineRot;
+        sock.ApplyOffsets();
     }
 
     private void ApplyRifleMagazineSpeed(float speed)
@@ -325,6 +370,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.pistolRunTransitionDuration = twoHandPistolTr.runTransition;
             data.pistolFireAnimSpeed = _animSys.pistolAnimSpeed;
             data.pistolReloadAnimSpeed = _animSys.pistolReloadAnimSpeed;
+            data.leftTwoHandPistolReloadAnimSpeed = _animSys.leftTwoHandPistolReloadAnimSpeed;
             data.pistolEquipAnimSpeed = _animSys.pistolEquipAnimSpeed;
             data.pistolUnequipAnimSpeed = _animSys.pistolUnequipAnimSpeed;
             data.pistolEquipFadeOutDuration = twoHandPistolTr.equipFadeOut;
@@ -392,6 +438,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.shotgunFireCooldown = _player.Fire_Cooldown_Shotgun;
             data.pistolFireCooldown = _player.Fire_Cooldown_Pistol;
             data.pistolReloadDuration = _player.Pistol_Reload_Duration;
+            data.leftTwoHandPistolReloadDuration = _player.Left_TwoHand_Pistol_Reload_Duration;
 
             data.hasDualSettings = true;
             data.dualPistolFireCooldown = _player.Dual_Fire_Cooldown_Pistol;
@@ -406,6 +453,12 @@ public class RifleAnimationTweakUI : MonoBehaviour
         {
             data.rifleMagazineAnimSpeed = rifleMag.animationSpeed;
         }
+        var pistolMag = GetPistolMagazineReload();
+        if (pistolMag != null)
+        {
+            data.hasPhysicalMagDropSetting = true;
+            data.dropPhysicalMagazine = pistolMag.dropPhysicalMagazine;
+        }
         WeaponSwaySystem sway = WeaponSwaySystem.Instance != null ? WeaponSwaySystem.Instance : FindFirstObjectByType<WeaponSwaySystem>();
         if (sway != null)
         {
@@ -414,6 +467,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
             data.pistolFireTremorIntensity = sway.pistolFireTremorIntensity;
             data.pistolFireTremorFrequency = sway.pistolFireTremorFrequency;
         }
+        data.hasLeftPistolSocketFineOffset = true;
+        data.leftPistolSocketFinePos = _leftPistolFinePos;
+        data.leftPistolSocketFineRot = _leftPistolFineRot;
         return JsonUtility.ToJson(data);
     }
 
@@ -553,6 +609,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.pistolRunTransitionDuration > 0.001f) _animSys.pistolRunTransitionDuration = data.pistolRunTransitionDuration;
             if (data.pistolFireAnimSpeed > 0.01f) _animSys.pistolAnimSpeed = data.pistolFireAnimSpeed;
             if (data.pistolReloadAnimSpeed > 0.01f) _animSys.pistolReloadAnimSpeed = data.pistolReloadAnimSpeed;
+            if (data.leftTwoHandPistolReloadAnimSpeed > 0.01f) _animSys.leftTwoHandPistolReloadAnimSpeed = data.leftTwoHandPistolReloadAnimSpeed;
             if (data.pistolEquipAnimSpeed > 0.01f) _animSys.pistolEquipAnimSpeed = data.pistolEquipAnimSpeed;
             if (data.pistolUnequipAnimSpeed > 0.01f) _animSys.pistolUnequipAnimSpeed = data.pistolUnequipAnimSpeed;
             if (data.pistolEquipFadeOutDuration > 0.01f) _animSys.pistolEquipFadeOutDuration = Mathf.Clamp(data.pistolEquipFadeOutDuration, 0.04f, 0.40f);
@@ -573,6 +630,25 @@ public class RifleAnimationTweakUI : MonoBehaviour
         {
             if (data.pistolFireCooldown > 0.01f) _player.Fire_Cooldown_Pistol = data.pistolFireCooldown;
             if (data.pistolReloadDuration > 0.05f) _player.Pistol_Reload_Duration = data.pistolReloadDuration;
+            if (data.leftTwoHandPistolReloadDuration > 0.05f) _player.Left_TwoHand_Pistol_Reload_Duration = data.leftTwoHandPistolReloadDuration;
+        }
+        if (data.hasPhysicalMagDropSetting)
+        {
+            ApplyPhysicalMagDropToPistols(data.dropPhysicalMagazine);
+        }
+        if (data.hasLeftPistolSocketFineOffset)
+        {
+            Vector3 p = IsFiniteVec3(data.leftPistolSocketFinePos) ? data.leftPistolSocketFinePos : Vector3.zero;
+            Vector3 r = IsFiniteVec3(data.leftPistolSocketFineRot) ? data.leftPistolSocketFineRot : Vector3.zero;
+            _leftPistolFinePos = new Vector3(
+                Mathf.Clamp(p.x, -0.5f, 0.5f),
+                Mathf.Clamp(p.y, -0.5f, 0.5f),
+                Mathf.Clamp(p.z, -0.5f, 0.5f));
+            _leftPistolFineRot = new Vector3(
+                Mathf.Clamp(r.x, -180f, 180f),
+                Mathf.Clamp(r.y, -180f, 180f),
+                Mathf.Clamp(r.z, -180f, 180f));
+            ReapplySavedLeftPistolFineOffset();
         }
         if (data.hasPistolTremorSettings)
         {
@@ -609,6 +685,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.dualPistolRunPhaseBlendDuration > 0.001f) dp.runPhaseBlendDuration = data.dualPistolRunPhaseBlendDuration;
             if (data.dualPistolFireAnimSpeed > 0.01f) dp.fireAnimSpeed = data.dualPistolFireAnimSpeed;
             if (data.dualPistolReloadAnimSpeed > 0.01f) dp.reloadAnimSpeed = data.dualPistolReloadAnimSpeed;
+            if (data.leftTwoHandPistolReloadAnimSpeed > 0.01f) _animSys.leftTwoHandPistolReloadAnimSpeed = data.leftTwoHandPistolReloadAnimSpeed;
             if (data.hasDualPistolReloadHold) dp.reloadBottomHoldDuration = Mathf.Clamp(data.dualPistolReloadHoldDuration, 0f, 2.50f);
             if (data.dualPistolEquipAnimSpeed > 0.01f) dp.equipAnimSpeed = data.dualPistolEquipAnimSpeed;
             if (data.dualPistolUnequipAnimSpeed > 0.01f) dp.unequipAnimSpeed = data.dualPistolUnequipAnimSpeed;
@@ -653,8 +730,27 @@ public class RifleAnimationTweakUI : MonoBehaviour
             if (data.dualShotgunFireCooldown > 0.01f) _player.Dual_Fire_Cooldown_Shotgun = data.dualShotgunFireCooldown;
             if (data.dualRifleFireCooldown > 0.01f) _player.Dual_Fire_Cooldown_Rifle = data.dualRifleFireCooldown;
             if (data.dualPistolReloadDuration > 0.05f) _player.Dual_Reload_Duration_Pistol = data.dualPistolReloadDuration;
+            if (data.leftTwoHandPistolReloadDuration > 0.05f) _player.Left_TwoHand_Pistol_Reload_Duration = data.leftTwoHandPistolReloadDuration;
             if (data.dualShotgunReloadDuration > 0.05f) _player.Dual_Reload_Duration_Shotgun = data.dualShotgunReloadDuration;
             if (data.dualRifleReloadDuration > 0.05f) _player.Dual_Reload_Duration_Rifle = data.dualRifleReloadDuration;
+        }
+        if (data.hasPhysicalMagDropSetting)
+        {
+            ApplyPhysicalMagDropToPistols(data.dropPhysicalMagazine);
+        }
+        if (data.hasLeftPistolSocketFineOffset)
+        {
+            Vector3 p = IsFiniteVec3(data.leftPistolSocketFinePos) ? data.leftPistolSocketFinePos : Vector3.zero;
+            Vector3 r = IsFiniteVec3(data.leftPistolSocketFineRot) ? data.leftPistolSocketFineRot : Vector3.zero;
+            _leftPistolFinePos = new Vector3(
+                Mathf.Clamp(p.x, -0.5f, 0.5f),
+                Mathf.Clamp(p.y, -0.5f, 0.5f),
+                Mathf.Clamp(p.z, -0.5f, 0.5f));
+            _leftPistolFineRot = new Vector3(
+                Mathf.Clamp(r.x, -180f, 180f),
+                Mathf.Clamp(r.y, -180f, 180f),
+                Mathf.Clamp(r.z, -180f, 180f));
+            ReapplySavedLeftPistolFineOffset();
         }
     }
 
@@ -739,6 +835,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             _animSys.pistolRunTransitionDuration = 0.12f;
             _animSys.pistolAnimSpeed = 1.0f;
             _animSys.pistolReloadAnimSpeed = 0.28f;
+            _animSys.leftTwoHandPistolReloadAnimSpeed = 0.35f;
             _animSys.pistolEquipAnimSpeed = 1.0f;
             _animSys.pistolUnequipAnimSpeed = 1.0f;
             _animSys.pistolEquipFadeOutDuration = 0.16f;
@@ -747,7 +844,9 @@ public class RifleAnimationTweakUI : MonoBehaviour
         {
             _player.Fire_Cooldown_Pistol = 0.15f;
             _player.Pistol_Reload_Duration = 2.08f;
+            _player.Left_TwoHand_Pistol_Reload_Duration = 1.88f;
         }
+        ApplyPhysicalMagDropToPistols(true);
         WeaponSwaySystem sway = WeaponSwaySystem.Instance != null ? WeaponSwaySystem.Instance : FindFirstObjectByType<WeaponSwaySystem>();
         if (sway != null)
         {
@@ -772,6 +871,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
 
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(1), 1.0f);
             _animSys.GetDualWeaponSpeeds(1).reloadBottomHoldDuration = 0.55f;
+            _animSys.leftTwoHandPistolReloadAnimSpeed = 0.35f;
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(2), 1.0f);
             ResetDualConfig(_animSys.GetDualWeaponSpeeds(3), 0.65f);
         }
@@ -781,9 +881,13 @@ public class RifleAnimationTweakUI : MonoBehaviour
             _player.Dual_Fire_Cooldown_Shotgun = 1.5f;
             _player.Dual_Fire_Cooldown_Rifle = 0.065f;
             _player.Dual_Reload_Duration_Pistol = 1.8f;
+            _player.Left_TwoHand_Pistol_Reload_Duration = 1.88f;
             _player.Dual_Reload_Duration_Shotgun = 1.6f;
             _player.Dual_Reload_Duration_Rifle = 1.6f;
         }
+        _leftPistolFinePos = Vector3.zero;
+        _leftPistolFineRot = Vector3.zero;
+        ReapplySavedLeftPistolFineOffset();
     }
 
     private static void ResetDualConfig(WeaponAnimationSystem.DualWieldWeaponSpeedConfig cfg, float fireSpeed)
@@ -1266,6 +1370,17 @@ public class RifleAnimationTweakUI : MonoBehaviour
             }
         }
 
+        var pistolMagUi = GetPistolMagazineReload();
+        if (pistolMagUi != null)
+        {
+            bool prevDrop = pistolMagUi.dropPhysicalMagazine;
+            bool nextDrop = GUILayout.Toggle(prevDrop, " Fiziksel Şarjör Düşürme (Rigidbody)");
+            if (nextDrop != prevDrop)
+            {
+                ApplyPhysicalMagDropToPistols(nextDrop);
+            }
+        }
+
         float equipDur = _animSys.GetPistolEquipClipLength() / Mathf.Max(0.05f, _animSys.pistolEquipAnimSpeed);
         DrawSlider($"Silah Çekme (Equip) [{equipDur:F2}s]", ref _animSys.pistolEquipAnimSpeed, 0.10f, 3.00f, "F2", "x");
 
@@ -1480,7 +1595,63 @@ public class RifleAnimationTweakUI : MonoBehaviour
             }
         }
 
-        GUILayout.Label("<size=11><i>Reload hız/süreleri artık 2 elli silah sekmelerinden (Tabanca / Pompalı / AK-74) alınır.</i></size>");
+        if (gunId == 1)
+        {
+            float leftClipLen = _animSys.GetLeftTwoHandPistolReloadClipLength();
+            float prevLeftSpd = _animSys.leftTwoHandPistolReloadAnimSpeed;
+            float computedLeftDur = leftClipLen / Mathf.Max(0.05f, _animSys.leftTwoHandPistolReloadAnimSpeed);
+            DrawSlider($"Sol El 2H Reload Hızı [{computedLeftDur:F2}s]", ref _animSys.leftTwoHandPistolReloadAnimSpeed, 0.17f, 2.63f, "F2", "x");
+            bool leftSpdChanged = !Mathf.Approximately(prevLeftSpd, _animSys.leftTwoHandPistolReloadAnimSpeed);
+            if (leftSpdChanged && _player != null)
+            {
+                _player.Left_TwoHand_Pistol_Reload_Duration = Mathf.Clamp(leftClipLen / Mathf.Max(0.05f, _animSys.leftTwoHandPistolReloadAnimSpeed), 0.25f, 4.00f);
+            }
+            if (_player != null)
+            {
+                float prevLeftDur = _player.Left_TwoHand_Pistol_Reload_Duration;
+                DrawSlider("Sol El 2H Reload Süre Kilidi (Sn)", ref _player.Left_TwoHand_Pistol_Reload_Duration, 0.25f, 4.00f, "F2", "s");
+                if (!leftSpdChanged && !Mathf.Approximately(prevLeftDur, _player.Left_TwoHand_Pistol_Reload_Duration))
+                {
+                    _animSys.leftTwoHandPistolReloadAnimSpeed = Mathf.Clamp(leftClipLen / Mathf.Max(0.05f, _player.Left_TwoHand_Pistol_Reload_Duration), 0.17f, 2.63f);
+                }
+            }
+            var pistolMagDualUi = GetPistolMagazineReload();
+            if (pistolMagDualUi != null)
+            {
+                bool prevDropDual = pistolMagDualUi.dropPhysicalMagazine;
+                bool nextDropDual = GUILayout.Toggle(prevDropDual, " Fiziksel Şarjör Düşürme (Rigidbody)");
+                if (nextDropDual != prevDropDual)
+                {
+                    ApplyPhysicalMagDropToPistols(nextDropDual);
+                }
+            }
+
+            GUILayout.Space(6);
+            GUILayout.Label("<b>--- 🔧 SOL TABANCA (Dual_Pistol) EL HİZASI ---</b>");
+            Vector3 prevFinePos = _leftPistolFinePos;
+            Vector3 prevFineRot = _leftPistolFineRot;
+            DrawSlider("Konum X", ref _leftPistolFinePos.x, -0.25f, 0.25f, "F4", " m");
+            DrawSlider("Konum Y", ref _leftPistolFinePos.y, -0.25f, 0.25f, "F4", " m");
+            DrawSlider("Konum Z", ref _leftPistolFinePos.z, -0.25f, 0.25f, "F4", " m");
+            DrawSlider("Açı Pitch (X)", ref _leftPistolFineRot.x, -180f, 180f, "F1", "°");
+            DrawSlider("Açı Yaw (Y)", ref _leftPistolFineRot.y, -180f, 180f, "F1", "°");
+            DrawSlider("Açı Roll (Z)", ref _leftPistolFineRot.z, -180f, 180f, "F1", "°");
+            if (prevFinePos != _leftPistolFinePos || prevFineRot != _leftPistolFineRot)
+            {
+                _player?.EnsureDualWeaponModels();
+                ReapplySavedLeftPistolFineOffset();
+            }
+            if (GUILayout.Button("↺ Hizayı Sıfırla", GUILayout.Height(22)))
+            {
+                _leftPistolFinePos = Vector3.zero;
+                _leftPistolFineRot = Vector3.zero;
+                ReapplySavedLeftPistolFineOffset();
+            }
+        }
+        else
+        {
+            GUILayout.Label("<size=11><i>Reload hız/süreleri artık 2 elli silah sekmelerinden (Tabanca / Pompalı / AK-74) alınır.</i></size>");
+        }
         DrawSlider("Dual Silah Çekme (Equip) Hızı", ref cfg.equipAnimSpeed, 0.10f, 5.00f, "F2", "x");
         DrawSlider("Dual Silah İndirme (Unequip) Hızı", ref cfg.unequipAnimSpeed, 0.10f, 6.00f, "F2", "x");
 

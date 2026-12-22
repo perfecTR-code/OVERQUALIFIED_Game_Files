@@ -13,6 +13,7 @@ public class PlayerSlideController : MonoBehaviour
     public static bool IsSlidingActive => Instance != null && Instance.IsSliding;
     public static bool IsCrouchingLow => Instance != null && (Instance.IsSliding || Instance.IsForcedCrouch);
     public static float CurrentSlideRoll => Instance != null ? Instance.CurrentRollAngle : 0f;
+    public static float CurrentSlidePitch => Instance != null ? Instance._currentPitch : 0f;
 
     [Header("=== KONTROL AYARLARI (INPUT) ===")]
     [Tooltip("Ana kayma tuşu")]
@@ -38,7 +39,7 @@ public class PlayerSlideController : MonoBehaviour
     public float slideMaxSpeed = 27f;
 
     [Tooltip("Kayma bitimindeki hedef çıkış hızı")]
-    public float slideEndSpeed = 9f;
+    public float slideEndSpeed = 4.8f;
 
     [Tooltip("Düz zeminde kayma süresi (saniye)")]
     public float slideDuration = 0.78f;
@@ -86,24 +87,59 @@ public class PlayerSlideController : MonoBehaviour
     public float crouchSpeedMultiplier = 0.55f;
 
     [Tooltip("Kapsül ve kamera çökme yumuşatma hızı")]
-    public float enterBlendSpeed = 16f;
+    public float enterBlendSpeed = 11.5f;
 
     [Tooltip("Kapsül ve kamera doğrulma yumuşatma hızı")]
-    public float exitBlendSpeed = 11f;
+    public float exitBlendSpeed = 7.8f;
 
     [Header("=== KAMERA VE SES HİSSİ ===")]
     [Tooltip("Kayarken kamera yüksekliği düşüşü (metre)")]
-    public float slideCameraDropY = -0.75f;
+    public float slideCameraDropY = -0.78f;
 
     [Tooltip("Kayarken kameranın yana yatma açısı (derece)")]
-    public float slideCameraRollAngle = 7.0f;
+    public float slideCameraRollAngle = 3.2f;
 
     [Tooltip("Kayarken FOV genişleme miktarı (derece)")]
-    public float slideFOVBoost = 9.0f;
+    public float slideFOVBoost = 6.5f;
 
     [Tooltip("Kayma başlangıcında hafif kamera sarsıntısı (Trauma)")]
     [Range(0f, 0.5f)]
     public float slideEntryTrauma = 0.14f;
+
+    [Header("=== DISHONORED AGIRLIK & ZEMIN HISSI ===")]
+    [Tooltip("Kayma boyunca kameranın yavaş yavaş ek olarak biraz daha aşağı oturması (metre, negatif)")]
+    [Range(-0.40f, 0f)]
+    public float slideProgressiveExtraDropY = -0.18f;
+
+    [Tooltip("Kayarken hafif geriye yaslanma kamera açısı (derece, negatif = hafif yukarı bakış)")]
+    [Range(-6f, 0f)]
+    public float slideLeanBackPitch = -2.4f;
+
+    [Tooltip("Kayma boyunca kameranın çok hafif sağa-sola salınma açısı (derece)")]
+    [Range(0f, 4f)]
+    public float slideSwayRollAmplitude = 1.35f;
+
+    [Tooltip("Kayma sırasında hıza bağlı zemin sürtünme mikro-titreşim çarpanı")]
+    [Range(0f, 2f)]
+    public float slideFrictionRumbleWeight = 1.0f;
+
+    [Tooltip("Kayarken duvara veya katı engele çarpınca kaymayı anında iptal et")]
+    public bool cancelSlideOnWallHit = true;
+
+    public void ResetDishonoredSlideDefaults()
+    {
+        slideEndSpeed = 4.8f;
+        enterBlendSpeed = 11.5f;
+        exitBlendSpeed = 7.8f;
+        slideCameraDropY = -0.78f;
+        slideCameraRollAngle = 3.2f;
+        slideFOVBoost = 6.5f;
+        slideProgressiveExtraDropY = -0.18f;
+        slideLeanBackPitch = -2.4f;
+        slideSwayRollAmplitude = 1.35f;
+        slideFrictionRumbleWeight = 1.0f;
+        cancelSlideOnWallHit = true;
+    }
 
     [Tooltip("İsteğe bağlı özel kayma sürtünme sesi (boşsa kodla sentezlenir)")]
     public AudioClip customSlideClip;
@@ -117,6 +153,8 @@ public class PlayerSlideController : MonoBehaviour
     public bool IsCarryingAirMomentum => _isCarryingAirMomentum;
     public float SlideBlend => _slideBlend;
     public float CurrentRollAngle => _currentRoll;
+    public float CurrentSlideSpeedNormalized => _isSliding ? Mathf.Clamp01(_currentSlideSpeed / Mathf.Max(6f, _entrySlideSpeed)) : 0f;
+    public float CurrentSlideProgress => _isSliding ? Mathf.Clamp01(_slideElapsed / Mathf.Max(0.1f, slideDuration)) : 0f;
     public float CrouchSpeedMultiplier => crouchSpeedMultiplier;
     public AudioClip ProceduralSlideClip => _proceduralSlideClip;
 
@@ -150,6 +188,18 @@ public class PlayerSlideController : MonoBehaviour
     private float _targetRoll = 0f;
     private float _currentRoll = 0f;
 
+    private float _slideSinkProgress = 0f;
+    private float _currentPitch = 0f;
+    private float _slideSwayRoll = 0f;
+    private float _slideImpactPosY = 0f;
+    private float _slideImpactPosVelY = 0f;
+    private float _slideImpactPitch = 0f;
+    private float _slideImpactPitchVel = 0f;
+    private float _slideRumbleTime = 0f;
+    private float _slideRumbleSeed = 37.4f;
+    private Vector3 _slideRumblePos = Vector3.zero;
+    private Vector3 _slideRumbleRot = Vector3.zero;
+
     private AudioSource _slideAudioSource;
     private AudioClip _proceduralSlideClip;
 
@@ -171,6 +221,7 @@ public class PlayerSlideController : MonoBehaviour
         _rb = GetComponent<Rigidbody>();
         _capsule = GetComponent<CapsuleCollider>();
         _moveController = GetComponent<KarakterKontroluDuzeltilmis>();
+        _slideRumbleSeed = Random.Range(10f, 500f);
 
         // Eski sahne kayıtlarında CTRL kalmışsa temizle: kayma sadece C ile çalışsın
         if (slideKey == KeyCode.LeftControl || slideKey == KeyCode.RightControl)
@@ -353,7 +404,7 @@ public class PlayerSlideController : MonoBehaviour
         for (int i = 0; i < hitCount; i++)
         {
             Collider col = _overlapBuffer[i];
-            if (col == null || col == _capsule || col.transform.IsChildOf(transform))
+            if (IsGroundColliderIgnored(col))
                 continue;
             return true;
         }
@@ -478,6 +529,11 @@ public class PlayerSlideController : MonoBehaviour
         _isCarryingAirMomentum = false;
         _slideElapsed = 0f;
         _slideAirborneTime = 0f;
+        _slideSinkProgress = 0f;
+        _slideRumbleTime = 0f;
+
+        _slideImpactPosVelY = Mathf.Min(_slideImpactPosVelY, -0.72f);
+        _slideImpactPitchVel = Mathf.Max(_slideImpactPitchVel, 14.0f);
 
         _slideDirection = direction.normalized;
         _entrySlideSpeed = Mathf.Clamp(
@@ -554,11 +610,9 @@ public class PlayerSlideController : MonoBehaviour
         if (_pendingSlideJump)
         {
             _pendingSlideJump = false;
-            _isSliding = false;
+            EndSlide(fromWallHit: false, fromSlideJump: true);
             _isForcedCrouch = false;
-            _endSlideRequested = false;
             _nextSlideAllowedTime = Time.time + slideCooldown * 0.65f;
-            StopSlideAudio();
 
             _isCarryingAirMomentum = true;
             _airMomentumStartTime = Time.time;
@@ -579,7 +633,7 @@ public class PlayerSlideController : MonoBehaviour
                 _slideAirborneTime += fdt;
                 if (_slideAirborneTime > Mathf.Max(0.10f, coyoteTime))
                 {
-                    EndSlide();
+                    EndSlide(fromWallHit: false, fromSlideJump: true);
                     _isCarryingAirMomentum = true;
                     _airMomentumStartTime = Time.time;
                     Vector3 ledgeHoriz = _slideDirection * _currentSlideSpeed;
@@ -612,17 +666,19 @@ public class PlayerSlideController : MonoBehaviour
 
             // Yokuş etkisi ve süre bazlı yavaşlama
             float elapsedRate = 1f;
+            bool isUphill = hasGroundHit && slopeDir.y > 0.10f;
             if (hasGroundHit && slopeDir.y < -0.08f)
             {
                 // Yokuş aşağı: hızlan ve süreyi uzat
                 _currentSlideSpeed = Mathf.Min(slideMaxSpeed, _currentSlideSpeed + slopeBoostAccel * (-slopeDir.y) * fdt);
                 elapsedRate = 0.45f;
             }
-            else if (hasGroundHit && slopeDir.y > 0.10f)
+            else if (isUphill)
             {
-                // Yokuş yukarı: daha hızlı yavaşla
+                // Yokuş yukarı: daha hızlı yavaşla (sahte duvar iptaline düşmesin)
                 elapsedRate = 1.65f;
-                _currentSlideSpeed = Mathf.Max(slideEndSpeed * 0.6f, _currentSlideSpeed - slopeBoostAccel * slopeDir.y * 0.5f * fdt);
+                float minUphillSpeed = Mathf.Max(wallStopSpeedThreshold + 0.35f, slideEndSpeed * 0.6f);
+                _currentSlideSpeed = Mathf.Max(minUphillSpeed, _currentSlideSpeed - slopeBoostAccel * slopeDir.y * 0.5f * fdt);
             }
 
             _slideElapsed += fdt * elapsedRate;
@@ -630,17 +686,38 @@ public class PlayerSlideController : MonoBehaviour
             if (!(hasGroundHit && slopeDir.y < -0.08f))
             {
                 float t = Mathf.Clamp01(_slideElapsed / Mathf.Max(0.1f, slideDuration));
-                float smoothT = t * t * (3f - 2f * t);
-                float curveTargetSpeed = Mathf.Lerp(_entrySlideSpeed, slideEndSpeed, smoothT);
-                _currentSlideSpeed = Mathf.MoveTowards(_currentSlideSpeed, curveTargetSpeed, 35f * fdt);
+                float brakeT = Mathf.Pow(t, 1.65f);
+                float curveTargetSpeed = Mathf.Lerp(_entrySlideSpeed, slideEndSpeed, brakeT);
+                _currentSlideSpeed = Mathf.MoveTowards(_currentSlideSpeed, curveTargetSpeed, 38f * fdt);
             }
 
-            // Duvara çarpma kontrolü
-            float actualHorizSpeed = new Vector2(_rb.linearVelocity.x, _rb.linearVelocity.z).magnitude;
-            if (_slideElapsed > minSlideTime && actualHorizSpeed < wallStopSpeedThreshold)
+            // Duvara veya katı engele çarpma kontrolü (anında iptal & tok duruş)
+            if (cancelSlideOnWallHit)
             {
-                EndSlide();
-                return false;
+                bool hitObstacle = HasSlideObstacleAhead();
+                if (!hitObstacle && !isUphill && _slideElapsed > 0.045f && _currentSlideSpeed > wallStopSpeedThreshold + 0.5f)
+                {
+                    float forwardSpeed = Vector3.Dot(new Vector3(_rb.linearVelocity.x, 0f, _rb.linearVelocity.z), _slideDirection);
+                    if (forwardSpeed < Mathf.Max(wallStopSpeedThreshold, _currentSlideSpeed * 0.30f))
+                    {
+                        hitObstacle = true;
+                    }
+                }
+                if (hitObstacle)
+                {
+                    EndSlide(fromWallHit: true);
+                    outVelocity = new Vector3(_rb.linearVelocity.x * 0.15f, _rb.linearVelocity.y, _rb.linearVelocity.z * 0.15f);
+                    return true;
+                }
+            }
+            else
+            {
+                float actualHorizSpeed = new Vector2(_rb.linearVelocity.x, _rb.linearVelocity.z).magnitude;
+                if (_slideElapsed > minSlideTime && actualHorizSpeed < wallStopSpeedThreshold)
+                {
+                    EndSlide();
+                    return false;
+                }
             }
 
             if (_slideElapsed >= slideDuration || _endSlideRequested)
@@ -694,33 +771,152 @@ public class PlayerSlideController : MonoBehaviour
         return false;
     }
 
-    private void EndSlide()
+    private bool HasSlideObstacleAhead()
+    {
+        if (_slideDirection.sqrMagnitude < 0.001f)
+            return false;
+
+        float radius = _capsule != null ? _capsule.radius : _standingRadius;
+        float bottomY = _standingCenter.y - _standingHeight * 0.5f;
+        Vector3 origin = transform.TransformPoint(new Vector3(_standingCenter.x, bottomY + radius * 1.22f, _standingCenter.z));
+        float castRadius = radius * 0.76f;
+        float castDist = radius * 0.42f + Mathf.Max(0.24f, _currentSlideSpeed * Time.fixedDeltaTime);
+
+        int hitCount = Physics.SphereCastNonAlloc(
+            origin,
+            castRadius,
+            _slideDirection,
+            _raycastBuffer,
+            castDist,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore);
+
+        for (int i = 0; i < hitCount; i++)
+        {
+            RaycastHit hit = _raycastBuffer[i];
+            if (hit.distance <= 0.0001f)
+                continue;
+            Collider col = hit.collider;
+            if (IsGroundColliderIgnored(col))
+                continue;
+            if (hit.normal.y > 0.50f)
+                continue;
+            if (Vector3.Dot(hit.normal, _slideDirection) < -0.48f)
+                return true;
+        }
+
+        return false;
+    }
+
+    private void EndSlide(bool fromWallHit = false, bool fromSlideJump = false)
     {
         _isSliding = false;
         _endSlideRequested = false;
         _isForcedCrouch = HasCeilingObstruction();
         _nextSlideAllowedTime = Time.time + slideCooldown;
+
+        if (fromWallHit)
+        {
+            _slideImpactPitchVel += 9.5f;
+            _slideImpactPosVelY -= 0.22f;
+            if (CameraShake.Instance != null)
+            {
+                CameraShake.Instance.AddTrauma(0.10f);
+            }
+        }
+        else if (!fromSlideJump)
+        {
+            _slideImpactPosVelY -= 0.24f;
+            _slideImpactPitchVel += 6.5f;
+        }
+
         StopSlideAudio();
     }
 
     private void UpdateBlendsAndCollider()
     {
-        float udt = Time.timeScale > 0.0001f ? Mathf.Min(Time.unscaledDeltaTime, 0.05f) : 0f;
+        float dt = Mathf.Min(Time.deltaTime, 0.05f);
 
         bool wantsLow = _isSliding || _isForcedCrouch;
         float targetBlend = wantsLow ? 1f : 0f;
         float blendSpeed = wantsLow ? enterBlendSpeed : exitBlendSpeed;
-        _slideBlend = Mathf.Lerp(_slideBlend, targetBlend, 1f - Mathf.Exp(-blendSpeed * udt));
+        _slideBlend = Mathf.Lerp(_slideBlend, targetBlend, 1f - Mathf.Exp(-blendSpeed * dt));
         if (_slideBlend < 0.001f && !wantsLow) _slideBlend = 0f;
         else if (_slideBlend > 0.999f && wantsLow) _slideBlend = 1f;
 
-        float targetFovBlend = _isSliding ? 1f : 0f;
+        float speedNorm = CurrentSlideSpeedNormalized;
+        float progress = CurrentSlideProgress;
+
+        if (_isSliding)
+        {
+            float targetSink = 1f - Mathf.Pow(1f - progress, 1.7f);
+            _slideSinkProgress = Mathf.Lerp(_slideSinkProgress, targetSink, 1f - Mathf.Exp(-6.5f * dt));
+
+            float targetPitch = slideLeanBackPitch * Mathf.Lerp(1.0f, 0.35f, Mathf.Pow(progress, 2.2f));
+            _currentPitch = Mathf.Lerp(_currentPitch, targetPitch, 1f - Mathf.Exp(-enterBlendSpeed * 0.75f * dt));
+
+            _slideRumbleTime += dt;
+            float swayWave = Mathf.Sin(_slideRumbleTime * 5.2f) * 0.72f
+                             + (Mathf.PerlinNoise(_slideRumbleSeed + 1.3f, _slideRumbleTime * 2.6f) * 2f - 1f) * 0.28f;
+            _slideSwayRoll = Mathf.Lerp(_slideSwayRoll, swayWave * slideSwayRollAmplitude * speedNorm, 1f - Mathf.Exp(-12f * dt));
+
+            if (slideFrictionRumbleWeight > 0.001f)
+            {
+                float rAmp = slideFrictionRumbleWeight * speedNorm * _slideBlend;
+                float tFast = _slideRumbleTime * 22f;
+                float tGrain = _slideRumbleTime * 31f;
+                float n1 = Mathf.PerlinNoise(_slideRumbleSeed + 3.1f, tFast);
+                float n2 = Mathf.PerlinNoise(_slideRumbleSeed + 7.4f, tGrain);
+                float n3 = Mathf.PerlinNoise(_slideRumbleSeed + 11.2f, tFast);
+                float n4 = Mathf.PerlinNoise(_slideRumbleSeed + 15.8f, tGrain);
+                float n5 = Mathf.PerlinNoise(_slideRumbleSeed + 19.6f, tFast);
+                _slideRumblePos = new Vector3((n1 * 2f - 1f) * 0.0055f * rAmp, (n2 * 2f - 1f) * 0.0085f * rAmp, 0f);
+                _slideRumbleRot = new Vector3((n3 * 2f - 1f) * 0.34f * rAmp, (n4 * 2f - 1f) * 0.16f * rAmp, (n5 * 2f - 1f) * 0.28f * rAmp);
+            }
+            else
+            {
+                _slideRumblePos = Vector3.zero;
+                _slideRumbleRot = Vector3.zero;
+            }
+        }
+        else
+        {
+            _slideSinkProgress = Mathf.Lerp(_slideSinkProgress, 0f, 1f - Mathf.Exp(-exitBlendSpeed * dt));
+            if (_slideSinkProgress < 0.001f) _slideSinkProgress = 0f;
+
+            _currentPitch = Mathf.Lerp(_currentPitch, 0f, 1f - Mathf.Exp(-exitBlendSpeed * dt));
+            if (Mathf.Abs(_currentPitch) < 0.01f) _currentPitch = 0f;
+
+            float decay = 1f - Mathf.Exp(-14f * dt);
+            _slideSwayRoll = Mathf.Lerp(_slideSwayRoll, 0f, decay);
+            if (Mathf.Abs(_slideSwayRoll) < 0.01f) _slideSwayRoll = 0f;
+            _slideRumblePos = Vector3.Lerp(_slideRumblePos, Vector3.zero, decay);
+            _slideRumbleRot = Vector3.Lerp(_slideRumbleRot, Vector3.zero, decay);
+        }
+
+        // Giriş diz çöküşü, duvar darbesi ve kalkış ağırlık yayı
+        const float impactK = 145f;
+        const float impactC = 20f;
+        float rem = dt;
+        while (rem > 0.00001f)
+        {
+            float s = Mathf.Min(rem, 0.01f);
+            _slideImpactPosVelY += (-impactK * _slideImpactPosY - impactC * _slideImpactPosVelY) * s;
+            _slideImpactPosY += _slideImpactPosVelY * s;
+            _slideImpactPitchVel += (-impactK * _slideImpactPitch - impactC * _slideImpactPitchVel) * s;
+            _slideImpactPitch += _slideImpactPitchVel * s;
+            rem -= s;
+        }
+        _slideImpactPosY = Mathf.Clamp(_slideImpactPosY, -0.14f, 0.05f);
+        _slideImpactPitch = Mathf.Clamp(_slideImpactPitch, -3.0f, 4.5f);
+
+        float targetFovBlend = _isSliding ? Mathf.Lerp(0.35f, 1.0f, speedNorm) : 0f;
         float fovSpeed = _isSliding ? enterBlendSpeed : exitBlendSpeed * 0.85f;
-        _slideFovBlend = Mathf.Lerp(_slideFovBlend, targetFovBlend, 1f - Mathf.Exp(-fovSpeed * udt));
+        _slideFovBlend = Mathf.Lerp(_slideFovBlend, targetFovBlend, 1f - Mathf.Exp(-fovSpeed * dt));
         if (_slideFovBlend < 0.001f && !_isSliding) _slideFovBlend = 0f;
 
         float desiredRoll = _isSliding ? _targetRoll : 0f;
-        _currentRoll = Mathf.Lerp(_currentRoll, desiredRoll, 1f - Mathf.Exp(-enterBlendSpeed * udt));
+        _currentRoll = Mathf.Lerp(_currentRoll, desiredRoll, 1f - Mathf.Exp(-enterBlendSpeed * dt));
         if (Mathf.Abs(_currentRoll) < 0.01f && desiredRoll == 0f) _currentRoll = 0f;
 
         if (_capsule != null && _capsuleCached)
@@ -739,6 +935,7 @@ public class PlayerSlideController : MonoBehaviour
         if (CameraShake.Instance == null) return;
 
         float effectiveDropY = slideCameraDropY;
+        float minSafeDropY = -1.2f;
         if (_capsule != null && _capsuleCached)
         {
             float bottomY = _standingCenter.y - _standingHeight * 0.5f;
@@ -746,10 +943,17 @@ public class PlayerSlideController : MonoBehaviour
             float maxCamLocalY = crouchedTopY - 0.14f;
             float safeDropY = maxCamLocalY - CameraShake.Instance.InitialLocalPos.y;
             effectiveDropY = Mathf.Min(slideCameraDropY, safeDropY);
+            minSafeDropY = (bottomY + 0.26f) - CameraShake.Instance.InitialLocalPos.y;
         }
 
-        CameraShake.Instance.ExternalPosOffset = new Vector3(0f, effectiveDropY * _slideBlend, 0f);
-        CameraShake.Instance.ExternalRotOffset = new Vector3(0f, 0f, _currentRoll);
+        float rawTotalY = effectiveDropY * _slideBlend + slideProgressiveExtraDropY * _slideSinkProgress + _slideImpactPosY + _slideRumblePos.y;
+        rawTotalY = Mathf.Max(rawTotalY, minSafeDropY);
+
+        CameraShake.Instance.ExternalPosOffset = new Vector3(_slideRumblePos.x, rawTotalY, 0f);
+        CameraShake.Instance.ExternalRotOffset = new Vector3(
+            _currentPitch + _slideImpactPitch + _slideRumbleRot.x,
+            _slideRumbleRot.y,
+            _currentRoll + _slideSwayRoll + _slideRumbleRot.z);
         CameraShake.Instance.SlideFOVOffset = slideFOVBoost * _slideFovBlend;
         CameraShake.Instance.SuppressHeadBob = _isSliding || _isForcedCrouch;
         CameraShake.Instance.SuppressSprintFOV = _isSliding || _isForcedCrouch;
@@ -769,6 +973,16 @@ public class PlayerSlideController : MonoBehaviour
         _slideBlend = 0f;
         _slideFovBlend = 0f;
         _currentRoll = 0f;
+        _slideSinkProgress = 0f;
+        _currentPitch = 0f;
+        _slideSwayRoll = 0f;
+        _slideImpactPosY = 0f;
+        _slideImpactPosVelY = 0f;
+        _slideImpactPitch = 0f;
+        _slideImpactPitchVel = 0f;
+        _slideRumbleTime = 0f;
+        _slideRumblePos = Vector3.zero;
+        _slideRumbleRot = Vector3.zero;
 
         StopSlideAudio();
 

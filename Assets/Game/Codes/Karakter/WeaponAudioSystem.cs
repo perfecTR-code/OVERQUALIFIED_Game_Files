@@ -93,7 +93,9 @@ public class WeaponAudioSystem : MonoBehaviour
     // Durum Değişkenleri
     private Rigidbody _playerRb;
     private KarakterKontroluDuzeltilmis _moveController;
+    private CameraShake _subscribedCameraShake;
     private float _nextFootstepTime = 0f;
+    private float _lastStrideAudioTime = -10f;
     private bool _wasGrounded = true;
     private float _lastDryFireTime = 0f;
 
@@ -181,8 +183,78 @@ public class WeaponAudioSystem : MonoBehaviour
 
     void Update()
     {
+        EnsureStrideSubscription();
         ApplySlowMoAudioPitch();
         HandleFootsteps();
+    }
+
+    void OnDisable()
+    {
+        if (_subscribedCameraShake != null)
+        {
+            _subscribedCameraShake.OnStrideFootstep -= OnCameraStrideFootstep;
+            _subscribedCameraShake = null;
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (_subscribedCameraShake != null)
+        {
+            _subscribedCameraShake.OnStrideFootstep -= OnCameraStrideFootstep;
+            _subscribedCameraShake = null;
+        }
+        if (Instance == this) Instance = null;
+    }
+
+    private void EnsureStrideSubscription()
+    {
+        CameraShake cs = CameraShake.Instance;
+        if (cs == _subscribedCameraShake) return;
+        if (_subscribedCameraShake != null)
+        {
+            _subscribedCameraShake.OnStrideFootstep -= OnCameraStrideFootstep;
+        }
+        _subscribedCameraShake = cs;
+        if (_subscribedCameraShake != null)
+        {
+            _subscribedCameraShake.OnStrideFootstep += OnCameraStrideFootstep;
+        }
+    }
+
+    private void OnCameraStrideFootstep(bool isSprinting, float stepStrength)
+    {
+        if (Time.timeScale <= 0.0001f || PlayerSlideController.IsSlidingActive) return;
+        if (Player1.Instance != null && Player1.Instance.IsDead) return;
+        if (Time.time - _lastStrideAudioTime < 0.12f) return;
+
+        int hitCount = Physics.RaycastNonAlloc(
+            transform.position + Vector3.up * 0.1f,
+            Vector3.down,
+            _footstepHitBuffer,
+            1.35f,
+            Physics.AllLayers,
+            QueryTriggerInteraction.Ignore);
+
+        bool isGrounded = false;
+        Collider groundCollider = null;
+        float closestDist = float.MaxValue;
+        for (int i = 0; i < hitCount; i++)
+        {
+            RaycastHit candidate = _footstepHitBuffer[i];
+            if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
+                continue;
+            if (candidate.distance < closestDist)
+            {
+                closestDist = candidate.distance;
+                groundCollider = candidate.collider;
+                isGrounded = true;
+            }
+        }
+        if (!isGrounded) return;
+
+        _lastStrideAudioTime = Time.time;
+        PlayFootstep(groundCollider, isSprinting);
     }
 
     private void ApplySlowMoAudioPitch()
@@ -425,6 +497,9 @@ public class WeaponAudioSystem : MonoBehaviour
         _wasGrounded = isGrounded;
 
         if (PlayerSlideController.IsSlidingActive) return;
+
+        // Wolfenstein adim-kilitli kamera surucusu aktifken ayak sesleri dogrudan topuk vurus karesinde tetiklenir
+        if (_subscribedCameraShake != null && _subscribedCameraShake.IsStrideStepDriverActive) return;
 
         if (!isGrounded || horizontalSpeed < 0.8f) return;
 

@@ -147,6 +147,8 @@ public class WeaponAnimationSystem : MonoBehaviour
 
     [Tooltip("Tabanca şarjör doldurma (Reload) animasyon hız çarpanı (Örn: 0.28 = ~2.08 sn, 0.30 = ~1.94 sn)")]
     public float pistolReloadAnimSpeed = 0.28f;
+    [Tooltip("Çift silah modunda sol el 2 elli tabanca reload animasyonu hız çarpanı")]
+    public float leftTwoHandPistolReloadAnimSpeed = 0.35f;
 
     [Tooltip("Tabanca silah çekme (Equip) animasyonu hız çarpanı")]
     public float pistolEquipAnimSpeed = 1.0f;
@@ -1774,10 +1776,9 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (_currentWeaponID == 1)
         {
-            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null)
-                ? leftDoubleHandPistolReload
-                : pistolReload;
-            speed = Mathf.Max(0.05f, pistolReloadAnimSpeed);
+            bool useLeftClip = _isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null;
+            clip = useLeftClip ? leftDoubleHandPistolReload : pistolReload;
+            speed = Mathf.Max(0.05f, useLeftClip ? leftTwoHandPistolReloadAnimSpeed : pistolReloadAnimSpeed);
         }
         else if (_currentWeaponID == 3)
         {
@@ -1817,10 +1818,10 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (_currentWeaponID == 1)
         {
-            clip = (_isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null)
-                ? leftDoubleHandPistolReload
-                : pistolReload;
-            speed = (clip != null && desiredDuration > 0.05f) ? (clip.length / desiredDuration) : pistolReloadAnimSpeed;
+            bool useLeftClip = _isMirroredLeftTwoHandReload && leftDoubleHandPistolReload != null;
+            clip = useLeftClip ? leftDoubleHandPistolReload : pistolReload;
+            float fallbackSpeed = useLeftClip ? leftTwoHandPistolReloadAnimSpeed : pistolReloadAnimSpeed;
+            speed = (clip != null && desiredDuration > 0.05f) ? (clip.length / desiredDuration) : fallbackSpeed;
         }
         else if (_currentWeaponID == 3)
         {
@@ -2496,6 +2497,7 @@ public class WeaponAnimationSystem : MonoBehaviour
 
     public float GetPistolFireClipLength() => pistolFire != null ? pistolFire.length : 0.1833f;
     public float GetPistolReloadClipLength() => pistolReload != null ? pistolReload.length : 0.5833f;
+    public float GetLeftTwoHandPistolReloadClipLength() => leftDoubleHandPistolReload != null ? leftDoubleHandPistolReload.length : (79f / 120f);
     public float GetPistolEquipClipLength() => pistolEquip != null ? pistolEquip.length : 0.2417f;
     public float GetPistolUnequipClipLength() => pistolUnequip != null ? pistolUnequip.length : 0.1667f;
 

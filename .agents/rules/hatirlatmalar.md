@@ -25,7 +25,7 @@ Kullanıcı "unuttuklarımı hatırlat", "hatırlat", "asset listem neydi" veya 
 1. **Vuruş, Headshot & Öldürme Sesleri + Müzik:**
    - Düşmanı vurunca net hit sesi, kafadan vurunca ayrı tatmin edici headshot sesi, ölünce kill sesi ve çatışma temposunu yükselten (Trepang2 / ULTRAKILL / Max Payne tarzı) arka plan müziği.
 2. **Oyuncu Ayar & Pause Menüsü (`ESC`) + Temiz HUD:**
-   - Mouse Sensitivity (fare hassasiyeti), FOV, Ses seviyesi, Ana Menü (Oyna / Ayarlar / Çık) ve debug barlarını (`[F4]..[F11]`) gerçek oynanışta gizleyebilme.
+   - Mouse Sensitivity (fare hassasiyeti), FOV, Ses seviyesi, Ana Menü (Oyna / Ayarlar / Çık), İngilizce `Restart Mission` ve `Last Checkpoint` / `Retry Checkpoint` seçenekleri ve debug barlarını (`[F4]..[F11]`) gerçek oynanışta gizleyebilme.
 3. **Skor / Stil / Kombo Döngüsü ("Bir Tur Daha" Hissi):**
    - Kayma, Wall-Run, Tekme (Wall-Splat) ve Slow-Mo birleşiminden ekranda akan **Kombo / Stil göstergesi** (`SLIDE KILL`, `HEADSHOT`, `WALL-SPLAT`, `SLOW-MO MULTI-KILL`) ve bölüm sonu süre/skor ekranı (`S / A / B`).
 4. **Düşman Mermi İzleri (Tracer) + Kalkanlı Ağır SWAT:**

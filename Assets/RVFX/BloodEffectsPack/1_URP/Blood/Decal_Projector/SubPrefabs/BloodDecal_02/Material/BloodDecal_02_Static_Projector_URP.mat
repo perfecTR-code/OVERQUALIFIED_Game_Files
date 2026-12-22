@@ -110,7 +110,7 @@ Material:
     - _DecalMeshDepthBias: 0
     - _DecalMeshViewBias: 0
     - _DetailNormalMapScale: 1
-    - _DrawOrder: 41
+    - _DrawOrder: 17
     - _DstBlend: 10
     - _Frame: 1.2
     - _FrameLength: 36
