@@ -354,6 +354,34 @@ public class DynamicCrosshairSystem : MonoBehaviour
         else tabancaProfili = profile;
     }
 
+    public bool IsTopArmHiddenForGun(int gunId)
+    {
+        return (gunId == 1) && (_player == null || !_player.Dual_Weapon_Mode);
+    }
+
+    public float GetLiveSpreadRadiusPixels(int gunId)
+    {
+        CrosshairWeaponProfile p = GetProfile(gunId);
+        float gap = (p != null ? p.baseGap : 8f) + _currentFireBloom + _currentMoveBloom;
+        float radius = (gunId == 2 && p != null) ? (gap + p.lineLength * 0.35f) : gap;
+        return Mathf.Max(2f, radius);
+    }
+
+    /// <summary>
+    /// Canli crosshair alani icinde homojen dagilimli piksel sapmasi dondurur.
+    /// Kamera ekran uzayi: +X sag, +Y yukari. 2 elli tabancada ust centik gizli oldugundan alt yarim daire kullanilir.
+    /// </summary>
+    public Vector2 SampleSpreadOffsetPixels(int gunId)
+    {
+        bool lowerHalfCircle = IsTopArmHiddenForGun(gunId);
+        float radius = GetLiveSpreadRadiusPixels(gunId);
+        float r = radius * Mathf.Sqrt(UnityEngine.Random.value);
+        float angle = lowerHalfCircle
+            ? UnityEngine.Random.Range(Mathf.PI, Mathf.PI * 2f)
+            : UnityEngine.Random.Range(0f, Mathf.PI * 2f);
+        return new Vector2(Mathf.Cos(angle) * r, Mathf.Sin(angle) * r);
+    }
+
     public void NotifyFire(int gunId)
     {
         CrosshairWeaponProfile p = GetProfile(gunId);
@@ -652,7 +680,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
         Color lineCol = new Color(baseCol.r, baseCol.g, baseCol.b, lineAlpha);
         Color dotCol = new Color(baseCol.r, baseCol.g, baseCol.b, dotAlpha);
 
-        bool isTwoHandPistol = (gunId == 1) && (_player == null || !_player.Dual_Weapon_Mode);
+        bool isTwoHandPistol = IsTopArmHiddenForGun(gunId);
 
         Color prevColor = GUI.color;
         Matrix4x4 prevMatrix = GUI.matrix;

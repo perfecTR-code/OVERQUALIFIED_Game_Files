@@ -31,6 +31,26 @@ public class FPSWeaponSocket : MonoBehaviour
     [System.NonSerialized]
     public bool suspendedByDualAnimation = false;
 
+    [System.NonSerialized] private bool _hasTemporaryTwoHandOverride = false;
+    [System.NonSerialized] private Vector3 _tempTwoHandPos = Vector3.zero;
+    [System.NonSerialized] private Quaternion _tempTwoHandRot = Quaternion.identity;
+
+    public void SetTemporaryTwoHandOverride(Vector3 localPos, Quaternion localRot)
+    {
+        if (!IsFiniteVector(localPos) || !IsFiniteQuaternion(localRot)) return;
+        _tempTwoHandPos = localPos;
+        _tempTwoHandRot = localRot;
+        _hasTemporaryTwoHandOverride = true;
+        ApplyOffsets();
+    }
+
+    public void ClearTemporaryTwoHandOverride()
+    {
+        if (!_hasTemporaryTwoHandOverride) return;
+        _hasTemporaryTwoHandOverride = false;
+        ApplyOffsets();
+    }
+
     public void SetDualAnimationSuspended(bool suspended)
     {
         suspendedByDualAnimation = suspended;
@@ -117,19 +137,29 @@ public class FPSWeaponSocket : MonoBehaviour
             && !float.IsNaN(v.z) && !float.IsInfinity(v.z);
     }
 
+    private static bool IsFiniteQuaternion(Quaternion q)
+    {
+        return !float.IsNaN(q.x) && !float.IsInfinity(q.x)
+            && !float.IsNaN(q.y) && !float.IsInfinity(q.y)
+            && !float.IsNaN(q.z) && !float.IsInfinity(q.z)
+            && !float.IsNaN(q.w) && !float.IsInfinity(q.w);
+    }
+
     public void ApplyOffsets()
     {
         if (suspendedByDualAnimation) return;
 
-        if (IsFiniteVector(positionOffset))
+        Vector3 basePos = _hasTemporaryTwoHandOverride ? _tempTwoHandPos : positionOffset;
+        Quaternion baseRot = _hasTemporaryTwoHandOverride ? _tempTwoHandRot : Quaternion.Euler(rotationOffset);
+        if (IsFiniteVector(basePos))
         {
             Vector3 finePos = IsFiniteVector(liveFinePositionOffset) ? liveFinePositionOffset : Vector3.zero;
-            transform.localPosition = positionOffset + finePos;
+            transform.localPosition = basePos + finePos;
         }
-        if (IsFiniteVector(rotationOffset))
+        if (_hasTemporaryTwoHandOverride || IsFiniteVector(rotationOffset))
         {
             Vector3 fineRot = IsFiniteVector(liveFineRotationOffset) ? liveFineRotationOffset : Vector3.zero;
-            transform.localRotation = Quaternion.Euler(rotationOffset) * Quaternion.Euler(fineRot);
+            transform.localRotation = baseRot * Quaternion.Euler(fineRot);
         }
         if (IsFiniteVector(scaleOffset)
             && Mathf.Abs(scaleOffset.x) > 0.0001f

@@ -112,6 +112,9 @@ public class Player1 : MonoBehaviour
     public float Dual_Fire_Cooldown_Pistol = 0.15f;
     public float Dual_Fire_Cooldown_Shotgun = 1.5f;
     public float Dual_Fire_Cooldown_Rifle = 0.065f;
+    public float Dual_Left_Fire_Cooldown_Pistol = 0.15f;
+    public float Dual_Left_Fire_Cooldown_Shotgun = 1.5f;
+    public float Dual_Left_Fire_Cooldown_Rifle = 0.065f;
     public float Dual_Reload_Duration_Pistol = 1.8f;
     public float Dual_Reload_Duration_Shotgun = 1.6f;
     public float Dual_Reload_Duration_Rifle = 1.6f;
@@ -179,7 +182,7 @@ public class Player1 : MonoBehaviour
     {
         _sprintInterruptedByFire = true;
 
-        if (Weapon_Anim_System != null)
+        if (Weapon_Anim_System != null && Weapon_Anim_System.CurrentMovementState == PlayerMovementState.Run)
         {
             Weapon_Anim_System.SetMovementState(PlayerMovementState.Walk);
         }
@@ -1219,8 +1222,8 @@ public class Player1 : MonoBehaviour
 
         AudioSystem?.PlayFire(1, isLeftHand);
         (VFXManager ?? WeaponVFXManager.Instance)?.TriggerMuzzleFlash(1, isLeftHand);
-        GetAimRayAndAxes(1, isLeftHand, out Vector3 pistolOrigin, out Vector3 pistolForward, out _, out _);
-        DamageResult pistolHit = PerformRaycast(pistolOrigin, pistolForward, 1);
+        GetCrosshairSpreadRay(1, isLeftHand, out Vector3 pistolOrigin, out Vector3 pistolDir);
+        DamageResult pistolHit = PerformRaycast(pistolOrigin, pistolDir, 1);
         EnemyCombatManager.NotifyGunshot(transform.position);
         if (pistolHit.didHit)
         {
@@ -1228,7 +1231,7 @@ public class Player1 : MonoBehaviour
         }
         CameraShake.Instance?.ShakePistol(isLeftHand);
         (CrosshairSystem ?? DynamicCrosshairSystem.Instance)?.NotifyFire(1);
-        SetCooldown(Dual_Weapon_Mode ? Dual_Fire_Cooldown_Pistol : Fire_Cooldown_Pistol, isLeftHand);
+        SetCooldown(Dual_Weapon_Mode ? (isLeftHand ? Dual_Left_Fire_Cooldown_Pistol : Dual_Fire_Cooldown_Pistol) : Fire_Cooldown_Pistol, isLeftHand);
         UpdateAllAmmoUI();
         if (Weapon_Anim_System != null)
         {
@@ -1282,8 +1285,7 @@ public class Player1 : MonoBehaviour
 
         AudioSystem?.PlayFire(3, isLeftHand);
         (VFXManager ?? WeaponVFXManager.Instance)?.TriggerMuzzleFlash(3, isLeftHand);
-        GetAimRayAndAxes(3, isLeftHand, out Vector3 rifleOrigin, out Vector3 rifleForward, out Vector3 rifleRight, out Vector3 rifleUp);
-        Vector3 spreadDir = GetSpreadDirection(rifleForward, rifleRight, rifleUp, 0.02f, 0.02f);
+        GetCrosshairSpreadRay(3, isLeftHand, out Vector3 rifleOrigin, out Vector3 spreadDir);
         DamageResult rifleHit = PerformRaycast(rifleOrigin, spreadDir, 3);
         EnemyCombatManager.NotifyGunshot(transform.position);
         if (rifleHit.didHit)
@@ -1292,7 +1294,7 @@ public class Player1 : MonoBehaviour
         }
         CameraShake.Instance?.ShakeRifle(isLeftHand);
         (CrosshairSystem ?? DynamicCrosshairSystem.Instance)?.NotifyFire(3);
-        SetCooldown(Dual_Weapon_Mode ? Dual_Fire_Cooldown_Rifle : Fire_Cooldown_Rifle, isLeftHand);
+        SetCooldown(Dual_Weapon_Mode ? (isLeftHand ? Dual_Left_Fire_Cooldown_Rifle : Dual_Fire_Cooldown_Rifle) : Fire_Cooldown_Rifle, isLeftHand);
         UpdateAllAmmoUI();
         if (Weapon_Anim_System != null)
         {
@@ -1327,14 +1329,13 @@ public class Player1 : MonoBehaviour
 
         AudioSystem?.PlayFire(2, isLeftHand);
         (VFXManager ?? WeaponVFXManager.Instance)?.TriggerMuzzleFlash(2, isLeftHand);
-        GetAimRayAndAxes(2, isLeftHand, out Vector3 sgOrigin, out Vector3 sgForward, out Vector3 sgRight, out Vector3 sgUp);
         bool anyHit = false;
         bool anyHeadshot = false;
         bool anyKill = false;
         bool anyCloseKill = false;
         for (int i = 0; i < Pellet_Count; i++)
         {
-            Vector3 spreadDir = GetSpreadDirection(sgForward, sgRight, sgUp, Spread_Width, Spread_Height);
+            GetCrosshairSpreadRay(2, isLeftHand, out Vector3 sgOrigin, out Vector3 spreadDir, refreshCameraTransform: (i == 0));
             DamageResult pelletHit = PerformRaycast(sgOrigin, spreadDir, 2);
             if (pelletHit.didHit)
             {
@@ -1354,7 +1355,7 @@ public class Player1 : MonoBehaviour
         }
         CameraShake.Instance?.ShakeShotgun(isLeftHand);
         (CrosshairSystem ?? DynamicCrosshairSystem.Instance)?.NotifyFire(2);
-        SetCooldown(Dual_Weapon_Mode ? Dual_Fire_Cooldown_Shotgun : Fire_Cooldown_Shotgun, isLeftHand);
+        SetCooldown(Dual_Weapon_Mode ? (isLeftHand ? Dual_Left_Fire_Cooldown_Shotgun : Dual_Fire_Cooldown_Shotgun) : Fire_Cooldown_Shotgun, isLeftHand);
         UpdateAllAmmoUI();
         if (Weapon_Anim_System != null)
         {
@@ -1381,6 +1382,39 @@ public class Player1 : MonoBehaviour
         if (weaponObj == null) return null;
         Transform camTr = Camera.main != null ? Camera.main.transform : transform;
         return WeaponMuzzlePoint.EnsureMuzzlePoint(weaponObj, camTr);
+    }
+
+    void GetCrosshairSpreadRay(int gunID, bool isLeftHand, out Vector3 origin, out Vector3 direction, bool refreshCameraTransform = true)
+    {
+        DynamicCrosshairSystem cross = CrosshairSystem != null ? CrosshairSystem : DynamicCrosshairSystem.Instance;
+        Vector2 offsetPx;
+        if (cross != null)
+        {
+            offsetPx = cross.SampleSpreadOffsetPixels(gunID);
+        }
+        else
+        {
+            bool lowerHalf = (gunID == 1) && !Dual_Weapon_Mode;
+            float fallbackRadius = gunID == 2 ? 22f : (gunID == 3 ? 9.5f : 7f);
+            float r = fallbackRadius * Mathf.Sqrt(Random.value);
+            float angle = lowerHalf ? Random.Range(Mathf.PI, Mathf.PI * 2f) : Random.Range(0f, Mathf.PI * 2f);
+            offsetPx = new Vector2(Mathf.Cos(angle) * r, Mathf.Sin(angle) * r);
+        }
+
+        if (!WeaponWallAvoidance.ShouldShootFromMuzzleStatic && CameraShake.Instance != null)
+        {
+            Ray ray = CameraShake.Instance.GetVisualAimRay(offsetPx, refreshCameraTransform);
+            origin = ray.origin;
+            direction = ray.direction.sqrMagnitude > 0.0001f ? ray.direction.normalized : transform.forward;
+            return;
+        }
+
+        GetAimRayAndAxes(gunID, isLeftHand, out origin, out Vector3 fwd, out Vector3 right, out Vector3 up);
+        Camera cam = Camera.main;
+        float fovDeg = cam != null ? cam.fieldOfView : 60f;
+        float pxToTan = (2f * Mathf.Tan(fovDeg * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(1f, Screen.height);
+        Vector3 dir = fwd + right * (offsetPx.x * pxToTan) + up * (offsetPx.y * pxToTan);
+        direction = dir.sqrMagnitude > 0.0001f ? dir.normalized : fwd;
     }
 
     void GetAimRayAndAxes(int gunID, bool isLeftHand, out Vector3 origin, out Vector3 forward, out Vector3 right, out Vector3 up)
@@ -1926,23 +1960,14 @@ public class Player1 : MonoBehaviour
         _dualTwoHandShotgunFireQueuedLeft = false;
         _dualTwoHandShotgunFireQueuedRight = false;
 
-        float unequipMult = Weapon_Anim_System != null ? Mathf.Max(0.25f, Weapon_Anim_System.dualReloadUnequipSpeedMultiplier) : 1.65f;
         float equipMult = Weapon_Anim_System != null ? Mathf.Max(0.25f, Weapon_Anim_System.dualReloadEquipSpeedMultiplier) : 1.65f;
 
         if (doRight)
         {
-            // 1. Sol eldeki silahı hızlıca aşağı indir (Unequip)
-            if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(true, Left_Gun_ID))
-            {
-                Weapon_Anim_System.PlayDualHandUnequip(true, null, unequipMult, allowInterrupt: true);
-                float uDur = Weapon_Anim_System.GetDualHandUnequipDuration(true, unequipMult);
-                if (uDur > 0.01f) yield return new WaitForSeconds(uDur);
-            }
-
-            // 2. Sağ silahı geçici olarak normal 2 elli modda reload et
+            // 1. Sol eldeki silah anında gizlenir (unequip yok) ve sağ silah yumuşak geçişle 2 elli reload'a başlar
             _dualTwoHandReloadInTempTwoHand = true;
             SetWeaponModelsForTemporaryTwoHandReload(Right_Gun_ID);
-            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Right_Gun_ID);
+            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Right_Gun_ID, blendDuration: 0.13f);
 
             IEnumerator rightStep = RunTwoHandReloadStepForDual(isLeftTarget: false, Right_Gun_ID, isTestOverride);
             while (rightStep.MoveNext()) yield return rightStep.Current;
@@ -1953,67 +1978,45 @@ public class Player1 : MonoBehaviour
 
             if (continueToLeft)
             {
-                // Sağdan sola geç: Sol silah sol ele yükselirken sağ silah aynı anda aşağı iner (simetrik geçiş)
-                _dualTwoHandReloadInTempTwoHand = false;
-                RestoreDualWeaponModelsVisual();
-                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false, equipSpeedMultiplier: equipMult);
-
-                float transitionDur = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(true, equipMult) : 0f;
-                if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(false, Right_Gun_ID))
-                {
-                    Weapon_Anim_System.PlayDualHandUnequip(false, null, unequipMult, allowInterrupt: true);
-                    float uDurR = Weapon_Anim_System.GetDualHandUnequipDuration(false, unequipMult);
-                    if (uDurR > transitionDur) transitionDur = uDurR;
-                }
-                if (transitionDur > 0.01f) yield return new WaitForSeconds(transitionDur);
-
-                // Sol silahı KENDİ SOL ELİNDE (hand_L.L) tutup simetrik 2 elli reload oynat (Gemini animasyonları)
+                // Sağ silah reload bitince idle'a dönmeden anında kaybolsun (CS tarzı) ve sol silah hemen 2 elli reload'a başlasın
                 _dualTwoHandReloadInTempTwoHand = true;
                 SetWeaponModelsForTemporaryTwoHandReload(Left_Gun_ID, isLeftHand: true);
-                Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, mirroredForLeftHand: true);
+                Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, blendDuration: 0.10f, mirroredForLeftHand: true);
 
                 IEnumerator leftStep = RunTwoHandReloadStepForDual(isLeftTarget: true, Left_Gun_ID, isTestOverride);
                 while (leftStep.MoveNext()) yield return leftStep.Current;
 
-                // Dual moda dön & sağ silahı hızlıca geri kaldır (sol silah zaten sol elde kalır)
+                // Dual moda dön & sağ silahı kamera sarsıntısız yumuşak Equip ile geri kaldır
                 _dualTwoHandReloadInTempTwoHand = false;
                 RestoreDualWeaponModelsVisual();
-                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult);
+                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult, blendDuration: 0.14f, suppressEquipCameraShake: true, holdExitPose: true);
                 float eDurR = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(false, equipMult) : 0f;
                 if (eDurR > 0.01f) yield return new WaitForSeconds(eDurR);
             }
             else
             {
-                // Dual moda dön & sol silahı hızlıca geri kaldır (Equip)
+                // Dual moda dön & sol silahı kamera sarsıntısız yumuşak Equip ile geri kaldır
                 _dualTwoHandReloadInTempTwoHand = false;
                 RestoreDualWeaponModelsVisual();
-                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false, equipSpeedMultiplier: equipMult);
+                Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: true, playRightEquip: false, equipSpeedMultiplier: equipMult, blendDuration: 0.14f, suppressEquipCameraShake: true, holdExitPose: true);
                 float eDurL = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(true, equipMult) : 0f;
                 if (eDurL > 0.01f) yield return new WaitForSeconds(eDurL);
             }
         }
         else if (doLeft)
         {
-            // Tam tersi: Önce sağ silahı hızlıca aşağı indir (Unequip)
-            if (Weapon_Anim_System != null && Weapon_Anim_System.HasDualUnequipClip(false, Right_Gun_ID))
-            {
-                Weapon_Anim_System.PlayDualHandUnequip(false, null, unequipMult, allowInterrupt: true);
-                float uDurR = Weapon_Anim_System.GetDualHandUnequipDuration(false, unequipMult);
-                if (uDurR > 0.01f) yield return new WaitForSeconds(uDurR);
-            }
-
-            // Sol silahı KENDİ SOL ELİNDE (hand_L.L) tutup simetrik 2 elli reload oynat (Gemini animasyonları)
+            // Sağ silah anında gizlenir (unequip yok) ve sol silah yumuşak geçişle kendi sol elinde 2 elli reload'a başlar
             _dualTwoHandReloadInTempTwoHand = true;
             SetWeaponModelsForTemporaryTwoHandReload(Left_Gun_ID, isLeftHand: true);
-            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, mirroredForLeftHand: true);
+            Weapon_Anim_System?.EnterTemporaryTwoHandReload(Left_Gun_ID, blendDuration: 0.13f, mirroredForLeftHand: true);
 
             IEnumerator leftStep = RunTwoHandReloadStepForDual(isLeftTarget: true, Left_Gun_ID, isTestOverride);
             while (leftStep.MoveNext()) yield return leftStep.Current;
 
-            // Dual moda dön & sağ silahı hızlıca geri kaldır (Equip)
+            // Dual moda dön & sağ silahı kamera sarsıntısız yumuşak Equip ile geri kaldır
             _dualTwoHandReloadInTempTwoHand = false;
             RestoreDualWeaponModelsVisual();
-            Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult);
+            Weapon_Anim_System?.ExitTemporaryTwoHandReload(Right_Gun_ID, Left_Gun_ID, playLeftEquip: false, playRightEquip: true, equipSpeedMultiplier: equipMult, blendDuration: 0.14f, suppressEquipCameraShake: true, holdExitPose: true);
             float eDurR = Weapon_Anim_System != null ? Weapon_Anim_System.GetDualHandEquipDuration(false, equipMult) : 0f;
             if (eDurR > 0.01f) yield return new WaitForSeconds(eDurR);
         }

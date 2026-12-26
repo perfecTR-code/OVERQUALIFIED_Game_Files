@@ -1356,26 +1356,34 @@ public class CameraShake : MonoBehaviour
     /// </summary>
     public Ray GetVisualAimRay()
     {
-        Quaternion baseRot = (cachedFPSCamera != null)
-            ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f)
-            : transform.localRotation;
-        Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
-        Vector3 totalPosOffset = currentBobPos + _wolfInertiaPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
-        Vector3 totalRotOffset = currentBobRot + _wolfInertiaRot + _wolfStepTremorRot + new Vector3(0f, 0f, _wolfStrafeRoll) + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
+        return GetVisualAimRay(Vector2.zero, refreshCameraTransform: true);
+    }
 
-        transform.localPosition = initialLocalPos + totalPosOffset;
-        transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
-
-        // 5B. Kafa (Kamera) ve Kollar (Armature) bağımsızlığı: aynı karede sıfır gecikmeli ters dönüşüm
-        if (WeaponSwaySystem.Instance != null)
+    public Ray GetVisualAimRay(Vector2 screenPixelOffset, bool refreshCameraTransform = true)
+    {
+        if (refreshCameraTransform)
         {
-            if (decoupleArmatureFromAnimCamera && enableAnimationCameraShake && _animCamBoneActiveThisFrame)
+            Quaternion baseRot = (cachedFPSCamera != null)
+                ? Quaternion.Euler(cachedFPSCamera.CurrentPitch, cachedFPSCamera.CurrentLocalYawOffset, 0f)
+                : transform.localRotation;
+            Vector3 animCamWorldPos = baseRot * _currentAnimCamPos;
+            Vector3 totalPosOffset = currentBobPos + _wolfInertiaPos + currentRecoilPos + _reloadCurrentPos + _lastShakePosOffset + animCamWorldPos + ExternalPosOffset + KickPosOffset + _landingPosOffset;
+            Vector3 totalRotOffset = currentBobRot + _wolfInertiaRot + _wolfStepTremorRot + new Vector3(0f, 0f, _wolfStrafeRoll) + currentRecoilRot + _reloadCurrentRot + _lastShakeRotOffset + ExternalRotOffset + KickRotOffset + _landingRotOffset;
+
+            transform.localPosition = initialLocalPos + totalPosOffset;
+            transform.localRotation = baseRot * _currentAnimCamRot * Quaternion.Euler(totalRotOffset);
+
+            // 5B. Kafa (Kamera) ve Kollar (Armature) bağımsızlığı: aynı karede sıfır gecikmeli ters dönüşüm
+            if (WeaponSwaySystem.Instance != null)
             {
-                WeaponSwaySystem.Instance.ApplyAnimatedCameraDecoupling(_currentAnimCamRot, _currentAnimCamPos);
-            }
-            else
-            {
-                WeaponSwaySystem.Instance.ClearAnimatedCameraDecoupling();
+                if (decoupleArmatureFromAnimCamera && enableAnimationCameraShake && _animCamBoneActiveThisFrame)
+                {
+                    WeaponSwaySystem.Instance.ApplyAnimatedCameraDecoupling(_currentAnimCamRot, _currentAnimCamPos);
+                }
+                else
+                {
+                    WeaponSwaySystem.Instance.ClearAnimatedCameraDecoupling();
+                }
             }
         }
 
@@ -1392,10 +1400,17 @@ public class CameraShake : MonoBehaviour
                     screenPt = new Vector2(guiCenter.x, Screen.height - guiCenter.y);
                 }
             }
+            screenPt += screenPixelOffset;
+            screenPt.x = Mathf.Clamp(screenPt.x, 1f, Mathf.Max(1f, Screen.width - 1f));
+            screenPt.y = Mathf.Clamp(screenPt.y, 1f, Mathf.Max(1f, Screen.height - 1f));
             return cam.ScreenPointToRay(screenPt);
         }
 
-        return new Ray(transform.position, transform.forward);
+        float fallbackTan = (2f * Mathf.Tan(30f * Mathf.Deg2Rad)) / Mathf.Max(1f, Screen.height);
+        Vector3 fallbackDir = transform.forward
+            + transform.right * (screenPixelOffset.x * fallbackTan)
+            + transform.up * (screenPixelOffset.y * fallbackTan);
+        return new Ray(transform.position, fallbackDir.sqrMagnitude > 0.0001f ? fallbackDir.normalized : transform.forward);
     }
 
     /// <summary>

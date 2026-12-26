@@ -64,3 +64,11 @@ rebuild_*_result.txt
 rebuild_run_log.txt
 sm_build_log.txt
 state_machine_build_result.txt
+
+# Paid / large 3rd-party Asset Store packs
+Assets/DAVFX/
+Assets/DAVFX.meta
+Assets/FImpossible Creations/
+Assets/FImpossible Creations.meta
+Assets/VolumetricLightBeamPackage/
+Assets/VolumetricLightBeamPackage.meta

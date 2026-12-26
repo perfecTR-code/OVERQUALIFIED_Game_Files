@@ -94,7 +94,8 @@ public class WeaponVFXManager : MonoBehaviour
     public bool enableInGameMenu = true;
     private bool _showMenu = false;
     public static bool IsMenuOpen => Instance != null && Instance._showMenu;
-    private Rect _windowRect = new Rect(20, 20, 360, 520);
+    private Rect _windowRect = new Rect(20, 20, 430, 560);
+    private Vector2 _scrollPos = Vector2.zero;
 
     // Dinamik Işık Havuzu (Garbage Collector ve FPS drop oluşturmaz)
     private Light _flashLight;
@@ -410,18 +411,70 @@ public class WeaponVFXManager : MonoBehaviour
     {
         if (!_showMenu || !enableInGameMenu) return;
 
+        float maxH = Mathf.Max(320f, Screen.height - 40f);
+        float maxW = Mathf.Max(380f, Screen.width - 40f);
+        _windowRect.width = Mathf.Min(430f, maxW);
+        _windowRect.height = Mathf.Min(560f, maxH);
+        _windowRect.x = Mathf.Clamp(_windowRect.x, 10f, Mathf.Max(10f, Screen.width - _windowRect.width - 10f));
+        _windowRect.y = Mathf.Clamp(_windowRect.y, 10f, Mathf.Max(10f, Screen.height - _windowRect.height - 10f));
+
         GUI.backgroundColor = new Color(0.12f, 0.12f, 0.16f, 0.95f);
-        _windowRect = GUI.Window(999, _windowRect, DrawTweakWindow, "🔥 VFX KONTROL MERKEZİ (DUSK / TURBO OVERKILL)");
+        _windowRect = GUI.Window(999, _windowRect, DrawTweakWindow, "🔥 VFX KONTROL MERKEZİ [F10]");
+    }
+
+    private void DrawMuzzleScaleRowWithTest(string label, ref float scaleVal, float min, float max, int gunId, Player1 player)
+    {
+        bool isDual = player != null && player.Dual_Weapon_Mode;
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"{label}: {scaleVal:F1}x", GUILayout.Width(140));
+        scaleVal = GUILayout.HorizontalSlider(scaleVal, min, max);
+        Color prev = GUI.color;
+        GUI.color = new Color(1f, 0.55f, 0.25f);
+        if (isDual)
+        {
+            if (GUILayout.Button("🔥 Sol", GUILayout.Width(52), GUILayout.Height(20)))
+            {
+                TriggerMuzzleFlash(gunId, true);
+            }
+            if (GUILayout.Button("🔥 Sağ", GUILayout.Width(52), GUILayout.Height(20)))
+            {
+                TriggerMuzzleFlash(gunId, false);
+            }
+        }
+        else
+        {
+            if (GUILayout.Button("🔥 Test", GUILayout.Width(68), GUILayout.Height(20)))
+            {
+                TriggerMuzzleFlash(gunId, false);
+            }
+        }
+        GUI.color = prev;
+        GUILayout.EndHorizontal();
     }
 
     void DrawTweakWindow(int windowID)
     {
-        GUILayout.Space(6);
-        GUILayout.Label("<b>--- POMPALI (SHOTGUN) AYARLARI ---</b>");
+        Player1 player = Player1.Instance != null ? Player1.Instance : FindFirstObjectByType<Player1>();
+
+        GUILayout.Space(4);
+        _scrollPos = GUILayout.BeginScrollView(_scrollPos, GUILayout.ExpandHeight(true));
+
+        GUILayout.Label("<b>--- AK-74 (TÜFEK) AYARLARI ---</b>");
+        DrawMuzzleScaleRowWithTest("Flaş Boyutu", ref rifleConfig.scaleMultiplier, 0.5f, 4.0f, 3, player);
+
         GUILayout.BeginHorizontal();
-        GUILayout.Label($"Flaş Boyutu: {shotgunConfig.scaleMultiplier:F1}x", GUILayout.Width(140));
-        shotgunConfig.scaleMultiplier = GUILayout.HorizontalSlider(shotgunConfig.scaleMultiplier, 0.5f, 4.0f);
+        GUILayout.Label($"Işık Parlaklığı: {rifleConfig.lightIntensity:F1}", GUILayout.Width(140));
+        rifleConfig.lightIntensity = GUILayout.HorizontalSlider(rifleConfig.lightIntensity, 1.0f, 20.0f);
         GUILayout.EndHorizontal();
+
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"Işık Menzili: {rifleConfig.lightRange:F0}m", GUILayout.Width(140));
+        rifleConfig.lightRange = GUILayout.HorizontalSlider(rifleConfig.lightRange, 5.0f, 30.0f);
+        GUILayout.EndHorizontal();
+
+        GUILayout.Space(10);
+        GUILayout.Label("<b>--- POMPALI (SHOTGUN) AYARLARI ---</b>");
+        DrawMuzzleScaleRowWithTest("Flaş Boyutu", ref shotgunConfig.scaleMultiplier, 0.5f, 4.0f, 2, player);
 
         GUILayout.BeginHorizontal();
         GUILayout.Label($"Işık Parlaklığı: {shotgunConfig.lightIntensity:F1}", GUILayout.Width(140));
@@ -435,10 +488,7 @@ public class WeaponVFXManager : MonoBehaviour
 
         GUILayout.Space(10);
         GUILayout.Label("<b>--- TABANCA (PISTOL) AYARLARI ---</b>");
-        GUILayout.BeginHorizontal();
-        GUILayout.Label($"Flaş Boyutu: {pistolConfig.scaleMultiplier:F1}x", GUILayout.Width(140));
-        pistolConfig.scaleMultiplier = GUILayout.HorizontalSlider(pistolConfig.scaleMultiplier, 0.5f, 3.0f);
-        GUILayout.EndHorizontal();
+        DrawMuzzleScaleRowWithTest("Flaş Boyutu", ref pistolConfig.scaleMultiplier, 0.5f, 3.0f, 1, player);
 
         GUILayout.BeginHorizontal();
         GUILayout.Label($"Işık Parlaklığı: {pistolConfig.lightIntensity:F1}", GUILayout.Width(140));
@@ -454,6 +504,8 @@ public class WeaponVFXManager : MonoBehaviour
         impactScale = GUILayout.HorizontalSlider(impactScale, 0.5f, 2.5f);
         GUILayout.EndHorizontal();
 
+        GUILayout.EndScrollView();
+
         if (_saveFeedbackTimer > 0f && !string.IsNullOrEmpty(_saveFeedbackMessage))
         {
             GUI.color = new Color(0.45f, 1f, 0.55f);
@@ -461,17 +513,7 @@ public class WeaponVFXManager : MonoBehaviour
             GUI.color = Color.white;
         }
 
-        GUILayout.Space(10);
-        GUI.color = new Color(1f, 0.4f, 0.2f);
-        if (GUILayout.Button("🔥 ATEŞ ET (TEST ET)"))
-        {
-            Player1 player = Player1.Instance != null ? Player1.Instance : FindFirstObjectByType<Player1>();
-            int currentGun = player != null ? player.Right_Gun_ID : 2;
-            TriggerMuzzleFlash(currentGun, false);
-        }
-        GUI.color = Color.white;
-
-        GUILayout.Space(4);
+        GUILayout.Space(8);
         GUILayout.BeginHorizontal();
         GUI.color = new Color(0.35f, 0.85f, 0.45f);
         if (GUILayout.Button("💾 KAYDET"))

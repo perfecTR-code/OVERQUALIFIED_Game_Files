@@ -28,8 +28,9 @@ public class PauseMenuUI : MonoBehaviour
         Controls = 0,
         Gameplay = 1,
         Video = 2,
-        Audio = 3,
-        Effects = 4
+        UI = 3,
+        Audio = 4,
+        Effects = 5
     }
 
     [Serializable]
@@ -51,23 +52,35 @@ public class PauseMenuUI : MonoBehaviour
         public float musicVolume = 0.70f;
         public float dialogueVolume = 0.90f;
         public int goreLevelIndex = 2; // 0: Low, 1: Standard, 2: Brutal
+
+        // Typography & layout fields (guarded against 0f defaults on older saves)
+        public bool hasTypographyFields = true;
+        public int menuFontFamilyIndex = 0;   // 0: Oswald, 1: Barlow Condensed, 2: Bahnschrift (OS), 3: Unity Default
+        public int menuHeadWeightIndex = 3;   // 0..4: Light, Regular, Medium, SemiBold, Bold
+        public int menuBodyWeightIndex = 1;   // 0..4: Light, Regular, Medium, SemiBold, Bold
+        public int menuFontSizePercent = 100; // 80..135
+        public int sidebarFontSize = 18;      // 14..24
+        public bool menuExtraBoldHeadings = false;
+        public int logoOffsetX = 42;          // 0..80
     }
 
     private const string SettingsPrefsKey = "OVERQUALIFIED_PauseSettingsV1";
     private static readonly int[] TargetFpsValues = { -1, 60, 120, 144, 240 };
     private static readonly string[] TargetFpsLabels = { "Unlimited", "60 FPS", "120 FPS", "144 FPS", "240 FPS" };
-    private static readonly string[] SettingsTabLabels = { "CONTROLS", "GAMEPLAY", "VIDEO", "AUDIO", "EFFECTS" };
+    private static readonly string[] SettingsTabLabels = { "CONTROLS", "GAMEPLAY", "VIDEO", "UI", "AUDIO", "EFFECTS" };
     private static readonly string[] DifficultyLabels = { "Standard", "Hardcore", "Nightmare" };
     private static readonly string[] GoreLevelLabels = { "Low", "Standard", "Brutal" };
+    private static readonly string[] FontFamilyLabels = { "Oswald", "Barlow Condensed", "Bahnschrift (OS)", "Unity Default" };
+    private static readonly string[] FontWeightLabels = { "Light", "Regular", "Medium", "SemiBold", "Bold" };
 
     // Bottom-up order (0 = bottom-most, 4 = top of bottom-up stack)
     private static readonly string[] NavLabels =
     {
-        "✕  QUIT GAME",
-        "↻  RESTART LEVEL",
-        "◆  GORE TEST ARENA",
-        "⚙  SETTINGS",
-        "▶  RESUME"
+        "QUIT GAME",
+        "RESTART LEVEL",
+        "GORE TEST ARENA",
+        "SETTINGS",
+        "RESUME"
     };
 
     private PauseSettingsData _settings = new PauseSettingsData();
@@ -101,6 +114,13 @@ public class PauseMenuUI : MonoBehaviour
     private static readonly int ShaderPropReveal = Shader.PropertyToID("_Reveal");
 
     private readonly float[] _navHoverBlend = new float[NavLabels.Length];
+    private readonly float[] _navClickPulse = new float[NavLabels.Length];
+    private readonly float[] _tabClickPulse = new float[SettingsTabLabels.Length];
+    private readonly float[] _footerClickPulse = new float[3];
+    private int _rowClickPulseIndex = -1;
+    private float _rowClickPulse = 0f;
+    private int _rowClickDir = -1;
+    private const float ClickPulseDuration = 0.17f;
     private int _lastHoveredNavIndex = -1;
     private SettingsSubTab _activeSettingsTab = SettingsSubTab.Controls;
     private int _hoveredSettingRow = 0;
@@ -198,6 +218,14 @@ public class PauseMenuUI : MonoBehaviour
     private GUIStyle _gtaFooterCounterStyle;
     private GUIStyle _gtaFooterActionStyle;
     private GUIStyle _gtaKeyBadgeRowStyle;
+
+    private readonly Font[] _oswaldFonts = new Font[5]; // 0: Light, 1: Regular, 2: Medium, 3: SemiBold, 4: Bold
+    private Font _barlowHeadFont;
+    private Font _barlowBodyFont;
+    private Font _osBahnschriftHeadFont;
+    private Font _osBahnschriftBodyFont;
+    private bool _fontsLoaded;
+    private readonly PauseHoverExecutionAnim _hoverAnim = new PauseHoverExecutionAnim();
 
     private readonly List<Canvas> _hiddenHudCanvases = new List<Canvas>();
     private string _frozenTimecodeStr = "00:00:00:00";
@@ -442,8 +470,30 @@ public class PauseMenuUI : MonoBehaviour
             {
                 bool activeViewHighlight = (i == 3 && _currentView == PauseView.Settings);
                 float target = (_lastHoveredNavIndex == i || activeViewHighlight) ? 1f : 0f;
-                _navHoverBlend[i] = Mathf.MoveTowards(_navHoverBlend[i], target, udt * 10f);
+                float rate = target > _navHoverBlend[i] ? 2.6f : 4.2f;
+                _navHoverBlend[i] = Mathf.MoveTowards(_navHoverBlend[i], target, udt * rate);
             }
+
+            float pulseDecay = udt / ClickPulseDuration;
+            for (int i = 0; i < _navClickPulse.Length; i++)
+            {
+                if (_navClickPulse[i] > 0f) _navClickPulse[i] = Mathf.Max(0f, _navClickPulse[i] - pulseDecay);
+            }
+            for (int i = 0; i < _tabClickPulse.Length; i++)
+            {
+                if (_tabClickPulse[i] > 0f) _tabClickPulse[i] = Mathf.Max(0f, _tabClickPulse[i] - pulseDecay);
+            }
+            for (int i = 0; i < _footerClickPulse.Length; i++)
+            {
+                if (_footerClickPulse[i] > 0f) _footerClickPulse[i] = Mathf.Max(0f, _footerClickPulse[i] - pulseDecay);
+            }
+            if (_rowClickPulse > 0f)
+            {
+                _rowClickPulse = Mathf.Max(0f, _rowClickPulse - pulseDecay);
+                if (_rowClickPulse <= 0f) _rowClickPulseIndex = -1;
+            }
+
+            _hoverAnim.Update(udt);
 
             if (_currentView == PauseView.Settings)
             {
@@ -570,6 +620,10 @@ public class PauseMenuUI : MonoBehaviour
     {
         if (_activeSettingsTab == tab) return;
         _activeSettingsTab = tab;
+        int tabIdx = (int)tab;
+        if (tabIdx >= 0 && tabIdx < _tabClickPulse.Length) _tabClickPulse[tabIdx] = 1f;
+        _rowClickPulse = 0f;
+        _rowClickPulseIndex = -1;
         _hoveredSettingRow = 0;
         _lastSettingHoverSoundRow = -1;
         _settingsScroll = Vector2.zero;
@@ -596,7 +650,13 @@ public class PauseMenuUI : MonoBehaviour
         for (int i = 0; i < _navHoverBlend.Length; i++)
         {
             _navHoverBlend[i] = 0f;
+            _navClickPulse[i] = 0f;
         }
+        for (int i = 0; i < _tabClickPulse.Length; i++) _tabClickPulse[i] = 0f;
+        for (int i = 0; i < _footerClickPulse.Length; i++) _footerClickPulse[i] = 0f;
+        _rowClickPulse = 0f;
+        _rowClickPulseIndex = -1;
+        _hoverAnim.ResetAll();
     }
 
     public void PauseGame()
@@ -1218,6 +1278,27 @@ public class PauseMenuUI : MonoBehaviour
                     parsed.dialogueVolume = Mathf.Clamp01(parsed.dialogueVolume);
                     parsed.goreLevelIndex = Mathf.Clamp(parsed.goreLevelIndex, 0, GoreLevelLabels.Length - 1);
                 }
+
+                if (!parsed.hasTypographyFields || parsed.menuFontSizePercent <= 0)
+                {
+                    parsed.hasTypographyFields = true;
+                    parsed.menuFontFamilyIndex = 0;
+                    parsed.menuHeadWeightIndex = 3;
+                    parsed.menuBodyWeightIndex = 1;
+                    parsed.menuFontSizePercent = 100;
+                    parsed.sidebarFontSize = 18;
+                    parsed.menuExtraBoldHeadings = false;
+                    parsed.logoOffsetX = 42;
+                }
+                else
+                {
+                    parsed.menuFontFamilyIndex = Mathf.Clamp(parsed.menuFontFamilyIndex, 0, FontFamilyLabels.Length - 1);
+                    parsed.menuHeadWeightIndex = Mathf.Clamp(parsed.menuHeadWeightIndex, 0, FontWeightLabels.Length - 1);
+                    parsed.menuBodyWeightIndex = Mathf.Clamp(parsed.menuBodyWeightIndex, 0, FontWeightLabels.Length - 1);
+                    parsed.menuFontSizePercent = Mathf.Clamp(parsed.menuFontSizePercent, 80, 135);
+                    parsed.sidebarFontSize = parsed.sidebarFontSize > 0 ? Mathf.Clamp(parsed.sidebarFontSize, 14, 24) : 18;
+                    parsed.logoOffsetX = Mathf.Clamp(parsed.logoOffsetX, 0, 80);
+                }
                 _settings = parsed;
             }
         }
@@ -1244,6 +1325,8 @@ public class PauseMenuUI : MonoBehaviour
         {
             _tuningManager.showCornerHotkeyHint = _settings.showDevHintBar;
         }
+
+        ApplyTypographyToStyles();
     }
 
     private void SaveAllSettings()
@@ -1371,7 +1454,7 @@ public class PauseMenuUI : MonoBehaviour
             GUI.DrawTexture(new Rect(platformX, 0f, sidebarWidth, Screen.height), _leftPlatformFillTex, ScaleMode.StretchToFill);
 
             // 3. Domino Step 0: top-left logo / title fades & sharpens from low-contrast darkness
-            float headerX = platformX + 28f;
+            float headerX = platformX + Mathf.Clamp(_settings.logoOffsetX, 0, 80);
             float headerY = 34f;
             float navStartY;
             float logoRaw = Mathf.Clamp01(_dominoElapsed / DominoItemDuration);
@@ -1381,7 +1464,7 @@ public class PauseMenuUI : MonoBehaviour
             if (_logoTex != null)
             {
                 float aspect = _logoTex.width / (float)Mathf.Max(1, _logoTex.height);
-                float logoW = Mathf.Min(sidebarWidth - 68f, 215f);
+                float logoW = Mathf.Min(sidebarWidth - Mathf.Max(68f, _settings.logoOffsetX + 28f), 215f);
                 float logoH = logoW / Mathf.Max(0.25f, aspect);
                 if (logoT > 0.001f)
                 {
@@ -1538,35 +1621,61 @@ public class PauseMenuUI : MonoBehaviour
             }
 
             float blend = _navHoverBlend[i];
+            float smoothBlend = blend * blend * (3f - 2f * blend);
             bool isQuit = (i == 0);
+            float navPulse = _navClickPulse[i];
+            Rect drawRect = itemRect;
+            drawRect.x += EvalClickKickX(navPulse, 6f);
 
             if (Event.current.type == EventType.Repaint)
             {
-                if (blend > 0.01f)
+                float slideX = 14f + (4f * smoothBlend);
+                string navText = (i == 2 && GoreTestArenaController.IsPlayerInArena)
+                    ? "EXIT GORE ARENA"
+                    : NavLabels[i];
+
+                float hoverAlpha = smoothBlend * reveal;
+                if (hoverAlpha > 0.005f)
                 {
-                    GUI.color = new Color(1f, 1f, 1f, blend * reveal);
-                    GUI.DrawTexture(itemRect, isQuit ? _navQuitBarTex : _navHoverBarTex, ScaleMode.StretchToFill);
+                    GUI.color = new Color(1f, 1f, 1f, hoverAlpha);
+                    GUI.DrawTexture(drawRect, isQuit ? _navQuitBarTex : _navHoverBarTex, ScaleMode.StretchToFill);
+
+                    if (i != 2)
+                    {
+                        float textW = _navLabelStyle.CalcSize(new GUIContent(navText)).x;
+                        float animStartX = slideX + textW + 14f;
+                        float animW = Mathf.Max(0f, drawRect.width - animStartX - 6f);
+                        if (animW >= 90f)
+                        {
+                            Rect animStageRect = new Rect(drawRect.x + animStartX, drawRect.y, animW, drawRect.height);
+                            _hoverAnim.Draw(i, animStageRect, hoverAlpha);
+                        }
+                    }
                 }
 
                 Color idleCol = new Color(0.92f, 0.92f, 0.94f, 0.95f);
                 Color activeTextCol = Color.black;
-                Color targetLabelCol = Color.Lerp(idleCol, activeTextCol, blend);
+                Color targetLabelCol = Color.Lerp(idleCol, activeTextCol, smoothBlend);
                 Color labelCol = Color.Lerp(new Color(0.14f, 0.14f, 0.16f, 0f), targetLabelCol, reveal);
                 labelCol.a = targetLabelCol.a * reveal;
-                float slideX = 14f + (4f * blend);
 
                 _navLabelStyle.normal.textColor = labelCol;
                 _navLabelStyle.hover.textColor = labelCol;
                 _navLabelStyle.active.textColor = labelCol;
                 _navLabelStyle.focused.textColor = labelCol;
                 GUI.color = Color.white;
-                string navText = (i == 2 && GoreTestArenaController.IsPlayerInArena)
-                    ? "◂  EXIT GORE ARENA"
-                    : NavLabels[i];
                 GUI.Label(
-                    new Rect(itemRect.x + slideX, itemRect.y, itemRect.width - slideX, itemRect.height),
+                    new Rect(drawRect.x + slideX, drawRect.y, drawRect.width - slideX, drawRect.height),
                     navText,
                     _navLabelStyle);
+
+                float flashA = EvalClickFlashAlpha(navPulse, 0.90f) * reveal;
+                if (flashA > 0.005f && _whiteTex != null)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, flashA);
+                    GUI.DrawTexture(drawRect, _whiteTex);
+                    GUI.color = Color.white;
+                }
             }
 
             if (interactive && GUI.Button(itemRect, GUIContent.none, GUIStyle.none))
@@ -1582,6 +1691,10 @@ public class PauseMenuUI : MonoBehaviour
                 if (hoveredNow >= 0)
                 {
                     PlayHoverSound();
+                    if (hoveredNow != 2)
+                    {
+                        _hoverAnim.TriggerForSlot(hoveredNow);
+                    }
                 }
                 _lastHoveredNavIndex = hoveredNow;
             }
@@ -1590,6 +1703,10 @@ public class PauseMenuUI : MonoBehaviour
 
     private void HandleNavClick(int navIndex)
     {
+        if (navIndex >= 0 && navIndex < _navClickPulse.Length)
+        {
+            _navClickPulse[navIndex] = 1f;
+        }
         switch (navIndex)
         {
             case 4: // RESUME
@@ -1659,13 +1776,24 @@ public class PauseMenuUI : MonoBehaviour
 
             if (Event.current.type == EventType.Repaint)
             {
+                float tabPulse = _tabClickPulse[t];
+                Rect drawTab = tabRect;
+                drawTab.x += EvalClickKickX(tabPulse, 5f);
+
                 GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
-                GUI.DrawTexture(tabRect, highlighted ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
+                GUI.DrawTexture(drawTab, highlighted ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
 
                 Color txtCol = highlighted ? Color.black : new Color(0.90f, 0.88f, 0.89f, 0.92f);
                 SetStyleAllTextColors(_gtaTabStyle, txtCol);
                 GUI.color = new Color(1f, 1f, 1f, fadeAlpha);
-                GUI.Label(tabRect, lbl, _gtaTabStyle);
+                GUI.Label(drawTab, lbl, _gtaTabStyle);
+
+                float tabFlashA = EvalClickFlashAlpha(tabPulse, 0.85f) * fadeAlpha;
+                if (tabFlashA > 0.005f && _whiteTex != null)
+                {
+                    GUI.color = new Color(1f, 1f, 1f, tabFlashA);
+                    GUI.DrawTexture(drawTab, _whiteTex);
+                }
             }
 
             if (GUI.Button(tabRect, GUIContent.none, GUIStyle.none))
@@ -1713,6 +1841,9 @@ public class PauseMenuUI : MonoBehaviour
             case SettingsSubTab.Video:
                 DrawGtaVideoTab(rowContentW);
                 break;
+            case SettingsSubTab.UI:
+                DrawGtaUiTab(rowContentW);
+                break;
             case SettingsSubTab.Audio:
                 DrawGtaAudioTab(rowContentW);
                 break;
@@ -1759,20 +1890,20 @@ public class PauseMenuUI : MonoBehaviour
         float bx = inner.xMax;
 
         bx -= 118f;
-        if (DrawGtaFooterButton(new Rect(bx, btnY, 118f, btnH), "BACK  [ESC]", fadeAlpha))
+        if (DrawGtaFooterButton(0, new Rect(bx, btnY, 118f, btnH), "BACK  [ESC]", fadeAlpha))
         {
             _pendingView = PauseView.Main;
             _hasPendingView = true;
         }
 
         bx -= 160f;
-        if (DrawGtaFooterButton(new Rect(bx, btnY, 152f, btnH), "RESTORE DEFAULTS", fadeAlpha))
+        if (DrawGtaFooterButton(1, new Rect(bx, btnY, 152f, btnH), "RESTORE DEFAULTS", fadeAlpha))
         {
             _pendingResetDefaults = true;
         }
 
         bx -= 136f;
-        if (DrawGtaFooterButton(new Rect(bx, btnY, 128f, btnH), "SAVE & APPLY", fadeAlpha))
+        if (DrawGtaFooterButton(2, new Rect(bx, btnY, 128f, btnH), "SAVE & APPLY", fadeAlpha))
         {
             _pendingSaveAndBack = true;
         }
@@ -1789,17 +1920,48 @@ public class PauseMenuUI : MonoBehaviour
         GUI.Label(r, label, _gtaKeyCapStyle);
     }
 
-    private bool DrawGtaFooterButton(Rect r, string label, float alpha)
+    private static float EvalClickKickX(float pulse, float maxKick)
+    {
+        if (pulse <= 0.001f) return 0f;
+        float t = 1f - Mathf.Clamp01(pulse); // 0 -> 1
+        if (t < 0.25f) return Mathf.Lerp(0f, -maxKick, t / 0.25f);
+        if (t < 0.60f) return Mathf.Lerp(-maxKick, maxKick * 0.35f, (t - 0.25f) / 0.35f);
+        return Mathf.Lerp(maxKick * 0.35f, 0f, (t - 0.60f) / 0.40f);
+    }
+
+    private static float EvalClickFlashAlpha(float pulse, float maxAlpha)
+    {
+        if (pulse <= 0.001f) return 0f;
+        return Mathf.Pow(Mathf.Clamp01(pulse), 1.6f) * maxAlpha;
+    }
+
+    private bool DrawGtaFooterButton(int footerIdx, Rect r, string label, float alpha)
     {
         bool hovered = r.Contains(Event.current.mousePosition);
+        float pulse = (footerIdx >= 0 && footerIdx < _footerClickPulse.Length) ? _footerClickPulse[footerIdx] : 0f;
+        Rect drawR = r;
+        drawR.x += EvalClickKickX(pulse, 5f);
+
         if (Event.current.type == EventType.Repaint)
         {
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            GUI.DrawTexture(r, hovered ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
+            GUI.DrawTexture(drawR, hovered ? _tabActiveTex : _tabIdleTex, ScaleMode.StretchToFill);
             SetStyleAllTextColors(_gtaFooterActionStyle, hovered ? Color.black : new Color(0.92f, 0.90f, 0.91f, 0.94f));
-            GUI.Label(r, label, _gtaFooterActionStyle);
+            GUI.Label(drawR, label, _gtaFooterActionStyle);
+
+            float flashA = EvalClickFlashAlpha(pulse, 0.85f) * alpha;
+            if (flashA > 0.005f && _whiteTex != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, flashA);
+                GUI.DrawTexture(drawR, _whiteTex);
+            }
         }
-        return GUI.Button(r, GUIContent.none, GUIStyle.none);
+        if (GUI.Button(r, GUIContent.none, GUIStyle.none))
+        {
+            if (footerIdx >= 0 && footerIdx < _footerClickPulse.Length) _footerClickPulse[footerIdx] = 1f;
+            return true;
+        }
+        return false;
     }
 
     private void UpdateSettingDescription(int rowIdx, bool isHovered, string title, string desc, string note)
@@ -1837,7 +1999,11 @@ public class PauseMenuUI : MonoBehaviour
 
         if (Event.current.type == EventType.Repaint)
         {
-            DrawGtaRowChrome(rowRect, hovered);
+            float rowPulse = (_rowClickPulseIndex == rowIdx) ? _rowClickPulse : 0f;
+            Rect drawRow = rowRect;
+            drawRow.x += EvalClickKickX(rowPulse, 2.5f) * (-_rowClickDir);
+
+            DrawGtaRowChrome(drawRow, hovered);
 
             Color fg = hovered
                 ? Color.black
@@ -1846,21 +2012,32 @@ public class PauseMenuUI : MonoBehaviour
             SetStyleAllTextColors(_gtaRowValueStyle, fg);
 
             GUI.color = Color.white;
-            GUI.Label(new Rect(rowRect.x + 14f, rowRect.y, rowRect.width - 140f, rowRect.height), label, _gtaRowLabelStyle);
-            GUI.Label(new Rect(rowRect.xMax - 122f, rowRect.y, 58f, rowRect.height), value ? "On" : "Off", _gtaRowValueStyle);
+            GUI.Label(new Rect(drawRow.x + 14f, drawRow.y, drawRow.width - 140f, drawRow.height), label, _gtaRowLabelStyle);
+            GUI.Label(new Rect(drawRow.xMax - 122f, drawRow.y, 58f, drawRow.height), value ? "On" : "Off", _gtaRowValueStyle);
 
             Texture2D pillTex = value
                 ? (hovered ? _toggleOnHoverTex : _toggleOnTex)
                 : (hovered ? _toggleOffHoverTex : _toggleOffTex);
             if (pillTex != null)
             {
-                GUI.DrawTexture(new Rect(rowRect.xMax - 54f, rowRect.y + 10f, 40f, 20f), pillTex, ScaleMode.StretchToFill);
+                GUI.DrawTexture(new Rect(drawRow.xMax - 54f, drawRow.y + 10f, 40f, 20f), pillTex, ScaleMode.StretchToFill);
+            }
+
+            float rowFlashA = EvalClickFlashAlpha(rowPulse, 0.42f);
+            if (rowFlashA > 0.005f && _whiteTex != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, rowFlashA);
+                GUI.DrawTexture(drawRow, _whiteTex);
+                GUI.color = Color.white;
             }
         }
 
         if (enabled && GUI.Button(rowRect, GUIContent.none, GUIStyle.none))
         {
             newValue = !value;
+            _rowClickPulseIndex = rowIdx;
+            _rowClickPulse = 1f;
+            _rowClickDir = -1;
             PlayClickSound(isBack: false);
             return true;
         }
@@ -1879,7 +2056,14 @@ public class PauseMenuUI : MonoBehaviour
 
         if (Event.current.type == EventType.Repaint)
         {
-            DrawGtaRowChrome(rowRect, hovered);
+            float rowPulse = (_rowClickPulseIndex == rowIdx) ? _rowClickPulse : 0f;
+            float kickX = EvalClickKickX(rowPulse, 2.5f) * (-_rowClickDir);
+            Rect drawRow = rowRect;
+            drawRow.x += kickX;
+            Rect drawLeftArrow = new Rect(leftArrow.x + kickX, leftArrow.y, leftArrow.width, leftArrow.height);
+            Rect drawRightArrow = new Rect(rightArrow.x + kickX, rightArrow.y, rightArrow.width, rightArrow.height);
+
+            DrawGtaRowChrome(drawRow, hovered);
 
             Color fg = hovered
                 ? Color.black
@@ -1894,18 +2078,26 @@ public class PauseMenuUI : MonoBehaviour
             SetStyleAllTextColors(_gtaArrowBtnStyle, fg);
 
             GUI.color = Color.white;
-            GUI.Label(new Rect(rowRect.x + 14f, rowRect.y, rowRect.width - 230f, rowRect.height), label, _gtaRowLabelStyle);
+            GUI.Label(new Rect(drawRow.x + 14f, drawRow.y, drawRow.width - 230f, drawRow.height), label, _gtaRowLabelStyle);
 
-            float rightAnchor = rowRect.xMax - 58f;
+            float rightAnchor = drawRow.xMax - 58f;
             if (!string.IsNullOrEmpty(counterText))
             {
-                GUI.Label(new Rect(rightAnchor - 48f, rowRect.y, 44f, rowRect.height), counterText, _gtaRowCounterStyle);
+                GUI.Label(new Rect(rightAnchor - 48f, drawRow.y, 44f, drawRow.height), counterText, _gtaRowCounterStyle);
                 rightAnchor -= 52f;
             }
-            GUI.Label(new Rect(rightAnchor - 120f, rowRect.y, 118f, rowRect.height), valueText, _gtaRowValueStyle);
+            GUI.Label(new Rect(rightAnchor - 120f, drawRow.y, 118f, drawRow.height), valueText, _gtaRowValueStyle);
 
-            GUI.Label(leftArrow, "<", _gtaArrowBtnStyle);
-            GUI.Label(rightArrow, ">", _gtaArrowBtnStyle);
+            GUI.Label(drawLeftArrow, "<", _gtaArrowBtnStyle);
+            GUI.Label(drawRightArrow, ">", _gtaArrowBtnStyle);
+
+            float rowFlashA = EvalClickFlashAlpha(rowPulse, 0.42f);
+            if (rowFlashA > 0.005f && _whiteTex != null)
+            {
+                GUI.color = new Color(1f, 1f, 1f, rowFlashA);
+                GUI.DrawTexture(drawRow, _whiteTex);
+                GUI.color = Color.white;
+            }
         }
 
         if (enabled)
@@ -1913,12 +2105,18 @@ public class PauseMenuUI : MonoBehaviour
             if (GUI.Button(leftArrow, GUIContent.none, GUIStyle.none))
             {
                 delta = -1;
+                _rowClickPulseIndex = rowIdx;
+                _rowClickPulse = 1f;
+                _rowClickDir = -1;
                 PlayClickSound(isBack: false);
                 return true;
             }
             if (GUI.Button(rightArrow, GUIContent.none, GUIStyle.none))
             {
                 delta = 1;
+                _rowClickPulseIndex = rowIdx;
+                _rowClickPulse = 1f;
+                _rowClickDir = 1;
                 PlayClickSound(isBack: false);
                 return true;
             }
@@ -2103,6 +2301,65 @@ public class PauseMenuUI : MonoBehaviour
         }
     }
 
+    private void DrawGtaUiTab(float w)
+    {
+        int r = 0;
+
+        int famIdx = Mathf.Clamp(_settings.menuFontFamilyIndex, 0, FontFamilyLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Menu Font", "Selects the typeface family used across the pause menu and all settings submenus.", FontFamilyLabels[famIdx], $"{famIdx + 1} / {FontFamilyLabels.Length}", "Applied live across all pause screens.", out int famDelta, true))
+        {
+            _settings.menuFontFamilyIndex = (famIdx + famDelta + FontFamilyLabels.Length) % FontFamilyLabels.Length;
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        int headWIdx = Mathf.Clamp(_settings.menuHeadWeightIndex, 0, FontWeightLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Heading Weight", "Controls thickness of titles, sidebar navigation, tabs, values, and action buttons.", FontWeightLabels[headWIdx], $"{headWIdx + 1} / {FontWeightLabels.Length}", "Oswald includes all 5 static weights.", out int hwDelta, famIdx != 3))
+        {
+            _settings.menuHeadWeightIndex = Mathf.Clamp(headWIdx + hwDelta, 0, FontWeightLabels.Length - 1);
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        int bodyWIdx = Mathf.Clamp(_settings.menuBodyWeightIndex, 0, FontWeightLabels.Length - 1);
+        if (DrawGtaStepperRow(r++, w, "Body Weight", "Controls thickness of setting labels, descriptions, counters, and secondary text.", FontWeightLabels[bodyWIdx], $"{bodyWIdx + 1} / {FontWeightLabels.Length}", "Applied live to rows and descriptions.", out int bwDelta, famIdx != 3))
+        {
+            _settings.menuBodyWeightIndex = Mathf.Clamp(bodyWIdx + bwDelta, 0, FontWeightLabels.Length - 1);
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        int sizePct = Mathf.Clamp(_settings.menuFontSizePercent, 80, 135);
+        if (DrawGtaStepperRow(r++, w, "Menu Font Scale", "Scales font sizes proportionally across headers, rows, tabs, and descriptions.", $"{sizePct}%", "", "Recommended range: 90%–115%.", out int szDelta, true))
+        {
+            _settings.menuFontSizePercent = Mathf.Clamp(sizePct + szDelta * 5, 80, 135);
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        int sidePt = Mathf.Clamp(_settings.sidebarFontSize, 14, 24);
+        if (DrawGtaStepperRow(r++, w, "Sidebar Text Size", "Adjusts the point size of left-panel items (RESUME, SETTINGS, etc.).", $"{sidePt} pt", "", "Default: 18 pt.", out int spDelta, true))
+        {
+            _settings.sidebarFontSize = Mathf.Clamp(sidePt + spDelta, 14, 24);
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        if (DrawGtaToggleRow(r++, w, "Extra Bold Headings", "Adds synthetic bold emphasis on top of the selected heading weight.", _settings.menuExtraBoldHeadings, _settings.menuExtraBoldHeadings ? "On: Extra heavy headings." : "Off: Crisp native weight.", out bool newExtraBold, true))
+        {
+            _settings.menuExtraBoldHeadings = newExtraBold;
+            _settingsDirty = true;
+            ApplyTypographyToStyles();
+        }
+
+        int logoX = Mathf.Clamp(_settings.logoOffsetX, 0, 80);
+        if (DrawGtaStepperRow(r++, w, "Logo Offset X", "Shifts the top-left OVERQUALIFIED logo horizontally inside the black sidebar.", $"{logoX} px", "", "Default: 42 px.", out int lxDelta, true))
+        {
+            _settings.logoOffsetX = Mathf.Clamp(logoX + lxDelta * 4, 0, 80);
+            _settingsDirty = true;
+        }
+    }
+
     private void DrawGtaAudioTab(float w)
     {
         int r = 0;
@@ -2263,12 +2520,13 @@ public class PauseMenuUI : MonoBehaviour
             _viceHorizTex = MakeHorizontalViceTex(logoCrimson, crimsonSoft, crimsonClear);
         }
 
+        EnsureFontsLoaded();
+
         if (_titleStyle == null)
         {
             _titleStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 28,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2278,7 +2536,6 @@ public class PauseMenuUI : MonoBehaviour
             _navLabelStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 18,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2288,7 +2545,6 @@ public class PauseMenuUI : MonoBehaviour
             _panelHeaderStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 22,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
             };
             _panelHeaderStyle.normal.textColor = new Color(0.97f, 0.98f, 1.00f, 1f);
@@ -2296,7 +2552,6 @@ public class PauseMenuUI : MonoBehaviour
             _sectionTitleStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 12,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleLeft
             };
             _sectionTitleStyle.normal.textColor = new Color(1.00f, 0.46f, 0.44f, 1f);
@@ -2312,7 +2567,6 @@ public class PauseMenuUI : MonoBehaviour
             _valueLabelStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleRight
             };
             _valueLabelStyle.normal.textColor = new Color(1.00f, 0.78f, 0.62f, 1f);
@@ -2320,15 +2574,14 @@ public class PauseMenuUI : MonoBehaviour
             _keyBadgeStyle = new GUIStyle(GUI.skin.box)
             {
                 fontSize = 12,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter
             };
             _keyBadgeStyle.normal.background = _btnNormalTex;
             _keyBadgeStyle.normal.textColor = new Color(1.00f, 0.62f, 0.58f, 1f);
 
-            _smallBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 12, FontStyle.Bold);
-            _footerBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 13, FontStyle.Bold);
-            _footerPrimaryStyle = BuildButtonStyle(_btnPrimaryTex, _btnPrimaryHoverTex, 14, FontStyle.Bold);
+            _smallBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 12, FontStyle.Normal, null);
+            _footerBtnStyle = BuildButtonStyle(_btnNormalTex, _btnHoverTex, 13, FontStyle.Normal, null);
+            _footerPrimaryStyle = BuildButtonStyle(_btnPrimaryTex, _btnPrimaryHoverTex, 14, FontStyle.Normal, null);
 
             _toggleStyle = new GUIStyle(GUI.skin.toggle)
             {
@@ -2349,7 +2602,6 @@ public class PauseMenuUI : MonoBehaviour
             _cctvHeaderStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 12,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleRight,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2358,8 +2610,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _cctvSubStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 10,
-                fontStyle = FontStyle.Normal,
+                fontSize = 11,
                 alignment = TextAnchor.MiddleRight,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2369,18 +2620,15 @@ public class PauseMenuUI : MonoBehaviour
             _cctvThreatStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 10,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleRight,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
             };
             _cctvThreatStyle.normal.textColor = new Color(0.95f, 0.16f, 0.20f, 1f);
-            _cctvHeaderWidth = _cctvHeaderStyle.CalcSize(new GUIContent("REC  //  FEED SUSPENDED")).x;
 
             _gtaHeaderStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 22,
-                fontStyle = FontStyle.Bold,
+                fontSize = 24,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2389,8 +2637,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaTabStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
+                fontSize = 12,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2399,7 +2646,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaKeyCapStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 11,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2407,8 +2653,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaRowLabelStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 13,
-                fontStyle = FontStyle.Normal,
+                fontSize = 14,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false,
                 clipping = TextClipping.Clip
@@ -2417,7 +2662,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaRowValueStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleRight,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2425,8 +2669,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaRowCounterStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 11,
-                fontStyle = FontStyle.Normal,
+                fontSize = 12,
                 alignment = TextAnchor.MiddleRight,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2435,7 +2678,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaArrowBtnStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 14,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2443,8 +2685,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaDescTitleStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 15,
-                fontStyle = FontStyle.Bold,
+                fontSize = 16,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2454,7 +2695,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaDescBodyStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 13,
-                fontStyle = FontStyle.Normal,
                 alignment = TextAnchor.UpperLeft,
                 wordWrap = true
             };
@@ -2463,7 +2703,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaDescNoteStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 12,
-                fontStyle = FontStyle.Bold,
                 alignment = TextAnchor.UpperLeft,
                 wordWrap = true
             };
@@ -2472,7 +2711,6 @@ public class PauseMenuUI : MonoBehaviour
             _gtaFooterCounterStyle = new GUIStyle(GUI.skin.label)
             {
                 fontSize = 12,
-                fontStyle = FontStyle.Normal,
                 alignment = TextAnchor.MiddleLeft,
                 wordWrap = false
             };
@@ -2480,8 +2718,7 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaFooterActionStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
+                fontSize = 12,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
@@ -2489,19 +2726,133 @@ public class PauseMenuUI : MonoBehaviour
 
             _gtaKeyBadgeRowStyle = new GUIStyle(GUI.skin.label)
             {
-                fontSize = 11,
-                fontStyle = FontStyle.Bold,
+                fontSize = 12,
                 alignment = TextAnchor.MiddleCenter,
                 wordWrap = false,
                 clipping = TextClipping.Overflow
             };
+
+            ApplyTypographyToStyles();
         }
     }
 
-    private static GUIStyle BuildButtonStyle(Texture2D normalTex, Texture2D hoverTex, int fontSize, FontStyle fontStyle)
+    private void EnsureFontsLoaded()
+    {
+        if (_fontsLoaded) return;
+        _fontsLoaded = true;
+
+        _oswaldFonts[0] = Resources.Load<Font>("Fonts/PauseMenu_Oswald_Light");
+        _oswaldFonts[1] = Resources.Load<Font>("Fonts/PauseMenu_Oswald_Regular");
+        _oswaldFonts[2] = Resources.Load<Font>("Fonts/PauseMenu_Oswald_Medium");
+        _oswaldFonts[3] = Resources.Load<Font>("Fonts/PauseMenu_Oswald_SemiBold");
+        _oswaldFonts[4] = Resources.Load<Font>("Fonts/PauseMenu_Oswald_Bold");
+
+        _barlowHeadFont = Resources.Load<Font>("Fonts/PauseMenu_DIN_Head");
+        _barlowBodyFont = Resources.Load<Font>("Fonts/PauseMenu_DIN_Body");
+
+        _osBahnschriftHeadFont = Font.CreateDynamicFontFromOSFont(
+            new[] { "Bahnschrift SemiBold SemiCondensed", "Bahnschrift Condensed", "Bahnschrift", "Segoe UI Semibold", "Arial" },
+            18);
+        _osBahnschriftBodyFont = Font.CreateDynamicFontFromOSFont(
+            new[] { "Bahnschrift Light", "Bahnschrift SemiLight", "Bahnschrift", "Segoe UI", "Arial" },
+            14);
+    }
+
+    private Font ResolveMenuFont(int familyIdx, int weightIdx, bool isHeading, out bool needsSyntheticBold)
+    {
+        needsSyntheticBold = false;
+        int w = Mathf.Clamp(weightIdx, 0, 4);
+
+        if (familyIdx == 0) // Oswald
+        {
+            Font f = _oswaldFonts[w];
+            if (f == null) f = _oswaldFonts[3] ?? _oswaldFonts[1] ?? _oswaldFonts[4];
+            if (f != null) return f;
+            needsSyntheticBold = isHeading && w >= 2;
+            return isHeading ? _osBahnschriftHeadFont : _osBahnschriftBodyFont;
+        }
+
+        if (familyIdx == 1) // Barlow Condensed
+        {
+            Font f = w >= 2 ? (_barlowHeadFont ?? _barlowBodyFont) : (_barlowBodyFont ?? _barlowHeadFont);
+            if (f != null) return f;
+            needsSyntheticBold = isHeading && w >= 2;
+            return isHeading ? _osBahnschriftHeadFont : _osBahnschriftBodyFont;
+        }
+
+        if (familyIdx == 2) // Bahnschrift (OS)
+        {
+            needsSyntheticBold = w >= 3;
+            return isHeading ? _osBahnschriftHeadFont : _osBahnschriftBodyFont;
+        }
+
+        // 3: Unity Default
+        needsSyntheticBold = w >= 2;
+        return null;
+    }
+
+    private void ApplyTypographyToStyles()
+    {
+        if (_titleStyle == null) return;
+        EnsureFontsLoaded();
+
+        int fam = Mathf.Clamp(_settings.menuFontFamilyIndex, 0, FontFamilyLabels.Length - 1);
+        int headW = Mathf.Clamp(_settings.menuHeadWeightIndex, 0, FontWeightLabels.Length - 1);
+        int bodyW = Mathf.Clamp(_settings.menuBodyWeightIndex, 0, FontWeightLabels.Length - 1);
+        float scale = Mathf.Clamp(_settings.menuFontSizePercent, 80, 135) / 100f;
+        int sideBase = Mathf.Clamp(_settings.sidebarFontSize, 14, 24);
+
+        Font headFont = ResolveMenuFont(fam, headW, true, out bool headNeedsBold);
+        Font bodyFont = ResolveMenuFont(fam, bodyW, false, out bool bodyNeedsBold);
+        FontStyle headStyle = (_settings.menuExtraBoldHeadings || headNeedsBold) ? FontStyle.Bold : FontStyle.Normal;
+        FontStyle bodyStyle = bodyNeedsBold ? FontStyle.Bold : FontStyle.Normal;
+
+        static int ScalePt(int basePt, float s) => Mathf.Max(9, Mathf.RoundToInt(basePt * s));
+        static void Apply(GUIStyle st, Font f, int pt, FontStyle fs)
+        {
+            if (st == null) return;
+            st.font = f;
+            st.fontSize = pt;
+            st.fontStyle = fs;
+        }
+
+        Apply(_titleStyle, headFont, ScalePt(28, scale), headStyle);
+        Apply(_navLabelStyle, headFont, Mathf.Max(10, Mathf.RoundToInt(sideBase * (0.5f + 0.5f * scale))), headStyle);
+        Apply(_panelHeaderStyle, headFont, ScalePt(22, scale), headStyle);
+        Apply(_sectionTitleStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_valueLabelStyle, headFont, ScalePt(13, scale), headStyle);
+        Apply(_keyBadgeStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_smallBtnStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_footerBtnStyle, headFont, ScalePt(13, scale), headStyle);
+        Apply(_footerPrimaryStyle, headFont, ScalePt(14, scale), headStyle);
+        Apply(_cctvHeaderStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_cctvThreatStyle, headFont, ScalePt(10, scale), headStyle);
+        Apply(_gtaHeaderStyle, headFont, ScalePt(24, scale), headStyle);
+        Apply(_gtaTabStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_gtaKeyCapStyle, headFont, ScalePt(11, scale), headStyle);
+        Apply(_gtaRowValueStyle, headFont, ScalePt(13, scale), headStyle);
+        Apply(_gtaArrowBtnStyle, headFont, ScalePt(14, scale), headStyle);
+        Apply(_gtaDescTitleStyle, headFont, ScalePt(16, scale), headStyle);
+        Apply(_gtaDescNoteStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_gtaFooterActionStyle, headFont, ScalePt(12, scale), headStyle);
+        Apply(_gtaKeyBadgeRowStyle, headFont, ScalePt(12, scale), headStyle);
+
+        Apply(_labelStyle, bodyFont, ScalePt(13, scale), bodyStyle);
+        Apply(_toggleStyle, bodyFont, ScalePt(13, scale), bodyStyle);
+        Apply(_cctvSubStyle, bodyFont, ScalePt(11, scale), bodyStyle);
+        Apply(_gtaRowLabelStyle, bodyFont, ScalePt(14, scale), bodyStyle);
+        Apply(_gtaRowCounterStyle, bodyFont, ScalePt(12, scale), bodyStyle);
+        Apply(_gtaDescBodyStyle, bodyFont, ScalePt(13, scale), bodyStyle);
+        Apply(_gtaFooterCounterStyle, bodyFont, ScalePt(12, scale), bodyStyle);
+
+        _cctvHeaderWidth = _cctvHeaderStyle.CalcSize(new GUIContent("REC  //  FEED SUSPENDED")).x;
+    }
+
+    private static GUIStyle BuildButtonStyle(Texture2D normalTex, Texture2D hoverTex, int fontSize, FontStyle fontStyle, Font font = null)
     {
         GUIStyle st = new GUIStyle(GUI.skin.button)
         {
+            font = font,
             fontSize = fontSize,
             fontStyle = fontStyle,
             alignment = TextAnchor.MiddleCenter
@@ -2669,6 +3020,19 @@ public class PauseMenuUI : MonoBehaviour
         DestroyTex(ref _toggleOnTex);
         DestroyTex(ref _toggleOffHoverTex);
         DestroyTex(ref _toggleOnHoverTex);
+
+        if (_osBahnschriftHeadFont != null)
+        {
+            Destroy(_osBahnschriftHeadFont);
+            _osBahnschriftHeadFont = null;
+        }
+        if (_osBahnschriftBodyFont != null)
+        {
+            Destroy(_osBahnschriftBodyFont);
+            _osBahnschriftBodyFont = null;
+        }
+        _fontsLoaded = false;
+        _hoverAnim.Dispose();
     }
 
     private static void DestroyTex(ref Texture2D tex)

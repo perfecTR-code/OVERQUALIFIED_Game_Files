@@ -54,12 +54,16 @@ public class WeaponMagazineReload : MonoBehaviour
     public float droppedMagLifetime = 10f;
 
     [Tooltip("Şarjörün yuvadan aşağı fırlama hızı (m/s)")]
-    [Range(0.2f, 5f)]
-    public float dropEjectSpeed = 1.45f;
+    [Range(0.2f, 8f)]
+    public float dropEjectSpeed = 2.60f;
 
     [Tooltip("Şarjörün yana doğru hafif savrulma hızı (m/s)")]
-    [Range(0f, 3f)]
-    public float dropOutwardSpeed = 0.55f;
+    [Range(0f, 2f)]
+    public float dropOutwardSpeed = 0.12f;
+
+    [Tooltip("Şarjörün yere hızlı ve tok düşmesi için ekstra aşağı yerçekimi ivmesi (m/s²)")]
+    [Range(0f, 35f)]
+    public float extraDropGravity = 14f;
 
     [Header("Mekanik Hareket Ayarları")]
     [Tooltip("Şarjörün toplam animasyon süresi (saniye). Karakter kodundan animasyon klibi süresiyle beslenir.")]
@@ -137,13 +141,26 @@ public class WeaponMagazineReload : MonoBehaviour
     private sealed class DroppedMagazineBehaviour : MonoBehaviour
     {
         public float lifetime = 10f;
+        public float extraGravity = 14f;
         private int _bounceCount = 0;
         private float _spawnTime;
         private AudioSource _clatterSource;
+        private Rigidbody _rb;
+        private bool _groundedOnce = false;
 
         private void Awake()
         {
             _spawnTime = Time.time;
+            _rb = GetComponent<Rigidbody>();
+        }
+
+        private void FixedUpdate()
+        {
+            if (_rb != null && !_rb.IsSleeping() && extraGravity > 0.01f)
+            {
+                float g = _groundedOnce ? extraGravity * 0.25f : extraGravity;
+                _rb.AddForce(Vector3.down * g, ForceMode.Acceleration);
+            }
         }
 
         private void Update()
@@ -156,6 +173,7 @@ public class WeaponMagazineReload : MonoBehaviour
 
         private void OnCollisionEnter(Collision collision)
         {
+            _groundedOnce = true;
             if (_bounceCount >= 2) return;
             if (collision.relativeVelocity.magnitude <= 0.75f) return;
 
@@ -184,35 +202,20 @@ public class WeaponMagazineReload : MonoBehaviour
         }
     }
 
-    private const float PistolTotalFrames = 80f;
-    private const float PistolMagOutNorm = 14f / PistolTotalFrames;         // ~0.1772f (Frame 14)
-    private const float PistolMagExitNorm = 20f / PistolTotalFrames;        // ~0.2532f (Frame 20)
-    private const float PistolMagPhysicalShowNorm = 32f / PistolTotalFrames; // ~0.4000f (Frame 32: yeni şarjör alttan gelir)
-    private const float PistolMagRiseNorm = 36f / PistolTotalFrames;        // ~0.4557f (Frame 36)
-    private const float PistolMagInsertStartNorm = 44f / PistolTotalFrames; // ~0.5570f (Frame 44)
-    private const float PistolMagLockInNorm = 49f / PistolTotalFrames;      // ~0.6125f (Frame 49, kilitli Frame 80'e kadar)
+    private const float PistolTotalFrames = 72f;
+    private const float PistolMagOutNorm = 14f / PistolTotalFrames;         // Frame 14
+    private const float PistolMagExitNorm = 20f / PistolTotalFrames;        // Frame 20
+    private const float PistolMagPhysicalShowNorm = 32f / PistolTotalFrames; // Frame 32: yeni şarjör alttan gelir
+    private const float PistolMagRiseNorm = 36f / PistolTotalFrames;        // Frame 36
+    private const float PistolMagInsertStartNorm = 44f / PistolTotalFrames; // Frame 44
+    private const float PistolMagLockInNorm = 49f / PistolTotalFrames;      // Frame 49, kilitli Frame 72'ye kadar
 
-    private const float LeftTwoHandPistolTotalFrames = 79f;
+    private const float LeftTwoHandPistolTotalFrames = 71f;
     private const float LeftPistolMagOutNorm = 14f / LeftTwoHandPistolTotalFrames;              // Frame 14: fiziksel mag düşer + gizlenir
     private const float LeftPistolMagShowNorm = 20f / LeftTwoHandPistolTotalFrames;             // Frame 20: sağ elde yeni mag belirir
-    private const float LeftPistolMagInsertBlendStartNorm = 45f / LeftTwoHandPistolTotalFrames; // Frame 45: kabza ağzından düz kilitlenme başlar
+    private const float LeftPistolMagAlignStartNorm = 34f / LeftTwoHandPistolTotalFrames;       // Frame 34: kabza eksenine hizalanmaya başlar
+    private const float LeftPistolMagInsertBlendStartNorm = 42f / LeftTwoHandPistolTotalFrames; // Frame 42: kabza ağzında X=0, Z=0, Rot=0 düz giriş
     private const float LeftPistolMagLockInNorm = 50f / LeftTwoHandPistolTotalFrames;           // Frame 50: yuvaya tam kilitlenir
-
-    // Left_Double_Hand_Pistol_Reload_final ver 1.blend içinden çıkarılan taze şarjör yolu (Pistol_L lokal uzayında)
-    private static readonly KeyframePoint[] LeftPistolFreshMagTrack = new KeyframePoint[]
-    {
-        new KeyframePoint(20f / LeftTwoHandPistolTotalFrames, new Vector3(-0.13046f, -0.18055f, -0.02096f), new Vector3(10.31f, 18.01f, -14.83f)),
-        new KeyframePoint(22f / LeftTwoHandPistolTotalFrames, new Vector3(-0.10549f, -0.15684f, -0.02822f), new Vector3(13.12f, 19.45f, -12.25f)),
-        new KeyframePoint(25f / LeftTwoHandPistolTotalFrames, new Vector3(-0.08238f, -0.13199f, -0.02799f), new Vector3(14.16f, 21.38f, -11.10f)),
-        new KeyframePoint(28f / LeftTwoHandPistolTotalFrames, new Vector3(-0.06831f, -0.11892f, -0.02520f), new Vector3(13.57f, 22.73f, -11.17f)),
-        new KeyframePoint(31f / LeftTwoHandPistolTotalFrames, new Vector3(-0.05448f, -0.11981f, -0.02815f), new Vector3(13.60f, 23.05f, -10.38f)),
-        new KeyframePoint(34f / LeftTwoHandPistolTotalFrames, new Vector3(-0.03493f, -0.12561f, -0.03498f), new Vector3(14.45f, 22.63f, -8.06f)),
-        new KeyframePoint(37f / LeftTwoHandPistolTotalFrames, new Vector3(-0.01567f, -0.12040f, -0.04208f), new Vector3(16.85f, 22.02f, -2.88f)),
-        new KeyframePoint(40f / LeftTwoHandPistolTotalFrames, new Vector3(0.00220f, -0.10164f, -0.04740f),  new Vector3(19.14f, 21.50f, 0.33f)),
-        new KeyframePoint(42f / LeftTwoHandPistolTotalFrames, new Vector3(0.00785f, -0.07316f, -0.04287f),  new Vector3(19.71f, 21.50f, 0.14f)),
-        new KeyframePoint(44f / LeftTwoHandPistolTotalFrames, new Vector3(0.00357f, -0.03395f, -0.03072f),  new Vector3(20.22f, 21.57f, 0.28f)),
-        new KeyframePoint(45f / LeftTwoHandPistolTotalFrames, new Vector3(0.00046f, -0.01495f, -0.02413f),  new Vector3(20.41f, 21.62f, 0.39f)),
-    };
 
     // Blender'dan çıkarılan çıkış ve aşağı düşüş eğrisi (Frame 0-20 / 79)
     private static readonly KeyframePoint[] PistolEjectTrack = new KeyframePoint[]
@@ -426,23 +429,32 @@ public class WeaponMagazineReload : MonoBehaviour
         }
 
         Rigidbody rb = dropped.AddComponent<Rigidbody>();
-        rb.mass = 0.25f;
-        rb.linearDamping = 0.10f;
-        rb.angularDamping = 0.25f;
+        rb.mass = 0.35f;
+        rb.linearDamping = 0.02f;
+        rb.angularDamping = 0.55f;
         rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         Rigidbody playerRb = GetComponentInParent<Rigidbody>();
         Vector3 baseVel = playerRb != null ? playerRb.linearVelocity : Vector3.zero;
+        Vector3 inheritedVel = new Vector3(baseVel.x * 0.6f, Mathf.Min(0f, baseVel.y), baseVel.z * 0.6f);
         Vector3 outwardAxis = mirrorHorizontalX ? -transform.right : transform.right;
-        Vector3 ejectVel = (-magazine.up * dropEjectSpeed) + (outwardAxis * dropOutwardSpeed) + (Vector3.down * 0.45f);
-        rb.linearVelocity = baseVel + ejectVel;
+        Vector3 gripDown = -magazine.up;
+        if (gripDown.y > -0.25f)
+        {
+            gripDown = Vector3.Lerp(gripDown, Vector3.down, 0.75f).normalized;
+        }
+        Vector3 ejectVel = (Vector3.down * (dropEjectSpeed * 0.85f))
+                         + (gripDown * (dropEjectSpeed * 0.45f))
+                         + (outwardAxis * dropOutwardSpeed);
+        rb.linearVelocity = inheritedVel + ejectVel;
         rb.angularVelocity = new Vector3(
-            Random.Range(-7f, 7f),
-            Random.Range(-5f, 5f),
-            Random.Range(-10f, 10f));
+            Random.Range(-1.8f, 1.8f),
+            Random.Range(-0.8f, 0.8f),
+            Random.Range(-2.2f, 2.2f));
 
         DroppedMagazineBehaviour beh = dropped.AddComponent<DroppedMagazineBehaviour>();
         beh.lifetime = Mathf.Clamp(droppedMagLifetime, 2f, 30f);
+        beh.extraGravity = extraDropGravity;
     }
 
     public Vector3 OriginLocalScale => _originLocalScale;
@@ -744,40 +756,41 @@ public class WeaponMagazineReload : MonoBehaviour
             return;
         }
 
-        if (t >= LeftPistolMagInsertBlendStartNorm)
+        // Aşama 1 (Frame 20..34): Yeni şarjör sağ elden yukarı doğru yükselir
+        Vector3 riseStartPos = new Vector3(0.045f * dropSpreadMultiplier, -0.220f * dropDepthMultiplier, -0.018f);
+        Quaternion riseStartRot = Quaternion.Euler(5f, -4f, -4f);
+        Vector3 alignStartPos = new Vector3(0.015f * dropSpreadMultiplier, -0.145f * dropDepthMultiplier, -0.006f);
+        Quaternion alignStartRot = Quaternion.Euler(2.5f, -1.5f, -1.5f);
+
+        if (t < LeftPistolMagAlignStartNorm)
         {
-            KeyframePoint entry = LeftPistolFreshMagTrack[LeftPistolFreshMagTrack.Length - 1];
+            float u = Mathf.InverseLerp(LeftPistolMagShowNorm, LeftPistolMagAlignStartNorm, t);
+            float s = Mathf.SmoothStep(0f, 1f, u);
+            posOffset = Vector3.Lerp(riseStartPos, alignStartPos, s);
+            rotOffset = Quaternion.Slerp(riseStartRot, alignStartRot, s);
+            return;
+        }
+
+        // Aşama 2 (Frame 34..42): Kabza ağzında X=0, Z=0 ve sıfır rotasyona tam hizalanır
+        Vector3 mouthPos = new Vector3(0f, -0.090f, 0f);
+        if (t < LeftPistolMagInsertBlendStartNorm)
+        {
+            float u = Mathf.InverseLerp(LeftPistolMagAlignStartNorm, LeftPistolMagInsertBlendStartNorm, t);
+            float s = Mathf.SmoothStep(0f, 1f, u);
+            posOffset = Vector3.Lerp(alignStartPos, mouthPos, s);
+            rotOffset = Quaternion.Slerp(alignStartRot, Quaternion.identity, s);
+            return;
+        }
+
+        // Aşama 3 (Frame 42..50): X=0, Z=0 ve Rot=0 sabit kalarak kabza rayından dümdüz yuvaya kayar
+        {
             float u = Mathf.InverseLerp(LeftPistolMagInsertBlendStartNorm, LeftPistolMagLockInNorm, t);
             float s = Mathf.SmoothStep(0f, 1f, u);
-            posOffset = Vector3.Lerp(entry.posOffset, Vector3.zero, s);
-            posOffset.y = Mathf.Min(posOffset.y, maxInsertionY);
-            rotOffset = Quaternion.Slerp(Quaternion.Euler(entry.rotOffset), Quaternion.identity, s);
-            return;
+            float y = Mathf.Lerp(-0.090f, 0f, s);
+            y = Mathf.Min(y, maxInsertionY);
+            posOffset = new Vector3(0f, y, 0f);
+            rotOffset = Quaternion.identity;
         }
-
-        if (t <= LeftPistolFreshMagTrack[0].time)
-        {
-            posOffset = LeftPistolFreshMagTrack[0].posOffset;
-            rotOffset = Quaternion.Euler(LeftPistolFreshMagTrack[0].rotOffset);
-            return;
-        }
-
-        for (int i = 0; i < LeftPistolFreshMagTrack.Length - 1; i++)
-        {
-            KeyframePoint a = LeftPistolFreshMagTrack[i];
-            KeyframePoint b = LeftPistolFreshMagTrack[i + 1];
-            if (t >= a.time && t <= b.time)
-            {
-                float u = Mathf.InverseLerp(a.time, b.time, t);
-                posOffset = Vector3.Lerp(a.posOffset, b.posOffset, u);
-                rotOffset = Quaternion.Slerp(Quaternion.Euler(a.rotOffset), Quaternion.Euler(b.rotOffset), u);
-                return;
-            }
-        }
-
-        KeyframePoint last = LeftPistolFreshMagTrack[LeftPistolFreshMagTrack.Length - 1];
-        posOffset = last.posOffset;
-        rotOffset = Quaternion.Euler(last.rotOffset);
     }
 
     private void EvaluatePistolTrack(float t, out Vector3 posOffset, out Quaternion rotOffset)

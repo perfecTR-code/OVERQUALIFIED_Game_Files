@@ -282,6 +282,24 @@ public static class DualWieldAnimationBuilder
                 forceReimport = false;
             }
         }
+        else if (sourcePath.EndsWith(".blend", StringComparison.OrdinalIgnoreCase))
+        {
+            ModelImporter mi = AssetImporter.GetAtPath(sourcePath) as ModelImporter;
+            if (mi != null
+                && mi.animationCompression != ModelImporterAnimationCompression.Off
+                && (mi.animationCompression == ModelImporterAnimationCompression.Optimal
+                    || mi.animationRotationError > 0.06f
+                    || mi.animationPositionError > 0.06f
+                    || mi.animationScaleError > 0.06f))
+            {
+                mi.animationCompression = ModelImporterAnimationCompression.KeyframeReduction;
+                mi.animationRotationError = 0.05f;
+                mi.animationPositionError = 0.05f;
+                mi.animationScaleError = 0.05f;
+                mi.SaveAndReimport();
+                forceReimport = false;
+            }
+        }
 
         if (forceReimport)
         {
@@ -409,10 +427,9 @@ public static class DualWieldAnimationBuilder
         }
 
         float armClipLen = outClip.length > 0.01f ? outClip.length : 0.5f;
-        if (task.Loop)
         {
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(outClip);
-            settings.loopTime = true;
+            settings.loopTime = task.Loop;
             settings.startTime = 0f;
             settings.stopTime = armClipLen;
             AnimationUtility.SetAnimationClipSettings(outClip, settings);
@@ -479,6 +496,8 @@ public static class DualWieldAnimationBuilder
         bool hasRootRotCurve = false;
         HashSet<string> animatedChildPaths = new HashSet<string>(StringComparer.Ordinal);
 
+        bool isPistolNonFire = task.WeaponType == 1 && task.DestAnimName.IndexOf("Fire", StringComparison.OrdinalIgnoreCase) < 0;
+
         // First pass: detect genuinely moving child paths so static distant parts (e.g. Sight_Forward @ 0.73m)
         // never bake redundant curves or poison childPosScale.
         for (int i = 0; i < bindings.Length; i++)
@@ -490,6 +509,7 @@ public static class DualWieldAnimationBuilder
             bool isChild = cb.path.StartsWith(foundRootName + "/", StringComparison.Ordinal);
             if (!isExactRoot && !isChild) continue;
             if (isChild && IsIgnoredWeaponChildPath(cb.path)) continue;
+            if (isChild && isPistolNonFire && cb.path.IndexOf("Trigger", StringComparison.OrdinalIgnoreCase) >= 0) continue;
 
             if (isExactRoot)
             {
@@ -545,8 +565,9 @@ public static class DualWieldAnimationBuilder
         }
 
         float rootPosScale = (maxRootPosAbs > 0.0001f && maxRootPosAbs < 1.5f) ? 100.0f : 1.0f;
-        // Blender metre değerleri uzun silahlarda 0.7-1.2 m olabilir; cm uzayı > 5.0 olur.
-        float childPosScale = maxChildPosAbs > 5.0f ? 0.01f : 1.0f;
+        // Tabancada metre cinsinden parça konumları < 0.25m olur; cm uzayındaki değerler (örn. 1.5-3.1 cm) > 0.50 olur.
+        float childCmThreshold = task.WeaponType == 1 ? 0.50f : 1.50f;
+        float childPosScale = maxChildPosAbs > childCmThreshold ? 0.01f : 1.0f;
 
         for (int i = 0; i < bindings.Length; i++)
         {
@@ -608,12 +629,11 @@ public static class DualWieldAnimationBuilder
             return false;
         }
 
-        if (task.Loop)
         {
             AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(weaponOut);
-            settings.loopTime = true;
+            settings.loopTime = task.Loop;
             settings.startTime = 0f;
-            settings.stopTime = weaponOut.length > 0.01f ? weaponOut.length : targetDuration;
+            settings.stopTime = targetDuration;
             AnimationUtility.SetAnimationClipSettings(weaponOut, settings);
         }
 
@@ -679,17 +699,19 @@ public static class DualWieldAnimationBuilder
         Keyframe[] srcKeys = srcCurve.keys;
         int count = srcKeys.Length;
         float lastTime = srcKeys[count - 1].time;
-        bool padEnd = targetDuration > lastTime + 0.002f && targetDuration > srcLength - 0.05f;
+        bool shrinkToTarget = lastTime > targetDuration + 0.002f && targetDuration > 0.01f;
+        float timeScale = shrinkToTarget ? (targetDuration / lastTime) : 1.0f;
+        bool padEnd = !shrinkToTarget && targetDuration > lastTime + 0.002f && targetDuration > srcLength - 0.05f;
 
         Keyframe[] outKeys = new Keyframe[padEnd ? count + 1 : count];
         for (int k = 0; k < count; k++)
         {
             Keyframe orig = srcKeys[k];
             outKeys[k] = new Keyframe(
-                orig.time,
+                orig.time * timeScale,
                 orig.value * curveScale,
-                orig.inTangent * curveScale,
-                orig.outTangent * curveScale,
+                (orig.inTangent * curveScale) / timeScale,
+                (orig.outTangent * curveScale) / timeScale,
                 orig.inWeight,
                 orig.outWeight);
             outKeys[k].weightedMode = orig.weightedMode;

@@ -2913,17 +2913,6 @@ public class WeaponSwaySystem : MonoBehaviour
         DrawCrosshairReloadModeBtn(2, "Mini Bar");
         GUILayout.EndHorizontal();
 
-        GUILayout.Space(4);
-        GUILayout.BeginHorizontal();
-        GUI.color = new Color(1f, 0.72f, 0.35f);
-        if (GUILayout.Button("💥 Test Atesi")) _crosshairSystem.TriggerTestFire(_selectedTabGunId);
-        GUI.color = new Color(0.55f, 0.88f, 1f);
-        if (GUILayout.Button("🔄 Test Reload")) _crosshairSystem.TriggerTestReload(1.6f);
-        GUI.color = new Color(0.55f, 0.95f, 0.68f);
-        if (GUILayout.Button("↔ Test Sway")) _crosshairSystem.TriggerTestSway(32f);
-        GUI.color = Color.white;
-        GUILayout.EndHorizontal();
-
         GUILayout.Space(6);
         GUILayout.BeginHorizontal();
         DrawTabButton(1, "1: Tabanca");
@@ -2973,7 +2962,10 @@ public class WeaponSwaySystem : MonoBehaviour
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Ates Acilmasi & Kapanmasi (Bloom)</b>");
-            DrawSlider("Ates Sekmesi (Kick)", ref cp.fireBloomKick, 0.5f, 20f, "F1", " px");
+            DrawSliderWithTest(
+                "Ates Sekmesi (Kick)", ref cp.fireBloomKick, 0.5f, 20f,
+                "💥 Test", new Color(1f, 0.72f, 0.35f),
+                () => _crosshairSystem.TriggerTestFire(_selectedTabGunId), "F1", " px");
             DrawSlider("Maksimum Acilma", ref cp.maxFireBloom, 5f, 70f, "F1", " px");
             DrawSlider("Acilma Hizi", ref cp.bloomExpandSpeed, 8f, 80f, "F1");
             DrawSlider("Kapanma Hizi", ref cp.bloomRecoverySpeed, 5f, 80f, "F1");
@@ -2989,7 +2981,10 @@ public class WeaponSwaySystem : MonoBehaviour
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Kamera Sway (Saga Cevirince Saga Oynama)</b>");
-            DrawSlider("Yatay Donus Sway X", ref cp.lookSwayX, 0f, 40f, "F1", " px");
+            DrawSliderWithTest(
+                "Yatay Donus Sway X", ref cp.lookSwayX, 0f, 40f,
+                "↔ Test", new Color(0.55f, 0.95f, 0.68f),
+                () => _crosshairSystem.TriggerTestSway(32f), "F1", " px");
             DrawSlider("Dikey Donus Sway Y", ref cp.lookSwayY, 0f, 35f, "F1", " px");
             DrawSlider("Max Yatay Sapma", ref cp.maxSwayOffsetX, 0f, 75f, "F1", " px");
             DrawSlider("Max Dikey Sapma", ref cp.maxSwayOffsetY, 0f, 55f, "F1", " px");
@@ -2999,7 +2994,10 @@ public class WeaponSwaySystem : MonoBehaviour
 
             GUILayout.Space(6);
             GUILayout.Label("<b>Reload Tepkisi</b>");
-            DrawSlider("Reload Genisleme", ref cp.reloadGapBonus, 0f, 30f, "F1", " px");
+            DrawSliderWithTest(
+                "Reload Genisleme", ref cp.reloadGapBonus, 0f, 30f,
+                "🔄 Test", new Color(0.55f, 0.88f, 1f),
+                () => _crosshairSystem.TriggerTestReload(1.6f), "F1", " px");
             DrawSlider("Reload Soluklugu", ref cp.reloadLineAlpha, 0.10f, 1.0f, "F2");
             DrawSlider("Reload Donus Hizi", ref cp.reloadRotateSpeed, 0f, 540f, "F0", "°/sn");
 
@@ -3089,6 +3087,21 @@ public class WeaponSwaySystem : MonoBehaviour
         GUILayout.BeginHorizontal();
         GUILayout.Label($"{label}: {val.ToString(format)}{suffix}", GUILayout.Width(210));
         val = GUILayout.HorizontalSlider(val, min, max);
+        GUILayout.EndHorizontal();
+    }
+
+    private static void DrawSliderWithTest(string label, ref float val, float min, float max, string btnLabel, Color btnColor, Action onTest, string format = "F2", string suffix = "", float btnWidth = 68f)
+    {
+        GUILayout.BeginHorizontal();
+        GUILayout.Label($"{label}: {val.ToString(format)}{suffix}", GUILayout.Width(210));
+        val = GUILayout.HorizontalSlider(val, min, max);
+        Color prev = GUI.color;
+        GUI.color = btnColor;
+        if (GUILayout.Button(btnLabel, GUILayout.Width(btnWidth), GUILayout.Height(20)))
+        {
+            onTest?.Invoke();
+        }
+        GUI.color = prev;
         GUILayout.EndHorizontal();
     }
 }

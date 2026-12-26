@@ -10,6 +10,14 @@ description: >-
 
 Kullanıcı "unuttuklarımı hatırlat", "hatırlat", "asset listem neydi" veya "sırada ne var" dediğinde aşağıdaki maddeleri eksiksiz ve maddeler halinde hatırlat:
 
+## 0. Satın Alınan Assetler (Alındı — Projede Kullanılacak!)
+- **Realistic 6D Lighting Explosions Pack** *(DAVFX — URP/HDRP uyumlu)*:
+  - 6 yönlü dinamik ışık alan duman/ateş shader'ı, motion vector ile pürüzsüz geçiş, ısı dalgası (heat distortion) ve hazır patlama prefabları.
+  - **Kullanım:** El bombası patlaması ve patlayıcı kırmızı varillerde kullanılacak.
+- **Volumetric Light Beam** *(Tech Salad / SaladGamer — URP uyumlu)*:
+  - Hafif prosedürel ışık huzmesi (cone/mesh). **SD Beams** (çok hafif, gölgesiz) ve **HD Beams** (gerçek hacimsel gölge + light cookie, PC için) modları var; içinde uçuşan toz partikülü ve duvar kesişim yumuşatması bulunuyor.
+  - **Kullanım:** Fenerli karanlık bölüm, iç mekân spot/tavan ışıkları ve atmosfer güçlendirme.
+
 ## 1. Satın Alınacak VFX Paketi (~22 USD)
 - **Ne alınacak:** Kan izleri, mermi izleri (bullet holes), patlamalar ve namlu ağzı alevleri (muzzle flash) içeren VFX paketi.
 - **Tek kritik kural:** Mutlaka **Unity 6 / URP uyumlu** olacak (eski WarFX gibi Built-in paket alınırsa yine mor materyal/shader tamiriyle uğraşılır).

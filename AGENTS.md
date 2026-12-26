@@ -8,6 +8,7 @@ Repo: `perfecTR-code/OVERQUALIFIED_Game_Files` (`main`) | Ana sahne: `Assets/Sce
 2. **Açık Unity Editör:** Unity açıkken asla `Unity.exe -batchmode` başlatma (`Temp/` ve `Library/` kilitlenir). `[InitializeOnLoad]` içine açılışta otomatik `OpenScene`, `SaveScene` veya Inspector/socket ezen kod koyma (`SessionState` yeniden başlatmada sıfırlanır).
 3. **`PlayerPrefs` & Save Güvenliği:** `RifleAnimSpeeds_ConfigV1` (`F8`) ve `WeaponSwaySystem_ConfigV1` (`F9`) anahtarlarını silme. JSON save sınıflarına yeni alan eklerken `ImportFromJson()` içinde `0f` varsayılanına karşı koruma (`> 0.01f ? ... : fallback`) uygula.
 4. **Sınıf Adı & Menüler:** `RifleAnimationTweakUI` sınıf adını koru (`SampleScene.unity` GUID bağı; AK-74 ve Pompalı sekmelerini yönetir). Canlı menüler açıkken (`WeaponSwaySystem.IsMenuOpen`, `WeaponVFXManager.IsMenuOpen`, `RifleAnimationTweakUI.IsMenuOpen`) kamera kilitlenmemeli ve ateş/sallanma tetiklenmemeli.
+5. **Steam AI Beyanı Yok:** Oyuna AI üretimi görsel, ses, 3D model, texture veya animasyon koyma; yalnızca kod/prosedürel şekil, kullanıcının kendi dosyaları veya lisanslı assetler kullan.
 
 ## 2. Mimari Harita
 - **Canlı Ayar Menüleri:**
