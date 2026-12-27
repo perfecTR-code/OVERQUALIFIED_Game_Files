@@ -294,6 +294,8 @@ public class DynamicCrosshairSystem : MonoBehaviour
     private float _reloadAngle;
     private float _testReloadTimer;
     private string _startupBaselineJson = "";
+    private OnGuiRelay _guiRelay;
+    private float _nextRefRetryTime;
 
     private void Awake()
     {
@@ -311,6 +313,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
         _startupBaselineJson = ExportToJson();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
     }
 
     private void Start()
@@ -408,9 +411,15 @@ public class DynamicCrosshairSystem : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_player == null || _fpsCamera == null)
+        if ((_player == null || _fpsCamera == null) && Time.unscaledTime >= _nextRefRetryTime)
         {
+            _nextRefRetryTime = Time.unscaledTime + 0.5f;
             CacheReferences();
+        }
+
+        if (_guiRelay != null)
+        {
+            _guiRelay.SetActive(!ShouldHideCrosshair());
         }
 
         if (_player != null && _player.IsDead)
@@ -631,7 +640,7 @@ public class DynamicCrosshairSystem : MonoBehaviour
         return false;
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (Event.current.type != EventType.Repaint || ShouldHideCrosshair())
             return;

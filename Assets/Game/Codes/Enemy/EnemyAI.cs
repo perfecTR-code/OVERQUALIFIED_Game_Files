@@ -134,6 +134,9 @@ public class EnemyAI : MonoBehaviour
     private float _burstTimer = 0f;
 
     private float _navRepathTimer = 0f;
+    private float _resolvePlayerRetryTimer = 0f;
+    private Rigidbody _targetPlayerRb;
+    private Camera _cachedMainCam;
     private float _bloodStepDistAccum = 0f;
     private readonly RaycastHit[] _losHitBuffer = new RaycastHit[12];
     private readonly RaycastHit[] _groundHitBuffer = new RaycastHit[8];
@@ -148,6 +151,7 @@ public class EnemyAI : MonoBehaviour
         _flankSign = (Random.value > 0.5f) ? 1 : -1;
         _flankFlipTimer = Random.Range(1.4f, 3.0f);
         _clumsyRollTimer = Random.Range(0.4f, 1.0f);
+        _navRepathTimer = Random.Range(0f, 0.14f);
     }
 
     private void Start()
@@ -444,7 +448,12 @@ public class EnemyAI : MonoBehaviour
 
         if (_targetPlayer == null)
         {
-            ResolveTargetPlayer();
+            _resolvePlayerRetryTimer -= Time.deltaTime;
+            if (_resolvePlayerRetryTimer <= 0f)
+            {
+                _resolvePlayerRetryTimer = 0.5f;
+                ResolveTargetPlayer();
+            }
         }
 
         if (_targetPlayer == null || (Player1.Instance != null && Player1.Instance.IsDead))
@@ -539,45 +548,52 @@ public class EnemyAI : MonoBehaviour
 
     private void CheckClumsyTrip(float speedRatio, float dt)
     {
+        if (obstacleTripChance <= 0f && clumsySprintTripChance <= 0f) return;
         if (speedRatio < 0.80f || Time.time < _nextClumsyTripTime) return;
         if (_health != null && (_health.IsDead || _health.IsInPendingSpecialFall)) return;
 
-        _obstacleCheckTimer -= dt;
-        if (_obstacleCheckTimer <= 0f)
+        if (obstacleTripChance > 0f)
         {
-            _obstacleCheckTimer = 0.25f;
-            Vector3 probePos = transform.position + transform.forward * 0.72f + Vector3.up * 0.35f;
-            int hits = Physics.OverlapSphereNonAlloc(probePos, 0.75f, _tripOverlapBuffer, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
-            for (int i = 0; i < hits; i++)
+            _obstacleCheckTimer -= dt;
+            if (_obstacleCheckTimer <= 0f)
             {
-                Collider col = _tripOverlapBuffer[i];
-                if (col == null) continue;
-                if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
-
-                bool hazardProp = col.GetComponentInParent<KickedPropHazard>() != null;
-                EnemyRagdollController otherRag = col.GetComponentInParent<EnemyRagdollController>();
-                bool downedEnemy = otherRag != null && (otherRag.IsDownedInRagdoll || otherRag.IsDeadRagdoll);
-
-                if (hazardProp || downedEnemy)
+                _obstacleCheckTimer = 0.25f;
+                Vector3 probePos = transform.position + transform.forward * 0.72f + Vector3.up * 0.35f;
+                int hits = Physics.OverlapSphereNonAlloc(probePos, 0.75f, _tripOverlapBuffer, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                for (int i = 0; i < hits; i++)
                 {
-                    if (Random.value <= obstacleTripChance)
+                    Collider col = _tripOverlapBuffer[i];
+                    if (col == null) continue;
+                    if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
+
+                    bool hazardProp = col.GetComponentInParent<KickedPropHazard>() != null;
+                    EnemyRagdollController otherRag = col.GetComponentInParent<EnemyRagdollController>();
+                    bool downedEnemy = otherRag != null && (otherRag.IsDownedInRagdoll || otherRag.IsDeadRagdoll);
+
+                    if (hazardProp || downedEnemy)
                     {
-                        TriggerClumsyTrip();
-                        return;
+                        if (Random.value <= obstacleTripChance)
+                        {
+                            TriggerClumsyTrip();
+                            return;
+                        }
+                        _nextClumsyTripTime = Time.time + 1.5f;
+                        break;
                     }
-                    _nextClumsyTripTime = Time.time + 1.5f;
-                    break;
                 }
             }
         }
 
-        _clumsyRollTimer -= dt;
-        if (_clumsyRollTimer <= 0f)
+        if (clumsySprintTripChance > 0f)
         {
-            _clumsyRollTimer = 1.0f;
-            if (Random.value <= clumsySprintTripChance)
+            _clumsyRollTimer -= dt;
+            if (_clumsyRollTimer <= 0f)
             {
-                TriggerClumsyTrip();
+                _clumsyRollTimer = 1.0f;
+                if (Random.value <= clumsySprintTripChance)
+                {
+                    TriggerClumsyTrip();
+                }
             }
         }
     }
@@ -986,26 +1002,29 @@ public class EnemyAI : MonoBehaviour
             }
         }
 
-        Camera playerCam = Camera.main;
-        if (playerCam == null && CameraShake.Instance != null)
+        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
         {
-            playerCam = CameraShake.Instance.GetComponent<Camera>();
+            _cachedMainCam = Camera.main;
+            if (_cachedMainCam == null && CameraShake.Instance != null)
+            {
+                _cachedMainCam = CameraShake.Instance.GetComponent<Camera>();
+            }
         }
         Vector3 aimTarget = _targetPlayer.position + Vector3.up * 0.15f;
-        if (playerCam != null && Player1.Instance != null && _targetPlayer.gameObject == Player1.Instance.gameObject)
+        if (_cachedMainCam != null && Player1.Instance != null && _targetPlayer.gameObject == Player1.Instance.gameObject)
         {
-            aimTarget = playerCam.transform.position - Vector3.up * 0.25f;
+            aimTarget = _cachedMainCam.transform.position - Vector3.up * 0.25f;
         }
 
         // Oyuncu kayıyorsa düşman isabet tahmini zayıflar (hareket ödülü)
         bool evasiveMove = PlayerSlideController.IsSlidingActive;
         float dist = Vector3.Distance(muzzlePos, aimTarget);
         float travelTime = dist / Mathf.Max(5f, projectileSpeed);
-        Rigidbody playerRb = _targetPlayer.GetComponent<Rigidbody>();
-        if (playerRb != null)
+        if (_targetPlayerRb == null) _targetPlayerRb = _targetPlayer.GetComponent<Rigidbody>();
+        if (_targetPlayerRb != null)
         {
             float leadScale = evasiveMove ? 0.08f : 0.42f;
-            aimTarget += playerRb.linearVelocity * (travelTime * leadScale);
+            aimTarget += _targetPlayerRb.linearVelocity * (travelTime * leadScale);
         }
 
         Vector3 toAim = aimTarget - muzzlePos;
@@ -1167,9 +1186,12 @@ public class EnemyAI : MonoBehaviour
             if (hit.collider == null || hit.collider.transform == transform || hit.collider.transform.IsChildOf(transform))
                 continue;
 
-            EnemyHealth otherHealth = hit.collider.GetComponentInParent<EnemyHealth>();
-            if (otherHealth != null && otherHealth.IsDead)
-                continue;
+            if (hit.collider.CompareTag("Enemy"))
+            {
+                EnemyHealth otherHealth = hit.collider.GetComponentInParent<EnemyHealth>();
+                if (otherHealth != null && otherHealth.IsDead)
+                    continue;
+            }
 
             if (hit.distance < closestDist)
             {
@@ -1187,11 +1209,16 @@ public class EnemyAI : MonoBehaviour
         if (Player1.Instance != null)
         {
             _targetPlayer = Player1.Instance.transform;
+            _targetPlayerRb = Player1.Instance.GetComponent<Rigidbody>();
         }
         else
         {
             Player1 found = FindFirstObjectByType<Player1>();
-            if (found != null) _targetPlayer = found.transform;
+            if (found != null)
+            {
+                _targetPlayer = found.transform;
+                _targetPlayerRb = found.GetComponent<Rigidbody>();
+            }
         }
     }
 }

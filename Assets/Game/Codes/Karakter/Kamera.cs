@@ -280,9 +280,15 @@ public class FPSCamera : MonoBehaviour
         transform.localRotation = Quaternion.Euler(xRotation, CurrentLocalYawOffset, 0f);
     }
 
+    private float _lastAppliedBodyYaw = float.NaN;
+
     private void ApplyBodyYawPhysics()
     {
         if (oyuncuGovdesi == null) return;
+        if (!float.IsNaN(_lastAppliedBodyYaw) && Mathf.Abs(Mathf.DeltaAngle(_lastAppliedBodyYaw, yRotation)) < 0.0001f)
+            return;
+        _lastAppliedBodyYaw = yRotation;
+
         CacheBodyRigidbody();
         Quaternion targetRot = Quaternion.Euler(0f, yRotation, 0f);
         if (_bodyRb != null)

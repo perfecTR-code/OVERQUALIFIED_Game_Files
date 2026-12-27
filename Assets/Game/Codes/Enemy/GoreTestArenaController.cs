@@ -57,6 +57,16 @@ public class GoreTestArenaController : MonoBehaviour
         return Instance;
     }
 
+    private OnGuiRelay _guiRelay;
+    private GUIStyle _hudStyle;
+    private string _cachedHudText = "";
+    private bool _lastHudTPose;
+    private bool _lastHudStand;
+    private bool _hasHudCache;
+    private GameObject _cachedSwatPrefab;
+    private readonly List<Material> _ownedMaterials = new List<Material>(8);
+    private readonly List<Texture2D> _ownedTextures = new List<Texture2D>(4);
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -66,6 +76,7 @@ public class GoreTestArenaController : MonoBehaviour
         }
         Instance = this;
         DontDestroyOnLoad(gameObject);
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
     }
 
     private void OnDestroy()
@@ -77,6 +88,16 @@ public class GoreTestArenaController : MonoBehaviour
                 Time.timeScale = 1f;
                 Time.fixedDeltaTime = 0.02f;
             }
+            for (int i = 0; i < _ownedMaterials.Count; i++)
+            {
+                if (_ownedMaterials[i] != null) Destroy(_ownedMaterials[i]);
+            }
+            _ownedMaterials.Clear();
+            for (int i = 0; i < _ownedTextures.Count; i++)
+            {
+                if (_ownedTextures[i] != null) Destroy(_ownedTextures[i]);
+            }
+            _ownedTextures.Clear();
             Instance = null;
         }
     }
@@ -102,6 +123,8 @@ public class GoreTestArenaController : MonoBehaviour
 
         _inArena = true;
         _infiniteAmmo = true;
+        if (_arenaRoot != null) _arenaRoot.SetActive(true);
+        if (_guiRelay != null) _guiRelay.SetActive(true);
 
         TeleportPlayer(ArenaOrigin + new Vector3(0f, 1.15f, 4.8f), Quaternion.identity);
         RespawnDummyOnPad(clearFloorPieces: false);
@@ -114,6 +137,8 @@ public class GoreTestArenaController : MonoBehaviour
         SetSlowMo(false);
         ClearArena();
         _inArena = false;
+        if (_arenaRoot != null) _arenaRoot.SetActive(false);
+        if (_guiRelay != null) _guiRelay.SetActive(false);
 
         if (_hasSavedPlayerPos && _savedPlayerTr != null)
         {
@@ -206,7 +231,7 @@ public class GoreTestArenaController : MonoBehaviour
         }
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_inArena || PauseMenuUI.IsPaused || EnemyAnimationControlUI.IsMenuOpen) return;
         if (Event.current.type != EventType.Repaint) return;
@@ -221,20 +246,27 @@ public class GoreTestArenaController : MonoBehaviour
         GUI.DrawTexture(barRect, Texture2D.whiteTexture);
         GUI.color = new Color(0.95f, 0.78f, 0.25f, 0.96f);
 
-        GUIStyle style = new GUIStyle(GUI.skin.label)
+        if (_hudStyle == null)
         {
-            alignment = TextAnchor.MiddleCenter,
-            fontStyle = FontStyle.Bold,
-            fontSize = 12
-        };
-        style.normal.textColor = new Color(0.95f, 0.96f, 0.98f, 1f);
+            _hudStyle = new GUIStyle(GUI.skin.label)
+            {
+                alignment = TextAnchor.MiddleCenter,
+                fontStyle = FontStyle.Bold,
+                fontSize = 12
+            };
+            _hudStyle.normal.textColor = new Color(0.95f, 0.96f, 0.98f, 1f);
+        }
 
-        string tPoseText = _padTPoseMode ? "AÇIK" : "Kapalı";
-        string standText = _keepDummyStanding ? "Ayakta" : "Ölümlü";
-        GUI.Label(
-            barRect,
-            $"🏟️ GORE ARENA  |  [G] NPC Yenile  |  [H] T-Pose: {tPoseText}  |  [C] Temizle+Yenile  |  Manken: {standText}  |  [F4] Gore Haritası",
-            style);
+        if (!_hasHudCache || _lastHudTPose != _padTPoseMode || _lastHudStand != _keepDummyStanding)
+        {
+            _hasHudCache = true;
+            _lastHudTPose = _padTPoseMode;
+            _lastHudStand = _keepDummyStanding;
+            string tPoseText = _padTPoseMode ? "AÇIK" : "Kapalı";
+            string standText = _keepDummyStanding ? "Ayakta" : "Ölümlü";
+            _cachedHudText = $"🏟️ GORE ARENA  |  [G] NPC Yenile  |  [H] T-Pose: {tPoseText}  |  [C] Temizle+Yenile  |  Manken: {standText}  |  [F4] Gore Haritası";
+        }
+        GUI.Label(barRect, _cachedHudText, _hudStyle);
 
         GUI.color = prevCol;
         GUI.backgroundColor = prevBg;
@@ -271,8 +303,12 @@ public class GoreTestArenaController : MonoBehaviour
 
     private GameObject SpawnSwatAtWorldPos(Vector3 spawnPos, bool isDummy, bool tPose, bool immortal)
     {
-        GameObject prefab = Resources.Load<GameObject>("Enemies/SWAT_Shooter");
-        if (prefab == null) prefab = Resources.Load<GameObject>("Enemies/SWAT_Rusher");
+        if (_cachedSwatPrefab == null)
+        {
+            _cachedSwatPrefab = Resources.Load<GameObject>("Enemies/SWAT_Shooter");
+            if (_cachedSwatPrefab == null) _cachedSwatPrefab = Resources.Load<GameObject>("Enemies/SWAT_Rusher");
+        }
+        GameObject prefab = _cachedSwatPrefab;
         if (prefab == null) return null;
 
         Vector3 lookDir = Vector3.back;
@@ -409,10 +445,18 @@ public class GoreTestArenaController : MonoBehaviour
         DontDestroyOnLoad(_arenaRoot);
         _arenaRoot.transform.position = ArenaOrigin;
 
-        Material floorMat = CreateTexturedArenaMat(BuildGridTexture(), "_GoreArenaFloorMat", 0.35f);
-        Material wallMat = CreateTexturedArenaMat(BuildRulerWallTexture(), "_GoreArenaWallMat", 0.25f);
+        Texture2D floorTex = BuildGridTexture();
+        Texture2D wallTex = BuildRulerWallTexture();
+        _ownedTextures.Add(floorTex);
+        _ownedTextures.Add(wallTex);
+        Material floorMat = CreateTexturedArenaMat(floorTex, "_GoreArenaFloorMat", 0.35f);
+        Material wallMat = CreateTexturedArenaMat(wallTex, "_GoreArenaWallMat", 0.25f);
         Material plainWallMat = CreateSolidArenaMat(new Color(0.58f, 0.60f, 0.64f, 1f), "_GoreArenaSideMat", 0.20f);
         Material ceilingMat = CreateSolidArenaMat(new Color(0.28f, 0.30f, 0.34f, 1f), "_GoreArenaCeilMat", 0.15f);
+        _ownedMaterials.Add(floorMat);
+        _ownedMaterials.Add(wallMat);
+        _ownedMaterials.Add(plainWallMat);
+        _ownedMaterials.Add(ceilingMat);
 
         // Zemin (ust yuzey y = 0 yerel, 1m kalin BoxCollider ile asla icinden gecilmez)
         CreateStaticSlab("Floor", new Vector3(0f, -0.5f, 0f), new Vector3(ArenaSize, 1.0f, ArenaSize), floorMat);
@@ -426,7 +470,10 @@ public class GoreTestArenaController : MonoBehaviour
         CreateStaticSlab("Wall_Right", new Vector3(half + 0.5f, WallHeight * 0.5f, 0f), new Vector3(1.0f, WallHeight, ArenaSize), plainWallMat);
 
         // Isaretli NPC Dogurma Platformu (_NpcSpawnPad)
-        Material padMat = CreateTexturedArenaMat(BuildSpawnPadTexture(), "_GoreArenaPadMat", 0.40f);
+        Texture2D padTex = BuildSpawnPadTexture();
+        _ownedTextures.Add(padTex);
+        Material padMat = CreateTexturedArenaMat(padTex, "_GoreArenaPadMat", 0.40f);
+        _ownedMaterials.Add(padMat);
         CreateStaticSlab("_NpcSpawnPad", new Vector3(0f, 0.015f, SpawnPadLocalPos.z), new Vector3(1.9f, 0.03f, 1.9f), padMat);
 
         // Studyo aydinlatmasi (4 net tepe isigi)
@@ -494,7 +541,7 @@ public class GoreTestArenaController : MonoBehaviour
             }
         }
         tex.SetPixels32(pixels);
-        tex.Apply();
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -540,7 +587,7 @@ public class GoreTestArenaController : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply();
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -580,7 +627,7 @@ public class GoreTestArenaController : MonoBehaviour
             }
         }
         tex.SetPixels32(pixels);
-        tex.Apply();
+        tex.Apply(false, true);
         return tex;
     }
 

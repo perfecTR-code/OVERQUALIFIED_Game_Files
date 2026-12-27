@@ -571,6 +571,53 @@ public class WeaponSwayProfile
 /// bilek yatisi (Roll), strafe eylemsizligi, ziplama/inme agirligi ve organik nefes salinimi uygular.
 /// F9 tusuyla acilan oyun ici canli arayuzden ve Inspector'dan her silah ayri ayri ayarlanabilir.
 /// </summary>
+[Serializable]
+public class WeaponStepDipConfig
+{
+    public bool enableWeaponStepDip = true;
+    public bool keepStepDipDuringFire = true;
+    public bool keepStepDipDuringReload = true;
+
+    [Range(0f, 1.5f)] public float phaseLagRadians = 0.42f;
+    [Range(0f, 0.65f)] public float liftBias = 0.38f;
+    [Range(0f, 2f)] public float impactKickScale = 0.85f;
+
+    // Yuruyus (WASD / Sprint)
+    [Range(0f, 12f)] public float walkPitchDip = 2.8f;
+    [Range(0f, 0.08f)] public float walkPosY = 0.016f;
+    [Range(0f, 0.06f)] public float walkPosX = 0.010f;
+    [Range(0f, 0.05f)] public float walkPosZ = 0.006f;
+    [Range(0f, 10f)] public float walkRoll = 1.6f;
+
+    // Hizli Kosu (Running / Shift)
+    [Range(0f, 18f)] public float runPitchDip = 5.4f;
+    [Range(0f, 0.12f)] public float runPosY = 0.032f;
+    [Range(0f, 0.08f)] public float runPosX = 0.022f;
+    [Range(0f, 0.06f)] public float runPosZ = 0.012f;
+    [Range(0f, 14f)] public float runRoll = 3.4f;
+
+    public WeaponStepDipConfig Clone()
+    {
+        return (WeaponStepDipConfig)MemberwiseClone();
+    }
+
+    public bool IsUninitializedZero()
+    {
+        return walkPitchDip <= 0.001f
+               && runPitchDip <= 0.001f
+               && walkPosY <= 0.0001f
+               && runPosY <= 0.0001f
+               && phaseLagRadians <= 0.001f
+               && liftBias <= 0.001f
+               && impactKickScale <= 0.001f;
+    }
+
+    public static WeaponStepDipConfig CreateDefault()
+    {
+        return new WeaponStepDipConfig();
+    }
+}
+
 [DefaultExecutionOrder(50)]
 public class WeaponSwaySystem : MonoBehaviour
 {
@@ -666,8 +713,12 @@ public class WeaponSwaySystem : MonoBehaviour
         public bool hasWolfensteinStepTremorSettings = false;
         public float wolfensteinStepMicroTremor = 0.22f;
         public bool hasWolfensteinCadenceSettings = false;
-        public float wolfensteinStepCadenceMultiplier = 1.75f;
+        public float wolfensteinStepCadenceMultiplier = 1.0f;
         public float wolfensteinWeaponInertiaWeight = 1.0f;
+        public bool hasGlobalStepDipV1 = false;
+        public bool useGlobalLocomotionBob = true;
+        public CameraHeadBobProfile globalBob;
+        public WeaponStepDipConfig weaponStepDip;
         public PersistentRecoilProfile pistolPersistentRecoil;
         public PersistentRecoilProfile shotgunPersistentRecoil;
         public PersistentRecoilProfile riflePersistentRecoil;
@@ -790,11 +841,20 @@ public class WeaponSwaySystem : MonoBehaviour
     [Range(0f, 2f)]
     public float wolfensteinWeaponInertiaWeight = 1.0f;
 
+    [Tooltip("Tum silahlar icin ortak kamera adim fazina kilitli armatur one egilme ve yukselme ayarlari")]
+    public WeaponStepDipConfig weaponStepDip = WeaponStepDipConfig.CreateDefault();
+
     // Yay fizigi durum degiskenleri
     private Vector3 _currentPos = Vector3.zero;
     private Vector3 _posVel = Vector3.zero;
     private Vector3 _currentRot = Vector3.zero;
     private Vector3 _rotVel = Vector3.zero;
+
+    private Vector3 _stepDipPos = Vector3.zero;
+    private Vector3 _stepDipPosVel = Vector3.zero;
+    private Vector3 _stepDipRot = Vector3.zero;
+    private Vector3 _stepDipRotVel = Vector3.zero;
+    private float _stepDipActionMask = 1f;
 
     private Vector2 _smoothLookVel = Vector2.zero;
     private Vector2 _bodycamDrift = Vector2.zero;
@@ -834,6 +894,7 @@ public class WeaponSwaySystem : MonoBehaviour
     // UI durum degiskenleri
     private bool _showMenu = false;
     private int _selectedCategoryTab = 0; // 0: Silah Sway, 1: Kamera Bob, 2: Karakter, 3: Crosshair
+    private OnGuiRelay _guiRelay;
     private int _selectedTabGunId = 1;
     private int _selectedStateIndex = 0; // 0:Idle, 1:Walk, 2:Run, 3:Fire, 4:Reload, 5:Equip
     private int _lastSyncedPlayerGunId = -1;
@@ -864,6 +925,7 @@ public class WeaponSwaySystem : MonoBehaviour
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     void Start()
@@ -967,16 +1029,27 @@ public class WeaponSwaySystem : MonoBehaviour
 
     private void OnWolfensteinWeaponStrideStep(bool isSprinting, float stepStrength)
     {
-        if (wolfensteinWeaponInertiaWeight <= 0.001f) return;
+        if (!enableSway || wolfensteinWeaponInertiaWeight <= 0.001f) return;
         if (_cameraShake != null && !_cameraShake.enableWolfensteinLocomotionFeel) return;
         if (_player != null && _player.IsDead) return;
         if (PlayerSlideController.IsSlidingActive) return;
 
-        _weaponStrideFootSign = -_weaponStrideFootSign;
+        int footSign = _cameraShake != null ? _cameraShake.LastStepFootSign : -_weaponStrideFootSign;
+        _weaponStrideFootSign = footSign;
+        if (weaponStepDip != null && weaponStepDip.enableWeaponStepDip)
+        {
+            float kickW = weaponStepDip.impactKickScale * stepStrength * _stepDipActionMask * wolfensteinWeaponInertiaWeight;
+            if (kickW <= 0.001f) return;
+            _stepDipPosVel.y -= (isSprinting ? 0.34f : 0.19f) * kickW;
+            _stepDipRotVel.x += (isSprinting ? 38f : 21f) * kickW;
+            _stepDipRotVel.z += footSign * (isSprinting ? 16f : 8.5f) * kickW;
+            return;
+        }
+
         float w = wolfensteinWeaponInertiaWeight * stepStrength * _actionBlend;
         _posVel.y -= (isSprinting ? 0.28f : 0.16f) * w;
         _rotVel.x += (isSprinting ? 26f : 14f) * w;
-        _rotVel.z += _weaponStrideFootSign * (isSprinting ? 13f : 6.5f) * w;
+        _rotVel.z += footSign * (isSprinting ? 13f : 6.5f) * w;
     }
 
     private void EnsureProfilesInitialized()
@@ -1071,7 +1144,7 @@ public class WeaponSwaySystem : MonoBehaviour
 
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
-            if (_showMenu) _showMenu = false;
+            if (_showMenu) SetMenuVisible(false);
             return;
         }
 
@@ -1084,6 +1157,7 @@ public class WeaponSwaySystem : MonoBehaviour
     private void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         if (_showMenu)
         {
             if (_player != null) _selectedTabGunId = Mathf.Clamp(_player.Right_Gun_ID, 1, 3);
@@ -1126,6 +1200,8 @@ public class WeaponSwaySystem : MonoBehaviour
             _wasSlidingForWeapon = false;
             StepSpring(ref _currentPos, ref _posVel, Vector3.zero, 16f, 0.9f, dt);
             StepSpring(ref _currentRot, ref _rotVel, Vector3.zero, 16f, 0.9f, dt);
+            StepSpring(ref _stepDipPos, ref _stepDipPosVel, Vector3.zero, 16f, 0.9f, dt);
+            StepSpring(ref _stepDipRot, ref _stepDipRotVel, Vector3.zero, 16f, 0.9f, dt);
             ApplyPivotTransform(profile);
             return;
         }
@@ -1224,7 +1300,67 @@ public class WeaponSwaySystem : MonoBehaviour
         float effectiveFreq = Mathf.Clamp(profile.springFrequency * Mathf.Max(0.25f, _curStateResponseScale), 4f, 35f);
         StepSpring(ref _currentPos, ref _posVel, targetPos, effectiveFreq, profile.springDamping, dt);
         StepSpring(ref _currentRot, ref _rotVel, targetRot, effectiveFreq, profile.springDamping, dt);
+        EvaluateWolfensteinWeaponStepDip(scaledDt);
         ApplyPivotTransform(profile);
+    }
+
+    private void EvaluateWolfensteinWeaponStepDip(float dt)
+    {
+        if (weaponStepDip == null) weaponStepDip = WeaponStepDipConfig.CreateDefault();
+
+        bool canRun = weaponStepDip.enableWeaponStepDip
+                      && enableSway
+                      && (_player == null || !_player.IsDead)
+                      && _cameraShake != null
+                      && _cameraShake.enableWolfensteinLocomotionFeel
+                      && !PlayerSlideController.IsSlidingActive;
+
+        if (!canRun)
+        {
+            _stepDipActionMask = Mathf.Lerp(_stepDipActionMask, 0f, 1f - Mathf.Exp(-14f * dt));
+            StepSpring(ref _stepDipPos, ref _stepDipPosVel, Vector3.zero, 16f, 0.9f, dt);
+            StepSpring(ref _stepDipRot, ref _stepDipRotVel, Vector3.zero, 16f, 0.9f, dt);
+            return;
+        }
+
+        bool isFiring = _liveWeaponState == WeaponLiveState.Fire;
+        bool isReloading = _liveWeaponState == WeaponLiveState.Reload || (_player != null && _player.IsReloading);
+        bool suppress = (!weaponStepDip.keepStepDipDuringFire && isFiring)
+                        || (!weaponStepDip.keepStepDipDuringReload && isReloading);
+        _stepDipActionMask = Mathf.Lerp(_stepDipActionMask, suppress ? 0f : 1f, 1f - Mathf.Exp(-14f * dt));
+
+        Vector3 targetPos = Vector3.zero;
+        Vector3 targetRot = Vector3.zero;
+
+        if (_cameraShake.IsStepBobbingActive && _cameraShake.CurrentStepSpeedFactor > 0.03f && _stepDipActionMask > 0.001f)
+        {
+            float sb = _cameraShake.CurrentStepSprintBlend;
+            float spd = _cameraShake.CurrentStepSpeedFactor * _stepDipActionMask;
+            float twoCycle = 4f * Mathf.PI;
+            float wPhase = Mathf.Repeat(_cameraShake.CurrentStepPhase - weaponStepDip.phaseLagRadians, twoCycle);
+            float halfSin = Mathf.Sin(wPhase * 0.5f);
+            float fullCos = Mathf.Cos(wPhase);
+            float rawDrop = (1f - fullCos) * 0.5f;
+            float shapedDrop = Mathf.Pow(rawDrop, 1.45f);
+            float signedWave = shapedDrop - Mathf.Clamp(weaponStepDip.liftBias, 0f, 0.65f);
+
+            float pitchDip = Mathf.Lerp(weaponStepDip.walkPitchDip, weaponStepDip.runPitchDip, sb);
+            float posY = Mathf.Lerp(weaponStepDip.walkPosY, weaponStepDip.runPosY, sb);
+            float posX = Mathf.Lerp(weaponStepDip.walkPosX, weaponStepDip.runPosX, sb);
+            float posZ = Mathf.Lerp(weaponStepDip.walkPosZ, weaponStepDip.runPosZ, sb);
+            float roll = Mathf.Lerp(weaponStepDip.walkRoll, weaponStepDip.runRoll, sb);
+
+            targetPos.x = halfSin * posX * spd;
+            targetPos.y = -signedWave * posY * spd;
+            targetPos.z = signedWave * posZ * spd;
+
+            targetRot.x = signedWave * pitchDip * spd;
+            targetRot.y = halfSin * (roll * 0.25f) * spd;
+            targetRot.z = -halfSin * roll * spd;
+        }
+
+        StepSpring(ref _stepDipPos, ref _stepDipPosVel, targetPos, 22f, 0.78f, dt);
+        StepSpring(ref _stepDipRot, ref _stepDipRotVel, targetRot, 22f, 0.78f, dt);
     }
 
     private WeaponLiveState ResolveLiveWeaponState()
@@ -1462,7 +1598,11 @@ public class WeaponSwaySystem : MonoBehaviour
         targetRot.z += -breathCos * p.breathRotAmount * 0.4f * breathAtten;
 
         // Yuruyus / depar sirasinda eklenti 8-cizme sallanmasi
-        if (p.walkBobAmount > 0.001f && _rb != null)
+        bool usingSyncedStepDip = weaponStepDip != null
+                                  && weaponStepDip.enableWeaponStepDip
+                                  && _cameraShake != null
+                                  && _cameraShake.enableWolfensteinLocomotionFeel;
+        if (!usingSyncedStepDip && p.walkBobAmount > 0.001f && _rb != null)
         {
             Vector2 horizVel = new Vector2(_rb.linearVelocity.x, _rb.linearVelocity.z);
             float speedMag = horizVel.magnitude;
@@ -1532,7 +1672,9 @@ public class WeaponSwaySystem : MonoBehaviour
             : 0f;
 
         // Silahi yana kaydirmadan kabza/el merkezinden namlu ucunu dondurmek icin pivot telafisi
-        Quaternion swayRotQ = Quaternion.Euler(_currentRot);
+        Vector3 totalPos = _currentPos + _stepDipPos;
+        Vector3 totalRot = _currentRot + _stepDipRot;
+        Quaternion swayRotQ = Quaternion.Euler(totalRot);
         Vector3 pivotComp = Vector3.zero;
         if (activeProfile != null && activeProfile.barrelPivotDepth > 0.0005f)
         {
@@ -1540,7 +1682,7 @@ public class WeaponSwaySystem : MonoBehaviour
             pivotComp = gripPivot - (swayRotQ * gripPivot);
         }
 
-        Vector3 localPos = _basePivotLocalPos + _currentPos + pivotComp + _tremorPos + wallPos;
+        Vector3 localPos = _basePivotLocalPos + totalPos + pivotComp + _tremorPos + wallPos;
         localPos.z += armatureDepthZ;
 
         if (wallActive && _wallAvoidance.ObstructionFactor > 0.01f)
@@ -1548,7 +1690,7 @@ public class WeaponSwaySystem : MonoBehaviour
             localPos.z = Mathf.Max(-0.85f, localPos.z);
         }
 
-        Quaternion finalRot = Quaternion.Euler(wallRot) * Quaternion.Euler(_currentRot + _tremorRot);
+        Quaternion finalRot = Quaternion.Euler(wallRot) * Quaternion.Euler(totalRot + _tremorRot);
         _lastPreDecoupleLocalPos = localPos;
         _lastPreDecoupleLocalRot = finalRot;
         _hasPreDecoupleTransform = true;
@@ -1755,6 +1897,10 @@ public class WeaponSwaySystem : MonoBehaviour
             data.hasWolfensteinCadenceSettings = true;
             data.wolfensteinStepCadenceMultiplier = _cameraShake.wolfensteinStepCadenceMultiplier;
             data.wolfensteinWeaponInertiaWeight = wolfensteinWeaponInertiaWeight;
+            data.hasGlobalStepDipV1 = true;
+            data.useGlobalLocomotionBob = _cameraShake.useGlobalLocomotionBob;
+            data.globalBob = _cameraShake.GetActiveGlobalBobProfile().Clone();
+            data.weaponStepDip = (weaponStepDip != null ? weaponStepDip : WeaponStepDipConfig.CreateDefault()).Clone();
             data.pistolPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(1).Clone();
             data.shotgunPersistentRecoil = _cameraShake.GetPersistentRecoilProfile(2).Clone();
             data.riflePersistentRecoil = _cameraShake.GetPersistentRecoilProfile(3).Clone();
@@ -1939,6 +2085,19 @@ public class WeaponSwaySystem : MonoBehaviour
             }
             wolfensteinWeaponInertiaWeight = Mathf.Clamp(data.wolfensteinWeaponInertiaWeight, 0f, 2f);
         }
+        if (data.hasGlobalStepDipV1)
+        {
+            _cameraShake.useGlobalLocomotionBob = data.useGlobalLocomotionBob;
+            _cameraShake.globalBobProfili = SanitizeGlobalBobProfile(data.globalBob);
+            weaponStepDip = SanitizeWeaponStepDip(data.weaponStepDip);
+        }
+        else
+        {
+            _cameraShake.useGlobalLocomotionBob = true;
+            _cameraShake.globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
+            _cameraShake.wolfensteinStepCadenceMultiplier = 1.0f;
+            weaponStepDip = WeaponStepDipConfig.CreateDefault();
+        }
     }
 
     private void ApplyCharacterTabData(CharacterControlSaveData data)
@@ -2075,18 +2234,71 @@ public class WeaponSwaySystem : MonoBehaviour
         p.overallMultiplier = Mathf.Clamp(p.overallMultiplier, 0f, 2.5f);
         p.bobDamping = p.bobDamping > 0.01f ? Mathf.Clamp(p.bobDamping, 3f, 25f) : fallback.bobDamping;
         p.strafeRoll = Mathf.Clamp(p.strafeRoll, 0f, 6f);
-        p.walkFrequency = p.walkFrequency > 0.01f ? Mathf.Clamp(p.walkFrequency, 3f, 20f) : fallback.walkFrequency;
+        p.walkFrequency = p.walkFrequency > 0.01f ? Mathf.Clamp(p.walkFrequency, 3f, 30f) : fallback.walkFrequency;
         p.walkPosX = Mathf.Clamp(p.walkPosX, 0f, 0.12f);
         p.walkPosY = Mathf.Clamp(p.walkPosY, 0f, 0.12f);
         p.walkRoll = Mathf.Clamp(p.walkRoll, 0f, 6f);
-        p.walkPitch = Mathf.Clamp(p.walkPitch, 0f, 4f);
-        p.sprintFrequency = p.sprintFrequency > 0.01f ? Mathf.Clamp(p.sprintFrequency, 5f, 26f) : fallback.sprintFrequency;
+        p.walkPitch = Mathf.Clamp(p.walkPitch, 0f, 6f);
+        p.walkYaw = Mathf.Clamp(p.walkYaw, 0f, 4f);
+        p.sprintFrequency = p.sprintFrequency > 0.01f ? Mathf.Clamp(p.sprintFrequency, 4f, 36f) : fallback.sprintFrequency;
         p.sprintPosX = Mathf.Clamp(p.sprintPosX, 0f, 0.18f);
         p.sprintPosY = Mathf.Clamp(p.sprintPosY, 0f, 0.18f);
         p.sprintRoll = Mathf.Clamp(p.sprintRoll, 0f, 10f);
-        p.sprintPitch = Mathf.Clamp(p.sprintPitch, 0f, 6f);
+        p.sprintPitch = Mathf.Clamp(p.sprintPitch, 0f, 8f);
         p.sprintYaw = Mathf.Clamp(p.sprintYaw, 0f, 4f);
         return p;
+    }
+
+    private static CameraHeadBobProfile SanitizeGlobalBobProfile(CameraHeadBobProfile incoming)
+    {
+        CameraHeadBobProfile fallback = CameraHeadBobProfile.CreateIdealGlobal();
+        if (incoming == null || incoming.IsUninitializedZero())
+        {
+            return fallback;
+        }
+
+        CameraHeadBobProfile p = incoming.Clone();
+        if (string.IsNullOrEmpty(p.weaponName)) p.weaponName = fallback.weaponName;
+        p.overallMultiplier = Mathf.Clamp(p.overallMultiplier, 0f, 2.5f);
+        p.bobDamping = p.bobDamping > 0.01f ? Mathf.Clamp(p.bobDamping, 3f, 25f) : fallback.bobDamping;
+        p.strafeRoll = Mathf.Clamp(p.strafeRoll, 0f, 6f);
+        p.walkFrequency = p.walkFrequency > 0.01f ? Mathf.Clamp(p.walkFrequency, 3f, 30f) : fallback.walkFrequency;
+        p.walkPosX = Mathf.Clamp(p.walkPosX, 0f, 0.12f);
+        p.walkPosY = Mathf.Clamp(p.walkPosY, 0f, 0.14f);
+        p.walkRoll = Mathf.Clamp(p.walkRoll, 0f, 6f);
+        p.walkPitch = Mathf.Clamp(p.walkPitch, 0f, 6f);
+        p.walkYaw = Mathf.Clamp(p.walkYaw, 0f, 4f);
+        p.sprintFrequency = p.sprintFrequency > 0.01f ? Mathf.Clamp(p.sprintFrequency, 4f, 36f) : fallback.sprintFrequency;
+        p.sprintPosX = Mathf.Clamp(p.sprintPosX, 0f, 0.18f);
+        p.sprintPosY = Mathf.Clamp(p.sprintPosY, 0f, 0.20f);
+        p.sprintRoll = Mathf.Clamp(p.sprintRoll, 0f, 10f);
+        p.sprintPitch = Mathf.Clamp(p.sprintPitch, 0f, 8f);
+        p.sprintYaw = Mathf.Clamp(p.sprintYaw, 0f, 4f);
+        return p;
+    }
+
+    private static WeaponStepDipConfig SanitizeWeaponStepDip(WeaponStepDipConfig incoming)
+    {
+        if (incoming == null || incoming.IsUninitializedZero())
+        {
+            return WeaponStepDipConfig.CreateDefault();
+        }
+
+        WeaponStepDipConfig c = incoming.Clone();
+        c.phaseLagRadians = Mathf.Clamp(c.phaseLagRadians, 0f, 1.5f);
+        c.liftBias = Mathf.Clamp(c.liftBias, 0f, 0.65f);
+        c.impactKickScale = Mathf.Clamp(c.impactKickScale, 0f, 2f);
+        c.walkPitchDip = Mathf.Clamp(c.walkPitchDip, 0f, 12f);
+        c.walkPosY = Mathf.Clamp(c.walkPosY, 0f, 0.08f);
+        c.walkPosX = Mathf.Clamp(c.walkPosX, 0f, 0.06f);
+        c.walkPosZ = Mathf.Clamp(c.walkPosZ, 0f, 0.05f);
+        c.walkRoll = Mathf.Clamp(c.walkRoll, 0f, 10f);
+        c.runPitchDip = Mathf.Clamp(c.runPitchDip, 0f, 18f);
+        c.runPosY = Mathf.Clamp(c.runPosY, 0f, 0.12f);
+        c.runPosX = Mathf.Clamp(c.runPosX, 0f, 0.08f);
+        c.runPosZ = Mathf.Clamp(c.runPosZ, 0f, 0.06f);
+        c.runRoll = Mathf.Clamp(c.runRoll, 0f, 14f);
+        return c;
     }
 
     private static PersistentRecoilProfile SanitizePersistentRecoilProfile(PersistentRecoilProfile incoming, int gunId)
@@ -2206,7 +2418,7 @@ public class WeaponSwaySystem : MonoBehaviour
         }
     }
 
-    void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
@@ -2605,48 +2817,83 @@ public class WeaponSwaySystem : MonoBehaviour
 
             if (bobProfile != null)
             {
+                if (weaponStepDip == null) weaponStepDip = WeaponStepDipConfig.CreateDefault();
+                CameraHeadBobProfile gBob = _cameraShake.GetActiveGlobalBobProfile();
+
                 GUILayout.Space(8);
-                GUILayout.Label("<b>--- WOLFENSTEIN AGIRLIK & SALINIM ---</b>");
+                GUILayout.Label("<b>--- WOLFENSTEIN AGIRLIK & ARMATUR ADIM SENKRONU ---</b>");
                 GUILayout.BeginHorizontal();
                 _cameraShake.enableWolfensteinLocomotionFeel = GUILayout.Toggle(_cameraShake.enableWolfensteinLocomotionFeel, " Wolfenstein Agirlik & Adim Senkronu");
                 if (GUILayout.Button("Varsayilan", GUILayout.Width(82), GUILayout.Height(20)))
                 {
+                    _cameraShake.useGlobalLocomotionBob = true;
                     _cameraShake.ResetWolfensteinFeelToDefaults();
+                    _cameraShake.wolfensteinStepCadenceMultiplier = 1.0f;
+                    _cameraShake.globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
                     wolfensteinWeaponInertiaWeight = 1.0f;
+                    weaponStepDip = WeaponStepDipConfig.CreateDefault();
                 }
                 GUILayout.EndHorizontal();
+
                 if (_cameraShake.enableWolfensteinLocomotionFeel)
                 {
+                    weaponStepDip.enableWeaponStepDip = GUILayout.Toggle(weaponStepDip.enableWeaponStepDip, " Silah / Armatur Adim Inmesi (Baslangicta Acik)");
+                    if (weaponStepDip.enableWeaponStepDip)
+                    {
+                        weaponStepDip.keepStepDipDuringFire = GUILayout.Toggle(weaponStepDip.keepStepDipDuringFire, " Ates Ederken Silah Inmesi Acik");
+                        weaponStepDip.keepStepDipDuringReload = GUILayout.Toggle(weaponStepDip.keepStepDipDuringReload, " Reload Yaparken Silah Inmesi Acik");
+                        DrawSlider("Silah Agirlik Gecikmesi (Phase Lag)", ref weaponStepDip.phaseLagRadians, 0f, 1.5f, "F2", " rad");
+                        DrawSlider("Ayak Kalkis Yukselme Payi (Lift Bias)", ref weaponStepDip.liftBias, 0f, 0.65f, "F2");
+                        DrawSlider("Topuk Vurus Silah Darbesi", ref weaponStepDip.impactKickScale, 0f, 2f, "F2", "x");
+                    }
+
                     DrawSlider("A/D Kamera Yatisi (Strafe Roll)", ref _cameraShake.wolfensteinStrafeRoll, 0f, 6f, "F2", "°");
                     DrawSlider("Topuk Vurus Agirligi", ref _cameraShake.wolfensteinStepImpactWeight, 0f, 2f, "F2", "x");
                     DrawSlider("Durus / Kalkis Oturma", ref _cameraShake.wolfensteinStopPlantWeight, 0f, 2f, "F2", "x");
                     DrawSlider("Hibrit Blender Salinim Orani", ref _cameraShake.wolfensteinHybridAnimCamScale, 0f, 1f, "F2", "x");
                     DrawSlider("Adim Mikro-Titresim (Tabanca)", ref _cameraShake.wolfensteinStepMicroTremor, 0f, 1f, "F2", "x");
-                    DrawSlider("Adim Sikligi (Yuksel/Dus Hizi)", ref _cameraShake.wolfensteinStepCadenceMultiplier, 0.5f, 3.0f, "F2", "x");
+                    DrawSlider("Genel Tempo Carpani", ref _cameraShake.wolfensteinStepCadenceMultiplier, 0.5f, 3.0f, "F2", "x");
                     DrawSlider("Silah Kalkis / Durus Agirligi", ref wolfensteinWeaponInertiaWeight, 0f, 2f, "F2", "x");
                 }
 
                 GUILayout.Space(8);
-                GUILayout.Label($"<b>--- {bobProfile.weaponName.ToUpperInvariant()} KAMERA BOB ---</b>");
-            DrawSlider("Genel Siddet", ref bobProfile.overallMultiplier, 0f, 2.5f, "F2", "x");
-            DrawSlider("Yumusatma (Damping)", ref bobProfile.bobDamping, 3f, 25f, "F1");
+                GUILayout.Label("<b>--- GENEL ADIM AYARLARI (TUM SILAHLARDA ORTAK) ---</b>");
+                DrawSlider("Genel Kamera Bob Siddeti", ref gBob.overallMultiplier, 0f, 2.5f, "F2", "x");
+                DrawSlider("Kamera Yumusatma (Damping)", ref gBob.bobDamping, 3f, 25f, "F1");
 
-            GUILayout.Space(6);
-            GUILayout.Label("<b>Yuruyus (Walk)</b>");
-            DrawSlider("Adim Hizi (Frekans)", ref bobProfile.walkFrequency, 3f, 20f, "F1");
-            DrawSlider("Yatay Salinim (Pos X)", ref bobProfile.walkPosX, 0f, 0.12f, "F3", " m");
-            DrawSlider("Dikey Cokus (Pos Y)", ref bobProfile.walkPosY, 0f, 0.12f, "F3", " m");
-            DrawSlider("Yana Yatis (Roll)", ref bobProfile.walkRoll, 0f, 6f, "F2", "°");
-            DrawSlider("Bas Sallama (Pitch)", ref bobProfile.walkPitch, 0f, 4f, "F2", "°");
+                GUILayout.Space(6);
+                GUILayout.Label("<b>--- YURUYUS (SPRINT / WASD) ---</b>");
+                DrawSlider("Adim Sikligi (Frekans)", ref gBob.walkFrequency, 3f, 30f, "F1");
+                DrawSlider("Kamera Yukari/Asagi (Pos Y)", ref gBob.walkPosY, 0f, 0.14f, "F3", " m");
+                DrawSlider("Kamera Yatay (Pos X)", ref gBob.walkPosX, 0f, 0.12f, "F3", " m");
+                DrawSlider("Kamera Yukari/Asagi Rot. (Pitch)", ref gBob.walkPitch, 0f, 6f, "F2", "°");
+                DrawSlider("Kamera Yana Yatis (Roll)", ref gBob.walkRoll, 0f, 6f, "F2", "°");
+                DrawSlider("Kamera Omuz Sapmasi (Yaw)", ref gBob.walkYaw, 0f, 4f, "F2", "°");
+                if (weaponStepDip.enableWeaponStepDip)
+                {
+                    DrawSlider("Silah One Egilme Rot. (Pitch)", ref weaponStepDip.walkPitchDip, 0f, 12f, "F2", "°");
+                    DrawSlider("Silah Asagi/Yukari Cokme (Pos Y)", ref weaponStepDip.walkPosY, 0f, 0.08f, "F3", " m");
+                    DrawSlider("Silah Yatay Salinim (Pos X)", ref weaponStepDip.walkPosX, 0f, 0.06f, "F3", " m");
+                    DrawSlider("Silah Ileri/Geri (Pos Z)", ref weaponStepDip.walkPosZ, 0f, 0.05f, "F3", " m");
+                    DrawSlider("Silah Yana Yatis (Roll)", ref weaponStepDip.walkRoll, 0f, 10f, "F2", "°");
+                }
 
-            GUILayout.Space(6);
-            GUILayout.Label("<b>Kosu (Sprint)</b>");
-            DrawSlider("Kosu Hizi (Frekans)", ref bobProfile.sprintFrequency, 5f, 26f, "F1");
-            DrawSlider("Yatay Salinim (Pos X)", ref bobProfile.sprintPosX, 0f, 0.18f, "F3", " m");
-            DrawSlider("Dikey Cokus (Pos Y)", ref bobProfile.sprintPosY, 0f, 0.18f, "F3", " m");
-            DrawSlider("Yana Yatis (Roll)", ref bobProfile.sprintRoll, 0f, 10f, "F2", "°");
-            DrawSlider("Bas Sallama (Pitch)", ref bobProfile.sprintPitch, 0f, 6f, "F2", "°");
-            DrawSlider("Omuz Sapmasi (Yaw)", ref bobProfile.sprintYaw, 0f, 4f, "F2", "°");
+                GUILayout.Space(6);
+                GUILayout.Label("<b>--- HIZLI KOSU (RUNNING / SHIFT) ---</b>");
+                DrawSlider("Kosu Adim Sikligi (Frekans)", ref gBob.sprintFrequency, 4f, 36f, "F1");
+                DrawSlider("Kamera Yukari/Asagi (Pos Y)", ref gBob.sprintPosY, 0f, 0.20f, "F3", " m");
+                DrawSlider("Kamera Yatay (Pos X)", ref gBob.sprintPosX, 0f, 0.18f, "F3", " m");
+                DrawSlider("Kamera Yukari/Asagi Rot. (Pitch)", ref gBob.sprintPitch, 0f, 8f, "F2", "°");
+                DrawSlider("Kamera Yana Yatis (Roll)", ref gBob.sprintRoll, 0f, 10f, "F2", "°");
+                DrawSlider("Kamera Omuz Sapmasi (Yaw)", ref gBob.sprintYaw, 0f, 4f, "F2", "°");
+                if (weaponStepDip.enableWeaponStepDip)
+                {
+                    DrawSlider("Silah One Egilme Rot. (Pitch)", ref weaponStepDip.runPitchDip, 0f, 18f, "F2", "°");
+                    DrawSlider("Silah Asagi/Yukari Cokme (Pos Y)", ref weaponStepDip.runPosY, 0f, 0.12f, "F3", " m");
+                    DrawSlider("Silah Yatay Salinim (Pos X)", ref weaponStepDip.runPosX, 0f, 0.08f, "F3", " m");
+                    DrawSlider("Silah Ileri/Geri (Pos Z)", ref weaponStepDip.runPosZ, 0f, 0.06f, "F3", " m");
+                    DrawSlider("Silah Yana Yatis (Roll)", ref weaponStepDip.runRoll, 0f, 14f, "F2", "°");
+                }
             }
 
             GUILayout.EndScrollView();
@@ -3059,19 +3306,69 @@ public class WeaponSwaySystem : MonoBehaviour
         GUI.color = new Color(0.55f, 0.92f, 0.70f);
         if (GUILayout.Button("🎮 Dengeli (Onerilen)"))
         {
-            _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateIdealForGun(gunId));
+            if (_cameraShake.useGlobalLocomotionBob)
+            {
+                _cameraShake.globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
+                weaponStepDip = WeaponStepDipConfig.CreateDefault();
+            }
+            else
+            {
+                _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateIdealForGun(gunId));
+            }
         }
 
         GUI.color = new Color(1f, 0.65f, 0.40f);
         if (GUILayout.Button("📹 Bodycam"))
         {
-            _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateCinematicForGun(gunId));
+            if (_cameraShake.useGlobalLocomotionBob)
+            {
+                CameraHeadBobProfile p = CameraHeadBobProfile.CreateIdealGlobal();
+                p.overallMultiplier = 1.35f;
+                p.bobDamping = 10f;
+                p.walkRoll *= 1.45f;
+                p.walkPitch *= 1.45f;
+                p.sprintRoll *= 1.45f;
+                p.sprintPitch *= 1.45f;
+                _cameraShake.globalBobProfili = p;
+                WeaponStepDipConfig w = WeaponStepDipConfig.CreateDefault();
+                w.walkPitchDip *= 1.35f;
+                w.runPitchDip *= 1.35f;
+                w.walkRoll *= 1.35f;
+                w.runRoll *= 1.35f;
+                weaponStepDip = w;
+            }
+            else
+            {
+                _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateCinematicForGun(gunId));
+            }
         }
 
         GUI.color = new Color(0.55f, 0.75f, 1f);
         if (GUILayout.Button("⚡ Hafif Espor"))
         {
-            _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateSubtleForGun(gunId));
+            if (_cameraShake.useGlobalLocomotionBob)
+            {
+                CameraHeadBobProfile p = CameraHeadBobProfile.CreateIdealGlobal();
+                p.overallMultiplier = 0.55f;
+                p.bobDamping = 18f;
+                p.walkRoll *= 0.60f;
+                p.walkPitch *= 0.60f;
+                p.sprintRoll *= 0.60f;
+                p.sprintPitch *= 0.60f;
+                _cameraShake.globalBobProfili = p;
+                WeaponStepDipConfig w = WeaponStepDipConfig.CreateDefault();
+                w.walkPitchDip *= 0.55f;
+                w.runPitchDip *= 0.55f;
+                w.walkPosY *= 0.55f;
+                w.runPosY *= 0.55f;
+                w.walkRoll *= 0.55f;
+                w.runRoll *= 0.55f;
+                weaponStepDip = w;
+            }
+            else
+            {
+                _cameraShake.SetBobProfile(gunId, CameraHeadBobProfile.CreateSubtleForGun(gunId));
+            }
         }
         GUI.color = Color.white;
         GUILayout.EndHorizontal();

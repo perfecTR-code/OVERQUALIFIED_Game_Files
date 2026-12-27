@@ -42,6 +42,7 @@ public class CombatFeedbackUI : MonoBehaviour
     private GUIStyle _toastStyle;
     private GUIStyle _deathTitleStyle;
     private GUIStyle _deathSubStyle;
+    private OnGuiRelay _guiRelay;
 
     private void Awake()
     {
@@ -52,6 +53,7 @@ public class CombatFeedbackUI : MonoBehaviour
         }
         Instance = this;
         SetupAudio();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
     }
 
     private void SetupAudio()
@@ -128,6 +130,14 @@ public class CombatFeedbackUI : MonoBehaviour
         else
         {
             _deathCursorUnlocked = false;
+        }
+
+        if (_guiRelay != null)
+        {
+            bool needsGui = _hitmarkerTimer > 0f
+                || (_styleToastTimer > 0f && !string.IsNullOrEmpty(_styleToast))
+                || (Player1.Instance != null && Player1.Instance.IsDead);
+            _guiRelay.SetActive(needsGui);
         }
     }
 
@@ -261,7 +271,7 @@ public class CombatFeedbackUI : MonoBehaviour
         }
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         DrawHitmarker();
         DrawStyleToast();

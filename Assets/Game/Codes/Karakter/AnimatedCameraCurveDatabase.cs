@@ -28,7 +28,7 @@ public class AnimCameraDatabaseData
 /// </summary>
 public static class AnimatedCameraCurveDatabase
 {
-    private sealed class CachedClip
+    internal sealed class CachedClip
     {
         public float duration;
         public AnimationCurve pitch;
@@ -40,20 +40,35 @@ public static class AnimatedCameraCurveDatabase
         public AnimationCurve posZ;
     }
 
+    public sealed class CurveHandle
+    {
+        internal CachedClip clip;
+        internal int version;
+        public string clipName;
+    }
+
     private static Dictionary<string, CachedClip> _cache;
     private static bool _loaded;
+    private static int _version = 1;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void ResetStaticState()
     {
         _cache = null;
         _loaded = false;
+        _version++;
     }
 
     public static void Reload()
     {
         _cache = null;
         _loaded = false;
+        _version++;
+    }
+
+    public static void Prewarm()
+    {
+        EnsureLoaded();
     }
 
     private static void EnsureLoaded()
@@ -76,8 +91,10 @@ public static class AnimatedCameraCurveDatabase
         catch (Exception ex)
         {
             Debug.LogWarning("[AnimatedCameraCurveDatabase] JSON parse hatasi: " + ex.Message);
+            Resources.UnloadAsset(jsonAsset);
             return;
         }
+        Resources.UnloadAsset(jsonAsset);
 
         if (db == null || db.clips == null) return;
 
@@ -181,6 +198,60 @@ public static class AnimatedCameraCurveDatabase
     public static bool TryEvaluate(string clipName, float timeSec, out Vector3 eulerDeg)
     {
         return TryEvaluate(clipName, timeSec, out eulerDeg, out _);
+    }
+
+    public static bool TryGetHandle(string clipName, out CurveHandle handle)
+    {
+        handle = null;
+        if (string.IsNullOrEmpty(clipName)) return false;
+
+        EnsureLoaded();
+        if (_cache == null || !_cache.TryGetValue(clipName, out CachedClip clip) || clip == null)
+        {
+            return false;
+        }
+
+        handle = new CurveHandle
+        {
+            clip = clip,
+            version = _version,
+            clipName = clipName
+        };
+        return true;
+    }
+
+    public static bool TryEvaluate(CurveHandle handle, float timeSec, out Vector3 eulerDeg, out Vector3 posMeters)
+    {
+        eulerDeg = Vector3.zero;
+        posMeters = Vector3.zero;
+        if (handle == null) return false;
+
+        if (handle.version != _version || handle.clip == null)
+        {
+            EnsureLoaded();
+            if (_cache == null || !_cache.TryGetValue(handle.clipName, out CachedClip refreshed) || refreshed == null)
+            {
+                return false;
+            }
+            handle.clip = refreshed;
+            handle.version = _version;
+        }
+
+        CachedClip clip = handle.clip;
+        float dur = clip.duration;
+        float t = dur > 0.0001f ? Mathf.Clamp(timeSec, 0f, dur) : 0f;
+        eulerDeg = new Vector3(
+            clip.pitch.Evaluate(t),
+            clip.yaw.Evaluate(t),
+            clip.roll.Evaluate(t));
+        if (clip.hasPos)
+        {
+            posMeters = new Vector3(
+                clip.posX.Evaluate(t),
+                clip.posY.Evaluate(t),
+                clip.posZ.Evaluate(t));
+        }
+        return true;
     }
 
     public static bool TryEvaluate(string clipName, float timeSec, out Vector3 eulerDeg, out Vector3 posMeters)

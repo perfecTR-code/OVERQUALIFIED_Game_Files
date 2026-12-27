@@ -167,8 +167,29 @@ public class WeaponMagazineReload : MonoBehaviour
         {
             if (Time.time - _spawnTime >= lifetime)
             {
-                Destroy(gameObject);
+                if (pooledReuse)
+                {
+                    if (_rb != null && !_rb.isKinematic)
+                    {
+                        _rb.linearVelocity = Vector3.zero;
+                        _rb.angularVelocity = Vector3.zero;
+                    }
+                    gameObject.SetActive(false);
+                }
+                else
+                {
+                    Destroy(gameObject);
+                }
             }
+        }
+
+        [HideInInspector] public bool pooledReuse;
+
+        public void ResetForReuse()
+        {
+            _spawnTime = Time.time;
+            _groundedOnce = false;
+            _bounceCount = 0;
         }
 
         private void OnCollisionEnter(Collision collision)
@@ -340,99 +361,159 @@ public class WeaponMagazineReload : MonoBehaviour
         }
     }
 
+    private const int DroppedMagPoolSize = 4;
+
+    private struct PooledDroppedMag
+    {
+        public GameObject go;
+        public Rigidbody rb;
+        public BoxCollider box;
+        public DroppedMagazineBehaviour beh;
+    }
+
+    private static Transform s_CachedPlayerRoot;
+    private static Collider[] s_CachedPlayerCols;
+    private PooledDroppedMag[] _droppedMagPool;
+    private int _nextDroppedMagSlot = 0;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticMagCache()
+    {
+        s_CachedPlayerRoot = null;
+        s_CachedPlayerCols = null;
+    }
+
+    private static Collider[] GetCachedPlayerCols(Transform playerRoot)
+    {
+        if (playerRoot == null) return null;
+        if (s_CachedPlayerRoot != playerRoot || s_CachedPlayerCols == null)
+        {
+            s_CachedPlayerRoot = playerRoot;
+            s_CachedPlayerCols = playerRoot.GetComponentsInChildren<Collider>(true);
+        }
+        return s_CachedPlayerCols;
+    }
+
     private void SpawnDroppedPhysicalMagazine()
     {
         if (magazine == null) return;
+
+        if (_droppedMagPool == null)
+        {
+            _droppedMagPool = new PooledDroppedMag[DroppedMagPoolSize];
+        }
 
         Vector3 worldPos = magazine.position;
         Quaternion worldRot = magazine.rotation;
         Vector3 worldScale = magazine.lossyScale;
 
-        GameObject dropped = Instantiate(magazine.gameObject, worldPos, worldRot);
-        dropped.name = magazine.gameObject.name + "_Dropped";
-        dropped.transform.SetParent(null, true);
-        dropped.transform.localScale = worldScale;
+        int slot = _nextDroppedMagSlot;
+        _nextDroppedMagSlot = (_nextDroppedMagSlot + 1) % DroppedMagPoolSize;
 
-        // Olası WeaponMagazineReload bileşenlerini temizle
-        foreach (var comp in dropped.GetComponentsInChildren<WeaponMagazineReload>(true))
-        {
-            Destroy(comp);
-        }
+        GameObject dropped = _droppedMagPool[slot].go;
+        Rigidbody rb = _droppedMagPool[slot].rb;
+        DroppedMagazineBehaviour beh = _droppedMagPool[slot].beh;
 
-        // Dünya kamerasında görünmesi için Default (0) katmanına al ve renderer'ları aç
-        SetLayerRecursive(dropped.transform, 0);
-        foreach (var r in dropped.GetComponentsInChildren<Renderer>(true))
+        if (dropped == null)
         {
-            r.enabled = true;
-        }
+            dropped = Instantiate(magazine.gameObject, worldPos, worldRot);
+            dropped.name = magazine.gameObject.name + "_Dropped";
+            dropped.transform.SetParent(null, true);
+            dropped.transform.localScale = worldScale;
 
-        // Mesh bounds üzerinden BoxCollider ekle
-        MeshFilter[] mfs = dropped.GetComponentsInChildren<MeshFilter>(true);
-        Bounds localBounds = new Bounds();
-        bool hasBounds = false;
-        Matrix4x4 worldToDropped = dropped.transform.worldToLocalMatrix;
-        for (int i = 0; i < mfs.Length; i++)
-        {
-            if (mfs[i] == null || mfs[i].sharedMesh == null) continue;
-            Bounds mb = mfs[i].sharedMesh.bounds;
-            Vector3 c = mb.center;
-            Vector3 e = mb.extents;
-            Matrix4x4 m = worldToDropped * mfs[i].transform.localToWorldMatrix;
-            for (int sx = -1; sx <= 1; sx += 2)
+            foreach (var comp in dropped.GetComponentsInChildren<WeaponMagazineReload>(true))
             {
-                for (int sy = -1; sy <= 1; sy += 2)
+                Destroy(comp);
+            }
+
+            SetLayerRecursive(dropped.transform, 0);
+            foreach (var r in dropped.GetComponentsInChildren<Renderer>(true))
+            {
+                r.enabled = true;
+            }
+
+            MeshFilter[] mfs = dropped.GetComponentsInChildren<MeshFilter>(true);
+            Bounds localBounds = new Bounds();
+            bool hasBounds = false;
+            Matrix4x4 worldToDropped = dropped.transform.worldToLocalMatrix;
+            for (int i = 0; i < mfs.Length; i++)
+            {
+                if (mfs[i] == null || mfs[i].sharedMesh == null) continue;
+                Bounds mb = mfs[i].sharedMesh.bounds;
+                Vector3 c = mb.center;
+                Vector3 e = mb.extents;
+                Matrix4x4 m = worldToDropped * mfs[i].transform.localToWorldMatrix;
+                for (int sx = -1; sx <= 1; sx += 2)
                 {
-                    for (int sz = -1; sz <= 1; sz += 2)
+                    for (int sy = -1; sy <= 1; sy += 2)
                     {
-                        Vector3 pt = m.MultiplyPoint3x4(c + Vector3.Scale(e, new Vector3(sx, sy, sz)));
-                        if (!hasBounds)
+                        for (int sz = -1; sz <= 1; sz += 2)
                         {
-                            localBounds = new Bounds(pt, Vector3.zero);
-                            hasBounds = true;
-                        }
-                        else
-                        {
-                            localBounds.Encapsulate(pt);
+                            Vector3 pt = m.MultiplyPoint3x4(c + Vector3.Scale(e, new Vector3(sx, sy, sz)));
+                            if (!hasBounds)
+                            {
+                                localBounds = new Bounds(pt, Vector3.zero);
+                                hasBounds = true;
+                            }
+                            else
+                            {
+                                localBounds.Encapsulate(pt);
+                            }
                         }
                     }
                 }
             }
-        }
 
-        BoxCollider box = dropped.AddComponent<BoxCollider>();
-        if (hasBounds && localBounds.size.sqrMagnitude > 0.000001f)
-        {
-            box.center = localBounds.center;
-            box.size = new Vector3(
-                Mathf.Max(0.015f, localBounds.size.x),
-                Mathf.Max(0.04f, localBounds.size.y),
-                Mathf.Max(0.02f, localBounds.size.z));
+            BoxCollider box = dropped.AddComponent<BoxCollider>();
+            if (hasBounds && localBounds.size.sqrMagnitude > 0.000001f)
+            {
+                box.center = localBounds.center;
+                box.size = new Vector3(
+                    Mathf.Max(0.015f, localBounds.size.x),
+                    Mathf.Max(0.04f, localBounds.size.y),
+                    Mathf.Max(0.02f, localBounds.size.z));
+            }
+            else
+            {
+                box.center = Vector3.zero;
+                box.size = new Vector3(0.03f, 0.10f, 0.05f);
+            }
+
+            Collider[] playerCols = GetCachedPlayerCols(transform.root);
+            if (playerCols != null)
+            {
+                for (int i = 0; i < playerCols.Length; i++)
+                {
+                    if (playerCols[i] != null && playerCols[i] != box)
+                    {
+                        Physics.IgnoreCollision(box, playerCols[i], true);
+                    }
+                }
+            }
+
+            rb = dropped.AddComponent<Rigidbody>();
+            rb.mass = 0.35f;
+            rb.linearDamping = 0.02f;
+            rb.angularDamping = 0.55f;
+            rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+
+            beh = dropped.AddComponent<DroppedMagazineBehaviour>();
+            beh.pooledReuse = true;
+            _droppedMagPool[slot] = new PooledDroppedMag { go = dropped, rb = rb, box = box, beh = beh };
         }
         else
         {
-            box.center = Vector3.zero;
-            box.size = new Vector3(0.03f, 0.10f, 0.05f);
-        }
-
-        // Oyuncu çarpışma kapsülüne takılmasını engelle
-        Transform playerRoot = transform.root;
-        if (playerRoot != null)
-        {
-            Collider[] playerCols = playerRoot.GetComponentsInChildren<Collider>(true);
-            for (int i = 0; i < playerCols.Length; i++)
+            dropped.transform.SetParent(null, true);
+            dropped.transform.SetPositionAndRotation(worldPos, worldRot);
+            dropped.transform.localScale = worldScale;
+            dropped.SetActive(true);
+            if (rb != null)
             {
-                if (playerCols[i] != null && playerCols[i] != box)
-                {
-                    Physics.IgnoreCollision(box, playerCols[i], true);
-                }
+                rb.isKinematic = false;
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
             }
         }
-
-        Rigidbody rb = dropped.AddComponent<Rigidbody>();
-        rb.mass = 0.35f;
-        rb.linearDamping = 0.02f;
-        rb.angularDamping = 0.55f;
-        rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
         Rigidbody playerRb = GetComponentInParent<Rigidbody>();
         Vector3 baseVel = playerRb != null ? playerRb.linearVelocity : Vector3.zero;
@@ -452,9 +533,9 @@ public class WeaponMagazineReload : MonoBehaviour
             Random.Range(-0.8f, 0.8f),
             Random.Range(-2.2f, 2.2f));
 
-        DroppedMagazineBehaviour beh = dropped.AddComponent<DroppedMagazineBehaviour>();
         beh.lifetime = Mathf.Clamp(droppedMagLifetime, 2f, 30f);
         beh.extraGravity = extraDropGravity;
+        beh.ResetForReuse();
     }
 
     public Vector3 OriginLocalScale => _originLocalScale;

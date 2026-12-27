@@ -12,59 +12,35 @@ namespace SojaExiles
 		public bool open;
 		public Transform Player;
 
+		private Camera _cachedCam;
+
 		void Start()
 		{
 			open = false;
 		}
 
-		void OnMouseOver()
+		void Update()
 		{
+			if (Player == null || !Input.GetMouseButtonDown(0)) return;
+			if ((Player.position - transform.position).sqrMagnitude >= 225f) return;
+
+			if (_cachedCam == null || !_cachedCam.isActiveAndEnabled) _cachedCam = Camera.main;
+			if (_cachedCam == null) return;
+
+			Ray ray = _cachedCam.ScreenPointToRay(Input.mousePosition);
+			if (Physics.Raycast(ray, out RaycastHit hit, 15f) && (hit.transform == transform || hit.transform.IsChildOf(transform)))
 			{
-				if (Player)
+				if (!open)
 				{
-					float dist = Vector3.Distance(Player.position, transform.position);
-					if (dist < 15)
-					{
-						if (open == false)
-						{
-							if (Input.GetMouseButtonDown(0))
-							{
-								StartCoroutine(opening());
-							}
-						}
-						else
-						{
-							if (open == true)
-							{
-								if (Input.GetMouseButtonDown(0))
-								{
-									StartCoroutine(closing());
-								}
-							}
-
-						}
-
-					}
+					openandclose1.Play("Opening 1");
+					open = true;
 				}
-
+				else
+				{
+					openandclose1.Play("Closing 1");
+					open = false;
+				}
 			}
-
-		}
-
-		IEnumerator opening()
-		{
-			print("you are opening the door");
-			openandclose1.Play("Opening 1");
-			open = true;
-			yield return new WaitForSeconds(.5f);
-		}
-
-		IEnumerator closing()
-		{
-			print("you are closing the door");
-			openandclose1.Play("Closing 1");
-			open = false;
-			yield return new WaitForSeconds(.5f);
 		}
 
 

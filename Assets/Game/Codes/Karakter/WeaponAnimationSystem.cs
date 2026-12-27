@@ -739,6 +739,86 @@ public class WeaponAnimationSystem : MonoBehaviour
         public Quaternion[] childRefRot;
         public Quaternion[] childCurRot;
         public Quaternion[] childPrevRot;
+
+        // Cached t=0 reference pose (invalidated when clip/rig changes)
+        public AnimationClip cachedRefArmClip;
+        public Transform cachedRefArmRoot;
+        public AnimationClip cachedRefWeaponClip;
+        public GameObject cachedRefWeaponGo;
+        public Vector3 cachedRefRelPos;
+        public Quaternion cachedRefRelRot = Quaternion.identity;
+    }
+
+    private sealed class CachedClipInfo
+    {
+        public string name;
+        public float length;
+        public bool isLooping;
+        public AnimatedCameraCurveDatabase.CurveHandle curveHandle;
+        public bool curveChecked;
+    }
+
+    private static readonly Dictionary<AnimationClip, CachedClipInfo> s_ClipInfoCache = new Dictionary<AnimationClip, CachedClipInfo>(64);
+    private readonly Dictionary<GameObject, WeaponMagazineReload> _magReloadCache = new Dictionary<GameObject, WeaponMagazineReload>(8);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticClipInfoCache()
+    {
+        s_ClipInfoCache.Clear();
+    }
+
+    private static CachedClipInfo GetOrCacheClipInfo(AnimationClip clip)
+    {
+        if (clip == null) return null;
+        if (s_ClipInfoCache.TryGetValue(clip, out CachedClipInfo info))
+        {
+            return info;
+        }
+        info = new CachedClipInfo
+        {
+            name = clip.name,
+            length = clip.length,
+            isLooping = clip.isLooping
+        };
+        s_ClipInfoCache[clip] = info;
+        return info;
+    }
+
+    private static bool TryEvalClipCamera(AnimationClip clip, float sampleTime, out Vector3 eulerDeg, out Vector3 posMeters, out CachedClipInfo info)
+    {
+        eulerDeg = Vector3.zero;
+        posMeters = Vector3.zero;
+        info = GetOrCacheClipInfo(clip);
+        if (info == null) return false;
+        if (!info.curveChecked)
+        {
+            info.curveChecked = true;
+            AnimatedCameraCurveDatabase.TryGetHandle(info.name, out info.curveHandle);
+        }
+        if (info.curveHandle == null) return false;
+        return AnimatedCameraCurveDatabase.TryEvaluate(info.curveHandle, sampleTime, out eulerDeg, out posMeters);
+    }
+
+    private WeaponMagazineReload GetCachedMagReload(GameObject weaponGo)
+    {
+        if (weaponGo == null) return null;
+        if (_magReloadCache.TryGetValue(weaponGo, out WeaponMagazineReload cached))
+        {
+            return cached;
+        }
+        WeaponMagazineReload found = weaponGo.GetComponentInChildren<WeaponMagazineReload>(true);
+        _magReloadCache[weaponGo] = found;
+        return found;
+    }
+
+    private static IEnumerator WaitSecondsZeroAlloc(float duration)
+    {
+        float elapsed = 0f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            yield return null;
+        }
     }
 
     private sealed class WeaponRestCache
@@ -1034,6 +1114,7 @@ public class WeaponAnimationSystem : MonoBehaviour
     {
         if (Instance == null) Instance = this;
 
+        AnimatedCameraCurveDatabase.Prewarm();
         EnsureTransitionConfigsInitialized();
         FindTargetAnimator();
         AutoLoadClipsIfNull();
@@ -1593,7 +1674,7 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (weaponGoToRestore != null)
         {
-            WeaponMagazineReload mag = weaponGoToRestore.GetComponentInChildren<WeaponMagazineReload>(true);
+            WeaponMagazineReload mag = GetCachedMagReload(weaponGoToRestore);
             if (mag == null || !mag.IsReloading)
             {
                 RestoreWeaponChildRestPoses(weaponGoToRestore);
@@ -1702,6 +1783,10 @@ public class WeaponAnimationSystem : MonoBehaviour
         af.armRefRot = new Quaternion[count];
         af.armCurRot = new Quaternion[count];
         af.armPrevRot = new Quaternion[count];
+        af.cachedRefArmClip = null;
+        af.cachedRefArmRoot = null;
+        af.cachedRefWeaponClip = null;
+        af.cachedRefWeaponGo = null;
     }
 
     private static void EnsureAdditiveWeaponChildCache(AdditiveFireChannel af, GameObject weaponGo)
@@ -1736,6 +1821,8 @@ public class WeaponAnimationSystem : MonoBehaviour
         af.childRefRot = new Quaternion[count];
         af.childCurRot = new Quaternion[count];
         af.childPrevRot = new Quaternion[count];
+        af.cachedRefWeaponClip = null;
+        af.cachedRefWeaponGo = null;
     }
 
     private void ApplyTwoHandAdditiveFire()
@@ -1788,14 +1875,19 @@ public class WeaponAnimationSystem : MonoBehaviour
         af.savedCount = sIdx;
         af.hasSavedPreAdditive = true;
 
-        // Adım B: Aynı karede referans (t = 0) pozunu örnekle
-        af.armClip.SampleAnimation(targetAnimator.gameObject, 0f);
-        for (int i = 0; i < boneCount; i++)
+        // Adım B: Referans (t = 0) pozunu klip değişmedikçe önbellekten kullan
+        if (af.cachedRefArmClip != af.armClip || af.cachedRefArmRoot != armRoot)
         {
-            Transform tr = bones[i];
-            if (skip[i] || tr == null) continue;
-            af.armRefPos[i] = tr.localPosition;
-            af.armRefRot[i] = tr.localRotation;
+            af.armClip.SampleAnimation(targetAnimator.gameObject, 0f);
+            for (int i = 0; i < boneCount; i++)
+            {
+                Transform tr = bones[i];
+                if (skip[i] || tr == null) continue;
+                af.armRefPos[i] = tr.localPosition;
+                af.armRefRot[i] = tr.localRotation;
+            }
+            af.cachedRefArmClip = af.armClip;
+            af.cachedRefArmRoot = armRoot;
         }
 
         // Adım C: Seri atışta önceki atış kuyruğu
@@ -1959,29 +2051,43 @@ public class WeaponAnimationSystem : MonoBehaviour
         af.savedCount = sIdx;
         af.hasSavedPreAdditive = true;
 
-        // Adım B: Aynı karede referans (t = 0) pozunu örnekle
-        af.armClip.SampleAnimation(targetAnimator.gameObject, 0f);
-        for (int i = 0; i < boneCount; i++)
+        // Adım B: Referans (t = 0) pozunu klip değişmedikçe önbellekten kullan
+        if (af.cachedRefArmClip != af.armClip || af.cachedRefArmRoot != armRoot)
         {
-            Transform tr = bones[i];
-            if (skip[i] || tr == null) continue;
-            af.armRefPos[i] = tr.localPosition;
-            af.armRefRot[i] = tr.localRotation;
+            af.armClip.SampleAnimation(targetAnimator.gameObject, 0f);
+            for (int i = 0; i < boneCount; i++)
+            {
+                Transform tr = bones[i];
+                if (skip[i] || tr == null) continue;
+                af.armRefPos[i] = tr.localPosition;
+                af.armRefRot[i] = tr.localRotation;
+            }
+            af.cachedRefArmClip = af.armClip;
+            af.cachedRefArmRoot = armRoot;
+            af.cachedRefWeaponClip = null;
         }
         Vector3 refRelPos = Vector3.zero;
         Quaternion refRelRot = Quaternion.identity;
         if (animateWeapon)
         {
-            af.weaponClip.SampleAnimation(ch.weaponRigGo, 0f);
-            refRelPos = handBone.InverseTransformPoint(weaponTr.position);
-            refRelRot = Quaternion.Inverse(handBone.rotation) * weaponTr.rotation;
-            for (int j = 0; j < childCount; j++)
+            if (af.cachedRefWeaponClip != af.weaponClip || af.cachedRefWeaponGo != ch.weaponRigGo)
             {
-                Transform ct = af.weaponChildren[j];
-                if (ct == null) continue;
-                af.childRefPos[j] = ct.localPosition;
-                af.childRefRot[j] = ct.localRotation;
+                af.armClip.SampleAnimation(targetAnimator.gameObject, 0f);
+                af.weaponClip.SampleAnimation(ch.weaponRigGo, 0f);
+                af.cachedRefRelPos = handBone.InverseTransformPoint(weaponTr.position);
+                af.cachedRefRelRot = Quaternion.Inverse(handBone.rotation) * weaponTr.rotation;
+                for (int j = 0; j < childCount; j++)
+                {
+                    Transform ct = af.weaponChildren[j];
+                    if (ct == null) continue;
+                    af.childRefPos[j] = ct.localPosition;
+                    af.childRefRot[j] = ct.localRotation;
+                }
+                af.cachedRefWeaponClip = af.weaponClip;
+                af.cachedRefWeaponGo = ch.weaponRigGo;
             }
+            refRelPos = af.cachedRefRelPos;
+            refRelRot = af.cachedRefRelRot;
         }
 
         // Adım C: Seri atışta önceki atış kuyruğu
@@ -3097,7 +3203,7 @@ public class WeaponAnimationSystem : MonoBehaviour
 
         if (playDuration > 0f)
         {
-            yield return new WaitForSeconds(playDuration);
+            yield return WaitSecondsZeroAlloc(playDuration);
         }
 
         if (useLiveReloadExitFadeOut)
@@ -3155,7 +3261,7 @@ public class WeaponAnimationSystem : MonoBehaviour
         GameObject currentTwoHandWpn = GetRegisteredWeapon(false, _currentWeaponID);
         if (currentTwoHandWpn != null)
         {
-            WeaponMagazineReload mag = currentTwoHandWpn.GetComponentInChildren<WeaponMagazineReload>(true);
+            WeaponMagazineReload mag = GetCachedMagReload(currentTwoHandWpn);
             if (mag == null || !mag.IsReloading)
             {
                 RestoreWeaponChildRestPoses(currentTwoHandWpn);
@@ -3232,15 +3338,15 @@ public class WeaponAnimationSystem : MonoBehaviour
     private static void WrapLoopingPlayableTimeIfLarge(AnimationClipPlayable playable)
     {
         if (!playable.IsValid()) return;
-        AnimationClip clip = playable.GetAnimationClip();
-        if (clip == null || !clip.isLooping || clip.length <= 0.01f) return;
+        CachedClipInfo info = GetOrCacheClipInfo(playable.GetAnimationClip());
+        if (info == null || !info.isLooping || info.length <= 0.01f) return;
 
         double t = playable.GetTime();
-        double limit = clip.length * 64.0;
+        double limit = info.length * 64.0;
         if (t >= limit || t < 0.0)
         {
-            double wrapped = t % clip.length;
-            if (wrapped < 0.0) wrapped += clip.length;
+            double wrapped = t % info.length;
+            if (wrapped < 0.0) wrapped += info.length;
             SetPlayableTimeClean(playable, wrapped);
         }
     }
@@ -3249,17 +3355,17 @@ public class WeaponAnimationSystem : MonoBehaviour
     {
         if (!armPlayable.IsValid() || !weaponPlayable.IsValid()) return;
 
-        AnimationClip armClip = armPlayable.GetAnimationClip();
-        AnimationClip wpnClip = weaponPlayable.GetAnimationClip();
+        CachedClipInfo armInfo = GetOrCacheClipInfo(armPlayable.GetAnimationClip());
+        CachedClipInfo wpnInfo = GetOrCacheClipInfo(weaponPlayable.GetAnimationClip());
         double armTime = armPlayable.GetTime();
 
-        if (armClip != null && armClip.isLooping && armClip.length > 0.01f)
+        if (armInfo != null && armInfo.isLooping && armInfo.length > 0.01f)
         {
-            double limit = armClip.length * 64.0;
+            double limit = armInfo.length * 64.0;
             if (armTime >= limit || armTime < 0.0)
             {
-                double wrapped = armTime % armClip.length;
-                if (wrapped < 0.0) wrapped += armClip.length;
+                double wrapped = armTime % armInfo.length;
+                if (wrapped < 0.0) wrapped += armInfo.length;
                 SetPlayableTimeClean(armPlayable, wrapped);
                 armTime = wrapped;
                 forceSnap = true;
@@ -3267,19 +3373,19 @@ public class WeaponAnimationSystem : MonoBehaviour
         }
 
         double targetWpnTime = armTime;
-        if (armClip != null && wpnClip != null && armClip.length > 0.01f && wpnClip.length > 0.01f
-            && Math.Abs(armClip.length - wpnClip.length) > 0.002)
+        if (armInfo != null && wpnInfo != null && armInfo.length > 0.01f && wpnInfo.length > 0.01f
+            && Math.Abs(armInfo.length - wpnInfo.length) > 0.002)
         {
-            if (armClip.isLooping)
+            if (armInfo.isLooping)
             {
-                double norm = (armTime % armClip.length) / armClip.length;
+                double norm = (armTime % armInfo.length) / armInfo.length;
                 if (norm < 0.0) norm += 1.0;
-                targetWpnTime = norm * wpnClip.length;
+                targetWpnTime = norm * wpnInfo.length;
             }
             else
             {
-                double norm = Math.Max(0.0, Math.Min(1.0, armTime / armClip.length));
-                targetWpnTime = norm * wpnClip.length;
+                double norm = Math.Max(0.0, Math.Min(1.0, armTime / armInfo.length));
+                targetWpnTime = norm * wpnInfo.length;
             }
         }
 
@@ -3498,21 +3604,22 @@ public class WeaponAnimationSystem : MonoBehaviour
             return;
         }
 
+        CachedClipInfo info = GetOrCacheClipInfo(clip);
         float rawTime = (float)playable.GetTime();
-        float sampleTime = (clip.isLooping && clip.length > 0.0001f)
-            ? Mathf.Repeat(rawTime, clip.length)
+        float sampleTime = (info.isLooping && info.length > 0.0001f)
+            ? Mathf.Repeat(rawTime, info.length)
             : rawTime;
 
-        if (AnimatedCameraCurveDatabase.TryEvaluate(clip.name, sampleTime, out Vector3 sampleEuler, out Vector3 samplePos))
+        if (TryEvalClipCamera(clip, sampleTime, out Vector3 sampleEuler, out Vector3 samplePos, out info))
         {
             accumEuler += sampleEuler * weight;
             accumPos += samplePos * weight;
             if (weight > dominantWeight)
             {
                 dominantWeight = weight;
-                dominantClip = clip.name;
+                dominantClip = info.name;
                 dominantClipTime = sampleTime;
-                dominantClipIsLooping = clip.isLooping;
+                dominantClipIsLooping = info.isLooping;
             }
         }
     }
@@ -3530,14 +3637,14 @@ public class WeaponAnimationSystem : MonoBehaviour
             return;
 
         float sampleTime = Mathf.Clamp(af.time, 0f, af.clipLength);
-        if (AnimatedCameraCurveDatabase.TryEvaluate(af.armClip.name, sampleTime, out Vector3 sampleEuler, out Vector3 samplePos))
+        if (TryEvalClipCamera(af.armClip, sampleTime, out Vector3 sampleEuler, out Vector3 samplePos, out CachedClipInfo info))
         {
             accumEuler += sampleEuler * af.currentWeight;
             accumPos += samplePos * af.currentWeight;
             if (af.currentWeight > dominantWeight)
             {
                 dominantWeight = af.currentWeight;
-                dominantClip = af.armClip.name;
+                dominantClip = info.name;
                 dominantClipTime = sampleTime;
                 dominantClipIsLooping = false;
             }
@@ -4944,7 +5051,7 @@ public class WeaponAnimationSystem : MonoBehaviour
             float dropRemain = Mathf.Max(0f, dropRealDur - actualFadeIn);
             if (dropRemain > 0f)
             {
-                yield return new WaitForSeconds(dropRemain);
+                yield return WaitSecondsZeroAlloc(dropRemain);
             }
 
             if (holdDuration <= 0.005f)
@@ -4964,14 +5071,14 @@ public class WeaponAnimationSystem : MonoBehaviour
                 float holdSpeed = bakedHoldClipSpan / holdDuration;
                 if (ch.actionPlayable.IsValid()) ch.actionPlayable.SetSpeed(holdSpeed);
                 if (hasWeaponAction && ch.weaponActionPlayable.IsValid()) ch.weaponActionPlayable.SetSpeed(holdSpeed);
-                yield return new WaitForSeconds(holdDuration);
+                yield return WaitSecondsZeroAlloc(holdDuration);
                 if (ch.actionPlayable.IsValid()) ch.actionPlayable.SetSpeed(speed);
                 if (hasWeaponAction && ch.weaponActionPlayable.IsValid()) ch.weaponActionPlayable.SetSpeed(speed);
             }
 
             if (riseRealDur > 0f)
             {
-                yield return new WaitForSeconds(riseRealDur);
+                yield return WaitSecondsZeroAlloc(riseRealDur);
             }
         }
         else

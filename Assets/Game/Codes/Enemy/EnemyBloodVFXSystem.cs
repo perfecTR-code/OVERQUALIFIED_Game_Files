@@ -146,6 +146,26 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         public bool isCsSprayQuad;
     }
 
+    private struct WoundEntry
+    {
+        public GameObject go;
+        public GameObject prefabKey;
+    }
+
+    private struct GrowingBloodPool
+    {
+        public Transform torso;
+        public Rigidbody torsoRb;
+        public Vector3 fallbackPos;
+        public float elapsed;
+        public GameObject poolObj;
+        public DecalProjector poolProjector;
+        public int puddleId;
+        public float growTimer;
+        public float targetSize;
+        public float aspectZ;
+    }
+
     private struct ActivePooledVfx
     {
         public GameObject prefab;
@@ -166,20 +186,53 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         public bool nextLeftFoot;
     }
 
+    private static readonly RaycastHit[] s_StaticHitBuffer = new RaycastHit[24];
+    private static readonly int[] s_PreferredBodyWoundIndices = { 0, 1, 3 };
+
+    private static AnimationCurve s_MistBrakeCurve;
+    private static AnimationCurve s_MistExpandCurve;
+    private static AnimationCurve s_SpraySizeCurve;
+
+    private readonly Gradient _mistGradient = new Gradient();
+    private readonly GradientColorKey[] _mistColorKeys =
+    {
+        new GradientColorKey(Color.white, 0f),
+        new GradientColorKey(new Color(0.84f, 0.80f, 0.80f, 1f), 0.55f),
+        new GradientColorKey(new Color(0.68f, 0.62f, 0.62f, 1f), 1f)
+    };
+    private readonly GradientAlphaKey[] _mistAlphaKeys = new GradientAlphaKey[4];
+
+    private readonly Gradient _sprayGradient = new Gradient();
+    private readonly GradientColorKey[] _sprayColorKeys = new GradientColorKey[2];
+    private readonly GradientAlphaKey[] _sprayAlphaKeys =
+    {
+        new GradientAlphaKey(0.95f, 0f),
+        new GradientAlphaKey(0.92f, 0.65f),
+        new GradientAlphaKey(0f, 1f)
+    };
+    private readonly ParticleSystem.Burst[] _singleBurstBuffer = new ParticleSystem.Burst[1];
+
     private readonly List<BurstRig> _rigPool = new List<BurstRig>(16);
     private readonly List<DecalEntry> _activeDecals = new List<DecalEntry>(128);
     private readonly List<BloodPuddleZone> _puddleZones = new List<BloodPuddleZone>(128);
+    private readonly List<GrowingBloodPool> _growingPools = new List<GrowingBloodPool>(16);
     private readonly List<GameObject> _activeFootprints = new List<GameObject>(84);
+    private readonly Queue<GameObject> _footprintPool = new Queue<GameObject>(32);
     private readonly List<GameObject> _activeRvfxSplashes = new List<GameObject>(32);
     private readonly Dictionary<GameObject, Queue<GameObject>> _vfxPool = new Dictionary<GameObject, Queue<GameObject>>(16);
+    private readonly Dictionary<GameObject, ParticleSystem[]> _cachedVfxSystems = new Dictionary<GameObject, ParticleSystem[]>(64);
     private readonly List<ActivePooledVfx> _activePooledVfx = new List<ActivePooledVfx>(48);
     private readonly Dictionary<GameObject, Queue<GameObject>> _decalPool = new Dictionary<GameObject, Queue<GameObject>>(8);
+    private readonly Dictionary<GameObject, DecalProjector> _cachedDecalProjectors = new Dictionary<GameObject, DecalProjector>(128);
+    private readonly Dictionary<GameObject, Queue<GameObject>> _bodyWoundPool = new Dictionary<GameObject, Queue<GameObject>>(8);
     private readonly Queue<GameObject> _csSprayQuadPool = new Queue<GameObject>(32);
+    private readonly Dictionary<GameObject, MeshRenderer> _cachedQuadRenderers = new Dictionary<GameObject, MeshRenderer>(128);
     private readonly Dictionary<Material, Material> _tintedMaterialCache = new Dictionary<Material, Material>(32);
     private readonly Dictionary<int, EnemyFootprintState> _enemyFootprintStates = new Dictionary<int, EnemyFootprintState>(32);
-    private readonly Dictionary<int, List<GameObject>> _enemyWounds = new Dictionary<int, List<GameObject>>(32);
+    private readonly Dictionary<int, List<WoundEntry>> _enemyWounds = new Dictionary<int, List<WoundEntry>>(32);
     private readonly List<Texture2D> _ownedTextures = new List<Texture2D>(10);
     private readonly List<Material> _ownedMaterials = new List<Material>(36);
+    private GameObject _fallbackWoundPoolKey;
 
     private Transform _poolRoot;
     private Transform _decalRoot;
@@ -284,24 +337,183 @@ public class EnemyBloodVFXSystem : MonoBehaviour
 
     private void Update()
     {
-        if (_activePooledVfx.Count == 0) return;
-
-        float now = Time.time;
-        for (int i = _activePooledVfx.Count - 1; i >= 0; i--)
+        if (_activePooledVfx.Count > 0)
         {
-            ActivePooledVfx item = _activePooledVfx[i];
-            if (item.instance == null)
+            float now = Time.time;
+            for (int i = _activePooledVfx.Count - 1; i >= 0; i--)
             {
-                _activePooledVfx.RemoveAt(i);
-                continue;
-            }
-            if (now >= item.returnTime)
-            {
-                _activePooledVfx.RemoveAt(i);
-                _activeRvfxSplashes.Remove(item.instance);
-                ReturnPooledVfx(item.prefab, item.instance);
+                ActivePooledVfx item = _activePooledVfx[i];
+                if (item.instance == null)
+                {
+                    _activePooledVfx.RemoveAt(i);
+                    continue;
+                }
+                if (now >= item.returnTime)
+                {
+                    _activePooledVfx.RemoveAt(i);
+                    _activeRvfxSplashes.Remove(item.instance);
+                    ReturnPooledVfx(item.prefab, item.instance);
+                }
             }
         }
+
+        if (_growingPools.Count > 0)
+        {
+            float dt = Time.deltaTime;
+            for (int i = _growingPools.Count - 1; i >= 0; i--)
+            {
+                GrowingBloodPool pool = _growingPools[i];
+                if (pool.poolObj == null)
+                {
+                    pool.elapsed += dt;
+                    bool settled = pool.elapsed >= 0.30f &&
+                        (pool.torsoRb == null || pool.torsoRb.linearVelocity.sqrMagnitude < 0.35f);
+
+                    if (settled || pool.elapsed >= 1.15f)
+                    {
+                        Vector3 samplePos = pool.torso != null ? pool.torso.position : pool.fallbackPos;
+                        if (TryFindStaticSurfaceHit(samplePos + Vector3.up * 0.40f, Vector3.down, 2.8f, out RaycastHit floorHit))
+                        {
+                            pool.poolObj = SpawnPersistentBloodDecal(floorHit.point, floorHit.normal, 0.25f, corpsePoolStyle, isPool: true);
+                            pool.poolProjector = pool.poolObj != null ? GetCachedDecalProjector(pool.poolObj) : null;
+                            pool.puddleId = GetPuddleIdForDecal(pool.poolObj);
+                            pool.targetSize = Mathf.Clamp(corpsePoolSize * decalSize * globalBloodIntensity * 1.45f, 0.70f, 3.8f);
+                            pool.aspectZ = Random.Range(0.92f, 1.08f);
+                            pool.growTimer = 0f;
+                            _growingPools[i] = pool;
+                        }
+                        else
+                        {
+                            _growingPools.RemoveAt(i);
+                        }
+                    }
+                    else
+                    {
+                        _growingPools[i] = pool;
+                    }
+                }
+                else
+                {
+                    pool.growTimer += dt;
+                    float t = Mathf.Clamp01(pool.growTimer / 2.6f);
+                    float eased = 1f - (1f - t) * (1f - t);
+                    float cur = Mathf.Lerp(0.25f, pool.targetSize, eased);
+
+                    if (pool.poolProjector != null)
+                    {
+                        pool.poolProjector.size = new Vector3(cur, cur * pool.aspectZ, 0.85f);
+                    }
+                    else
+                    {
+                        pool.poolObj.transform.localScale = new Vector3(cur, cur * pool.aspectZ, 1f);
+                    }
+
+                    if (pool.puddleId > 0)
+                    {
+                        UpdatePuddleZoneRadiusById(pool.puddleId, cur);
+                    }
+
+                    if (t >= 1f)
+                    {
+                        _growingPools.RemoveAt(i);
+                    }
+                    else
+                    {
+                        _growingPools[i] = pool;
+                    }
+                }
+            }
+        }
+    }
+
+    private DecalProjector GetCachedDecalProjector(GameObject go)
+    {
+        if (go == null) return null;
+        if (_cachedDecalProjectors.TryGetValue(go, out DecalProjector cached) && cached != null)
+        {
+            return cached;
+        }
+        DecalProjector proj = go.GetComponentInChildren<DecalProjector>(true);
+        _cachedDecalProjectors[go] = proj;
+        return proj;
+    }
+
+    private MeshRenderer GetCachedQuadRenderer(GameObject go)
+    {
+        if (go == null) return null;
+        if (_cachedQuadRenderers.TryGetValue(go, out MeshRenderer cached) && cached != null)
+        {
+            return cached;
+        }
+        MeshRenderer mr = go.GetComponent<MeshRenderer>();
+        _cachedQuadRenderers[go] = mr;
+        return mr;
+    }
+
+    private ParticleSystem[] GetCachedVfxSystems(GameObject go)
+    {
+        if (go == null) return null;
+        if (_cachedVfxSystems.TryGetValue(go, out ParticleSystem[] cached) && cached != null)
+        {
+            return cached;
+        }
+        ParticleSystem[] pss = go.GetComponentsInChildren<ParticleSystem>(true);
+        _cachedVfxSystems[go] = pss;
+        return pss;
+    }
+
+    public void OnEnemyDestroyed(int enemyInstanceId)
+    {
+        _enemyFootprintStates.Remove(enemyInstanceId);
+        if (_enemyWounds.TryGetValue(enemyInstanceId, out List<WoundEntry> wounds))
+        {
+            if (wounds != null)
+            {
+                // Do NOT reparent/pool inside parent's OnDestroy — just drop dictionary references
+                // so Unity destroys child wounds cleanly with their parent enemy.
+                for (int i = 0; i < wounds.Count; i++)
+                {
+                    GameObject wGo = wounds[i].go;
+                    if (wGo != null)
+                    {
+                        _cachedDecalProjectors.Remove(wGo);
+                        _cachedQuadRenderers.Remove(wGo);
+                    }
+                }
+                wounds.Clear();
+            }
+            _enemyWounds.Remove(enemyInstanceId);
+        }
+    }
+
+    private void ReturnBodyWoundToPool(WoundEntry entry)
+    {
+        if (entry.go == null) return;
+        GameObject key = entry.prefabKey != null ? entry.prefabKey : _fallbackWoundPoolKey;
+        if (key == null)
+        {
+            Destroy(entry.go);
+            return;
+        }
+
+        if (!_bodyWoundPool.TryGetValue(key, out Queue<GameObject> q))
+        {
+            q = new Queue<GameObject>(16);
+            _bodyWoundPool[key] = q;
+        }
+        if (q.Count >= 48)
+        {
+            _cachedDecalProjectors.Remove(entry.go);
+            _cachedQuadRenderers.Remove(entry.go);
+            Destroy(entry.go);
+            return;
+        }
+        entry.go.SetActive(false);
+        if (_decalRoot != null)
+        {
+            entry.go.transform.SetParent(_decalRoot, false);
+        }
+        q.Enqueue(entry.go);
     }
 
     private GameObject AcquirePooledVfx(GameObject prefab, Vector3 worldPos, Quaternion rot, out bool isNew)
@@ -416,6 +628,32 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             GameObject go = _csSprayQuadPool.Dequeue();
             if (go != null) Destroy(go);
         }
+
+        while (_footprintPool.Count > 0)
+        {
+            GameObject go = _footprintPool.Dequeue();
+            if (go != null) Destroy(go);
+        }
+
+        foreach (KeyValuePair<GameObject, Queue<GameObject>> kvp in _bodyWoundPool)
+        {
+            Queue<GameObject> q = kvp.Value;
+            while (q != null && q.Count > 0)
+            {
+                GameObject go = q.Dequeue();
+                if (go != null) Destroy(go);
+            }
+        }
+        _bodyWoundPool.Clear();
+        _cachedVfxSystems.Clear();
+        _cachedDecalProjectors.Clear();
+        _cachedQuadRenderers.Clear();
+        _growingPools.Clear();
+        if (_fallbackWoundPoolKey != null)
+        {
+            Destroy(_fallbackWoundPoolKey);
+            _fallbackWoundPoolKey = null;
+        }
     }
 
     public void InitializeIfNeeded()
@@ -424,6 +662,9 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         _initialized = true;
 
         _footprintPropBlock = new MaterialPropertyBlock();
+        _fallbackWoundPoolKey = new GameObject("_FallbackWoundPoolKey");
+        _fallbackWoundPoolKey.hideFlags = HideFlags.HideAndDontSave;
+        _fallbackWoundPoolKey.SetActive(false);
 
         GameObject poolGo = new GameObject("BloodBurstPool");
         poolGo.transform.SetParent(transform, false);
@@ -493,16 +734,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             _ownedTextures.Add(_mistSoftTex);
         }
 
-        _dropletTex = GenerateDropletTexture(128);
-        _ownedTextures.Add(_dropletTex);
-
-        _splatterTextures = new Texture2D[4];
-        for (int i = 0; i < _splatterTextures.Length; i++)
-        {
-            _splatterTextures[i] = GenerateSplatterDecalTexture(256, 1301 + i * 313, false);
-            _ownedTextures.Add(_splatterTextures[i]);
-        }
-
         _csSprayTextures = new Texture2D[3];
         for (int i = 0; i < _csSprayTextures.Length; i++)
         {
@@ -510,13 +741,65 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             _ownedTextures.Add(_csSprayTextures[i]);
         }
 
-        _poolTexture = GenerateSplatterDecalTexture(256, 7717, true);
-        _ownedTextures.Add(_poolTexture);
-
         _bootLeftTex = GenerateBootSoleTexture(128, isLeftFoot: true);
         _bootRightTex = GenerateBootSoleTexture(128, isLeftFoot: false);
         _ownedTextures.Add(_bootLeftTex);
         _ownedTextures.Add(_bootRightTex);
+
+        // Fallback decal/droplet textures are generated lazily only when RVFX prefabs are missing
+        bool needsFallbackDecals = _rvfxDecalProjectorPrefabs == null || _rvfxDecalProjectorPrefabs.Length == 0 || _rvfxDecalProjectorPrefabs[0] == null;
+        if (needsFallbackDecals)
+        {
+            EnsureFallbackSplatterAssets();
+        }
+        bool needsFallbackSplash = _rvfxSplashPrefabs == null || _rvfxSplashPrefabs.Length == 0 || _rvfxSplashPrefabs[0] == null;
+        if (needsFallbackSplash)
+        {
+            EnsureDropletAsset();
+        }
+    }
+
+    private void EnsureDropletAsset()
+    {
+        if (_dropletTex == null)
+        {
+            _dropletTex = GenerateDropletTexture(128);
+            _ownedTextures.Add(_dropletTex);
+        }
+        if (_dropletMat == null)
+        {
+            _dropletMat = CreateParticleTransparentMaterial(_dropletTex, "Mat_BloodDroplet");
+        }
+    }
+
+    private void EnsureFallbackSplatterAssets()
+    {
+        if (_splatterTextures == null)
+        {
+            _splatterTextures = new Texture2D[4];
+            for (int i = 0; i < _splatterTextures.Length; i++)
+            {
+                _splatterTextures[i] = GenerateSplatterDecalTexture(256, 1301 + i * 313, false);
+                _ownedTextures.Add(_splatterTextures[i]);
+            }
+        }
+        if (_poolTexture == null)
+        {
+            _poolTexture = GenerateSplatterDecalTexture(256, 7717, true);
+            _ownedTextures.Add(_poolTexture);
+        }
+        if (_splatterMats == null)
+        {
+            _splatterMats = new Material[_splatterTextures.Length];
+            for (int i = 0; i < _splatterTextures.Length; i++)
+            {
+                _splatterMats[i] = CreateWetDecalMaterial(_splatterTextures[i], "Mat_BloodDecal_" + i, 0.94f);
+            }
+        }
+        if (_poolMat == null)
+        {
+            _poolMat = CreateWetDecalMaterial(_poolTexture, "Mat_BloodCorpsePool", 0.96f);
+        }
     }
 
     private static GameObject[] CloneGameObjectArray(GameObject[] src, int targetLen)
@@ -550,13 +833,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
     {
         _mistNoiseMat = CreateParticleTransparentMaterial(_mistNoiseTex, "Mat_BloodMistNoise");
         _mistSoftMat = CreateParticleTransparentMaterial(_mistSoftTex, "Mat_BloodMistSoft");
-        _dropletMat = CreateParticleTransparentMaterial(_dropletTex, "Mat_BloodDroplet");
-
-        _splatterMats = new Material[_splatterTextures.Length];
-        for (int i = 0; i < _splatterTextures.Length; i++)
-        {
-            _splatterMats[i] = CreateWetDecalMaterial(_splatterTextures[i], "Mat_BloodDecal_" + i, 0.94f);
-        }
 
         _csSprayMats = new Material[_csSprayTextures.Length];
         for (int i = 0; i < _csSprayTextures.Length; i++)
@@ -568,7 +844,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             }
         }
 
-        _poolMat = CreateWetDecalMaterial(_poolTexture, "Mat_BloodCorpsePool", 0.96f);
         _bootLeftMat = CreateWetDecalMaterial(_bootLeftTex, "Mat_BloodBootLeft", 0.90f);
         _bootRightMat = CreateWetDecalMaterial(_bootRightTex, "Mat_BloodBootRight", 0.90f);
     }
@@ -977,12 +1252,12 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         if (!enableBloodVfx || !enableCorpseBloodPool) return;
         InitializeIfNeeded();
 
-        GameObject trackerGo = new GameObject("CorpseBloodPoolTracker");
-        trackerGo.transform.SetParent(_decalRoot, false);
-        trackerGo.transform.position = torsoTarget != null ? torsoTarget.position : fallbackPos;
-
-        CorpseBloodPoolTracker tracker = trackerGo.AddComponent<CorpseBloodPoolTracker>();
-        tracker.Begin(this, torsoTarget, fallbackPos);
+        _growingPools.Add(new GrowingBloodPool
+        {
+            torso = torsoTarget,
+            torsoRb = torsoTarget != null ? torsoTarget.GetComponent<Rigidbody>() : null,
+            fallbackPos = fallbackPos
+        });
     }
 
     // =========================================================================
@@ -1077,20 +1352,38 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         {
             GameObject oldest = _activeFootprints[0];
             _activeFootprints.RemoveAt(0);
-            if (oldest != null) Destroy(oldest);
+            if (oldest != null)
+            {
+                oldest.SetActive(false);
+                _footprintPool.Enqueue(oldest);
+            }
         }
 
-        GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
-        quad.name = isLeftFoot ? "BloodBoot_L" : "BloodBoot_R";
-        quad.layer = 2;
-        quad.transform.SetParent(_footprintRoot, false);
-
-        Collider col = quad.GetComponent<Collider>();
-        if (col != null)
+        GameObject quad = null;
+        while (_footprintPool.Count > 0)
         {
-            col.enabled = false;
-            Destroy(col);
+            GameObject cand = _footprintPool.Dequeue();
+            if (cand != null)
+            {
+                quad = cand;
+                quad.SetActive(true);
+                break;
+            }
         }
+        if (quad == null)
+        {
+            quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.layer = 2;
+            quad.transform.SetParent(_footprintRoot, false);
+
+            Collider col = quad.GetComponent<Collider>();
+            if (col != null)
+            {
+                col.enabled = false;
+                Destroy(col);
+            }
+        }
+        quad.name = isLeftFoot ? "BloodBoot_L" : "BloodBoot_R";
 
         _decalStaggerIndex++;
         float nOffset = 0.006f + (_decalStaggerIndex % 10) * 0.0004f;
@@ -1099,24 +1392,26 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         if (projFwd.sqrMagnitude < 0.001f) projFwd = flatFwd;
         else projFwd.Normalize();
 
-        quad.transform.position = floorHit.point + n * nOffset;
-        quad.transform.rotation = Quaternion.LookRotation(-n, projFwd);
+        quad.transform.SetPositionAndRotation(floorHit.point + n * nOffset, Quaternion.LookRotation(-n, projFwd));
 
         float len = Mathf.Clamp(footprintSize, 0.15f, 0.65f);
         float wid = len * 0.52f;
         quad.transform.localScale = new Vector3(wid, len, 1f);
 
-        MeshRenderer mr = quad.GetComponent<MeshRenderer>();
-        mr.shadowCastingMode = ShadowCastingMode.Off;
-        mr.receiveShadows = true;
-        mr.sharedMaterial = isLeftFoot ? _bootLeftMat : _bootRightMat;
+        MeshRenderer mr = GetCachedQuadRenderer(quad);
+        if (mr != null)
+        {
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = true;
+            mr.sharedMaterial = isLeftFoot ? _bootLeftMat : _bootRightMat;
 
-        Color tint = GetActiveBloodColor();
-        tint.a = Mathf.Clamp01(alpha);
-        _footprintPropBlock.Clear();
-        _footprintPropBlock.SetColor("_BaseColor", tint);
-        _footprintPropBlock.SetColor("_Color", tint);
-        mr.SetPropertyBlock(_footprintPropBlock);
+            Color tint = GetActiveBloodColor();
+            tint.a = Mathf.Clamp01(alpha);
+            _footprintPropBlock.Clear();
+            _footprintPropBlock.SetColor("_BaseColor", tint);
+            _footprintPropBlock.SetColor("_Color", tint);
+            mr.SetPropertyBlock(_footprintPropBlock);
+        }
 
         _activeFootprints.Add(quad);
     }
@@ -1168,17 +1463,20 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             StripRvfxModifiersAndTint(inst, stripKillEffect: true);
         }
 
-        ParticleSystem[] pss = inst.GetComponentsInChildren<ParticleSystem>(true);
-        for (int i = 0; i < pss.Length; i++)
+        ParticleSystem[] pss = GetCachedVfxSystems(inst);
+        if (pss != null)
         {
-            if (pss[i] == null) continue;
-            if (!isNew)
+            for (int i = 0; i < pss.Length; i++)
             {
-                pss[i].Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                if (pss[i] == null) continue;
+                if (!isNew)
+                {
+                    pss[i].Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                }
+                ParticleSystem.MainModule main = pss[i].main;
+                main.loop = false;
+                pss[i].Play(false);
             }
-            ParticleSystem.MainModule main = pss[i].main;
-            main.loop = false;
-            pss[i].Play(false);
         }
 
         _activeRvfxSplashes.Add(inst);
@@ -1204,12 +1502,15 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
         else
         {
-            ParticleSystem[] pss = inst.GetComponentsInChildren<ParticleSystem>(true);
-            for (int i = 0; i < pss.Length; i++)
+            ParticleSystem[] pss = GetCachedVfxSystems(inst);
+            if (pss != null)
             {
-                if (pss[i] == null) continue;
-                pss[i].Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
-                pss[i].Play(false);
+                for (int i = 0; i < pss.Length; i++)
+                {
+                    if (pss[i] == null) continue;
+                    pss[i].Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                    pss[i].Play(false);
+                }
             }
         }
         _activePooledVfx.Add(new ActivePooledVfx
@@ -1315,7 +1616,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         if (prefab != null)
         {
             usedPoolKey = prefab;
-            bool isNewDecal = true;
             if (_decalPool.TryGetValue(prefab, out Queue<GameObject> dq))
             {
                 while (dq.Count > 0)
@@ -1325,7 +1625,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
                     decalGo = cand;
                     decalGo.transform.SetParent(_decalRoot, false);
                     decalGo.SetActive(true);
-                    isNewDecal = false;
                     break;
                 }
             }
@@ -1351,7 +1650,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             decalGo.transform.rotation = alignRot;
             decalGo.transform.localScale = Vector3.one;
 
-            DecalProjector proj = decalGo.GetComponentInChildren<DecalProjector>(true);
+            DecalProjector proj = GetCachedDecalProjector(decalGo);
             if (proj != null)
             {
                 float w = Mathf.Max(0.15f, sizeMeters);
@@ -1360,10 +1659,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
                 proj.pivot = new Vector3(0f, 0f, 0.35f);
                 proj.fadeFactor = Mathf.Clamp01(fadeFactor);
                 proj.drawDistance = decalDrawDistance;
-                if (isNewDecal && proj.material != null)
-                {
-                    proj.material = GetTintedSharedMaterial(proj.material);
-                }
             }
         }
         else
@@ -1461,17 +1756,20 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         float safeW = Mathf.Max(0.20f, sizeMeters);
         quad.transform.localScale = new Vector3(safeW, safeW * Mathf.Max(0.5f, aspectScale), 1f);
 
-        MeshRenderer mr = quad.GetComponent<MeshRenderer>();
-        mr.shadowCastingMode = ShadowCastingMode.Off;
-        mr.receiveShadows = false;
-        mr.sharedMaterial = _csSprayMats[Random.Range(0, _csSprayMats.Length)];
+        MeshRenderer mr = GetCachedQuadRenderer(quad);
+        if (mr != null)
+        {
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.sharedMaterial = _csSprayMats[Random.Range(0, _csSprayMats.Length)];
 
-        Color c = GetActiveBloodColor();
-        c.a = Mathf.Clamp01(opacity);
-        _footprintPropBlock.Clear();
-        _footprintPropBlock.SetColor("_BaseColor", c);
-        _footprintPropBlock.SetColor("_Color", c);
-        mr.SetPropertyBlock(_footprintPropBlock);
+            Color c = GetActiveBloodColor();
+            c.a = Mathf.Clamp01(opacity);
+            _footprintPropBlock.Clear();
+            _footprintPropBlock.SetColor("_BaseColor", c);
+            _footprintPropBlock.SetColor("_Color", c);
+            mr.SetPropertyBlock(_footprintPropBlock);
+        }
 
         _activeDecals.Add(new DecalEntry
         {
@@ -1488,23 +1786,23 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         InitializeIfNeeded();
 
         int enemyId = enemyRoot.GetInstanceID();
-        if (!_enemyWounds.TryGetValue(enemyId, out List<GameObject> wounds))
+        if (!_enemyWounds.TryGetValue(enemyId, out List<WoundEntry> wounds))
         {
-            wounds = new List<GameObject>(16);
+            wounds = new List<WoundEntry>(16);
             _enemyWounds[enemyId] = wounds;
         }
 
         for (int i = wounds.Count - 1; i >= 0; i--)
         {
-            if (wounds[i] == null) wounds.RemoveAt(i);
+            if (wounds[i].go == null) wounds.RemoveAt(i);
         }
 
         int cap = Mathf.Clamp(maxWoundsPerEnemy, 4, 32);
         while (wounds.Count >= cap)
         {
-            GameObject oldest = wounds[0];
+            WoundEntry oldest = wounds[0];
             wounds.RemoveAt(0);
-            if (oldest != null) Destroy(oldest);
+            ReturnBodyWoundToPool(oldest);
         }
 
         Vector3 safeNormal = hitNormal.sqrMagnitude > 0.001f ? hitNormal.normalized : Vector3.forward;
@@ -1512,19 +1810,38 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         Quaternion rot = Quaternion.AngleAxis(Random.Range(0f, 360f), safeNormal) * Quaternion.LookRotation(-safeNormal, upRef);
 
         GameObject prefab = ResolveBodyWoundProjectorPrefab();
-        GameObject woundGo;
+        GameObject poolKey = prefab != null ? prefab : _fallbackWoundPoolKey;
+        GameObject woundGo = null;
         float w = Random.Range(0.24f, 0.36f) * Mathf.Clamp(bodyWoundSize, 0.4f, 2.2f);
         float h = w * Random.Range(0.88f, 1.18f);
 
+        if (poolKey != null && _bodyWoundPool.TryGetValue(poolKey, out Queue<GameObject> wq))
+        {
+            while (wq.Count > 0)
+            {
+                GameObject cand = wq.Dequeue();
+                if (cand != null)
+                {
+                    woundGo = cand;
+                    woundGo.SetActive(true);
+                    break;
+                }
+            }
+        }
+
         if (prefab != null)
         {
-            woundGo = Instantiate(prefab, hitPoint + safeNormal * 0.025f, rot);
-            woundGo.name = "_BodyBulletWound";
+            if (woundGo == null)
+            {
+                woundGo = Instantiate(prefab, hitPoint + safeNormal * 0.025f, rot);
+                woundGo.name = "_BodyBulletWound";
+                StripRvfxModifiersAndTint(woundGo, stripKillEffect: true);
+                SetLayerRecursive(woundGo.transform, 2);
+            }
             woundGo.transform.SetParent(targetVisualBone, true);
-            StripRvfxModifiersAndTint(woundGo, stripKillEffect: true);
-            SetLayerRecursive(woundGo.transform, 2);
+            woundGo.transform.SetPositionAndRotation(hitPoint + safeNormal * 0.025f, rot);
 
-            DecalProjector proj = woundGo.GetComponentInChildren<DecalProjector>(true);
+            DecalProjector proj = GetCachedDecalProjector(woundGo);
             if (proj != null)
             {
                 proj.scaleMode = DecalScaleMode.ScaleInvariant;
@@ -1532,46 +1849,46 @@ public class EnemyBloodVFXSystem : MonoBehaviour
                 proj.pivot = new Vector3(0f, 0f, 0.05f);
                 proj.fadeFactor = 0.96f;
                 proj.drawDistance = decalDrawDistance;
-                if (proj.material != null)
-                {
-                    proj.material = GetTintedSharedMaterial(proj.material);
-                }
             }
         }
         else
         {
-            woundGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            woundGo.name = "_BodyBulletWound";
-            woundGo.layer = 2;
-            woundGo.transform.position = hitPoint + safeNormal * 0.012f;
-            woundGo.transform.rotation = rot;
-            woundGo.transform.SetParent(targetVisualBone, true);
-            Collider col = woundGo.GetComponent<Collider>();
-            if (col != null)
+            EnsureFallbackSplatterAssets();
+            if (woundGo == null)
             {
-                col.enabled = false;
-                Destroy(col);
+                woundGo = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                woundGo.name = "_BodyBulletWound";
+                woundGo.layer = 2;
+                Collider col = woundGo.GetComponent<Collider>();
+                if (col != null)
+                {
+                    col.enabled = false;
+                    Destroy(col);
+                }
             }
+            woundGo.transform.SetParent(targetVisualBone, true);
+            woundGo.transform.SetPositionAndRotation(hitPoint + safeNormal * 0.012f, rot);
             woundGo.transform.localScale = Vector3.one * w;
-            MeshRenderer mr = woundGo.GetComponent<MeshRenderer>();
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = true;
-            if (_splatterMats != null && _splatterMats.Length > 0)
+            MeshRenderer mr = GetCachedQuadRenderer(woundGo);
+            if (mr != null)
             {
-                mr.sharedMaterial = _splatterMats[Random.Range(0, _splatterMats.Length)];
+                mr.shadowCastingMode = ShadowCastingMode.Off;
+                mr.receiveShadows = true;
+                if (_splatterMats != null && _splatterMats.Length > 0)
+                {
+                    mr.sharedMaterial = _splatterMats[Random.Range(0, _splatterMats.Length)];
+                }
             }
         }
 
-        wounds.Add(woundGo);
+        wounds.Add(new WoundEntry { go = woundGo, prefabKey = prefab });
     }
 
     private GameObject ResolveBodyWoundProjectorPrefab()
     {
         if (_rvfxDecalProjectorPrefabs == null || _rvfxDecalProjectorPrefabs.Length == 0) return null;
 
-        // Option B (Trepang2-style torn wide blood wounds): prefer jagged/splatter styles 0, 1, 3
-        int[] preferred = { 0, 1, 3 };
-        int pick = preferred[Random.Range(0, preferred.Length)];
+        int pick = s_PreferredBodyWoundIndices[Random.Range(0, s_PreferredBodyWoundIndices.Length)];
         if (pick < _rvfxDecalProjectorPrefabs.Length && _rvfxDecalProjectorPrefabs[pick] != null)
         {
             return _rvfxDecalProjectorPrefabs[pick];
@@ -1582,6 +1899,29 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             if (_rvfxDecalProjectorPrefabs[i] != null) return _rvfxDecalProjectorPrefabs[i];
         }
         return null;
+    }
+
+    private int GetPuddleIdForDecal(GameObject decalGo)
+    {
+        if (decalGo == null) return 0;
+        for (int i = _activeDecals.Count - 1; i >= 0; i--)
+        {
+            if (_activeDecals[i].go == decalGo) return _activeDecals[i].puddleId;
+        }
+        return 0;
+    }
+
+    private void UpdatePuddleZoneRadiusById(int targetId, float diameterMeters)
+    {
+        for (int p = 0; p < _puddleZones.Count; p++)
+        {
+            if (_puddleZones[p].id == targetId)
+            {
+                float r = diameterMeters * 0.45f;
+                _puddleZones[p].radiusSq = r * r;
+                return;
+            }
+        }
     }
 
     private GameObject ResolveDecalProjectorPrefab(int styleIndex, bool isPool)
@@ -1608,26 +1948,6 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             if (_rvfxDecalProjectorPrefabs[i] != null) return _rvfxDecalProjectorPrefabs[i];
         }
         return null;
-    }
-
-    private void UpdatePuddleZoneRadiusForDecal(GameObject decalGo, float diameterMeters)
-    {
-        for (int i = 0; i < _activeDecals.Count; i++)
-        {
-            if (_activeDecals[i].go == decalGo && _activeDecals[i].puddleId > 0)
-            {
-                int targetId = _activeDecals[i].puddleId;
-                for (int p = 0; p < _puddleZones.Count; p++)
-                {
-                    if (_puddleZones[p].id == targetId)
-                    {
-                        float r = diameterMeters * 0.45f;
-                        _puddleZones[p].radiusSq = r * r;
-                        return;
-                    }
-                }
-            }
-        }
     }
 
     private void RemovePuddleZoneById(int puddleId)
@@ -1664,11 +1984,25 @@ public class EnemyBloodVFXSystem : MonoBehaviour
                 MonoBehaviour mb = behaviours[i];
                 if (mb == null) continue;
                 string typeName = mb.GetType().Name;
-                if (typeName == "KillEffect" || typeName == "KillEffect_Trail_Projector" || typeName.StartsWith("BloodModifier"))
+                if (typeName == "KillEffect"
+                    || typeName == "KillEffect_Trail_Projector"
+                    || typeName == "ProjectorPrioritySetter_URP"
+                    || typeName.StartsWith("BloodModifier"))
                 {
                     mb.enabled = false;
                     Destroy(mb);
                 }
+            }
+        }
+
+        ParticleSystem[] psAll = GetCachedVfxSystems(root);
+        if (psAll != null)
+        {
+            for (int i = 0; i < psAll.Length; i++)
+            {
+                if (psAll[i] == null) continue;
+                ParticleSystem.MainModule main = psAll[i].main;
+                if (main.maxParticles > 128) main.maxParticles = 128;
             }
         }
 
@@ -1709,6 +2043,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         float aspectScale,
         float fadeFactor = 1.0f)
     {
+        EnsureFallbackSplatterAssets();
         GameObject quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
         quad.name = usePoolMaterial ? "BloodPoolDecal" : "BloodSplatterDecal";
         quad.layer = 2;
@@ -1772,9 +2107,14 @@ public class EnemyBloodVFXSystem : MonoBehaviour
 
         for (int i = 0; i < _activeFootprints.Count; i++)
         {
-            if (_activeFootprints[i] != null) Destroy(_activeFootprints[i]);
+            if (_activeFootprints[i] != null)
+            {
+                _activeFootprints[i].SetActive(false);
+                _footprintPool.Enqueue(_activeFootprints[i]);
+            }
         }
         _activeFootprints.Clear();
+        _growingPools.Clear();
 
         for (int i = 0; i < _activePooledVfx.Count; i++)
         {
@@ -1792,13 +2132,13 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         _playerBloodySteps = 0;
         _enemyFootprintStates.Clear();
 
-        foreach (KeyValuePair<int, List<GameObject>> kvp in _enemyWounds)
+        foreach (KeyValuePair<int, List<WoundEntry>> kvp in _enemyWounds)
         {
-            List<GameObject> list = kvp.Value;
+            List<WoundEntry> list = kvp.Value;
             if (list == null) continue;
             for (int i = 0; i < list.Count; i++)
             {
-                if (list[i] != null) Destroy(list[i]);
+                ReturnBodyWoundToPool(list[i]);
             }
         }
         _enemyWounds.Clear();
@@ -1839,6 +2179,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
 
     private BurstRig CreateBurstRig(int index)
     {
+        EnsureDropletAsset();
         GameObject root = new GameObject("BloodBurstRig_" + index);
         root.transform.SetParent(_poolRoot, false);
 
@@ -1927,46 +2268,42 @@ public class EnemyBloodVFXSystem : MonoBehaviour
 
         ParticleSystem.VelocityOverLifetimeModule vel = ps.velocityOverLifetime;
         vel.enabled = true;
-        AnimationCurve brakeCurve = new AnimationCurve(
-            new Keyframe(0.0f, 1.0f),
-            new Keyframe(0.25f, 0.24f),
-            new Keyframe(0.65f, 0.07f),
-            new Keyframe(1.0f, 0.02f)
-        );
-        vel.speedModifier = new ParticleSystem.MinMaxCurve(1f, brakeCurve);
+        if (s_MistBrakeCurve == null)
+        {
+            s_MistBrakeCurve = new AnimationCurve(
+                new Keyframe(0.0f, 1.0f),
+                new Keyframe(0.25f, 0.24f),
+                new Keyframe(0.65f, 0.07f),
+                new Keyframe(1.0f, 0.02f)
+            );
+        }
+        vel.speedModifier = new ParticleSystem.MinMaxCurve(1f, s_MistBrakeCurve);
 
         ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
         sol.enabled = true;
-        AnimationCurve expandCurve = new AnimationCurve(
-            new Keyframe(0.0f, 0.52f),
-            new Keyframe(0.35f, 1.08f),
-            new Keyframe(1.0f, 1.48f)
-        );
-        sol.size = new ParticleSystem.MinMaxCurve(1f, expandCurve);
+        if (s_MistExpandCurve == null)
+        {
+            s_MistExpandCurve = new AnimationCurve(
+                new Keyframe(0.0f, 0.52f),
+                new Keyframe(0.35f, 1.08f),
+                new Keyframe(1.0f, 1.48f)
+            );
+        }
+        sol.size = new ParticleSystem.MinMaxCurve(1f, s_MistExpandCurve);
 
         ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
         col.enabled = true;
         float peakAlpha = Mathf.Clamp01(mistAlpha * (softInnerLayer ? 0.65f : 1.0f));
-        Gradient grad = new Gradient();
-        grad.SetKeys(
-            new[]
-            {
-                new GradientColorKey(Color.white, 0f),
-                new GradientColorKey(new Color(0.84f, 0.80f, 0.80f, 1f), 0.55f),
-                new GradientColorKey(new Color(0.68f, 0.62f, 0.62f, 1f), 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0f, 0f),
-                new GradientAlphaKey(peakAlpha, 0.09f),
-                new GradientAlphaKey(peakAlpha * 0.62f, 0.50f),
-                new GradientAlphaKey(0f, 1f)
-            }
-        );
-        col.color = new ParticleSystem.MinMaxGradient(grad);
+        _mistAlphaKeys[0] = new GradientAlphaKey(0f, 0f);
+        _mistAlphaKeys[1] = new GradientAlphaKey(peakAlpha, 0.09f);
+        _mistAlphaKeys[2] = new GradientAlphaKey(peakAlpha * 0.62f, 0.50f);
+        _mistAlphaKeys[3] = new GradientAlphaKey(0f, 1f);
+        _mistGradient.SetKeys(_mistColorKeys, _mistAlphaKeys);
+        col.color = new ParticleSystem.MinMaxGradient(_mistGradient);
 
         ParticleSystem.EmissionModule emission = ps.emission;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 1, 48)) });
+        _singleBurstBuffer[0] = new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 1, 48));
+        emission.SetBursts(_singleBurstBuffer);
 
         ps.Play(false);
     }
@@ -2006,45 +2343,39 @@ public class EnemyBloodVFXSystem : MonoBehaviour
 
         ParticleSystem.SizeOverLifetimeModule sol = ps.sizeOverLifetime;
         sol.enabled = true;
-        sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
-            new Keyframe(0f, 1.0f),
-            new Keyframe(1f, 0.25f)
-        ));
+        if (s_SpraySizeCurve == null)
+        {
+            s_SpraySizeCurve = new AnimationCurve(
+                new Keyframe(0f, 1.0f),
+                new Keyframe(1f, 0.25f)
+            );
+        }
+        sol.size = new ParticleSystem.MinMaxCurve(1f, s_SpraySizeCurve);
 
         ParticleSystem.ColorOverLifetimeModule col = ps.colorOverLifetime;
         col.enabled = true;
-        Gradient grad = new Gradient();
-        grad.SetKeys(
-            new[]
-            {
-                new GradientColorKey(baseCol, 0f),
-                new GradientColorKey(Color.Lerp(baseCol, Color.black, 0.4f), 1f)
-            },
-            new[]
-            {
-                new GradientAlphaKey(0.95f, 0f),
-                new GradientAlphaKey(0.92f, 0.65f),
-                new GradientAlphaKey(0f, 1f)
-            }
-        );
-        col.color = new ParticleSystem.MinMaxGradient(grad);
+        _sprayColorKeys[0] = new GradientColorKey(baseCol, 0f);
+        _sprayColorKeys[1] = new GradientColorKey(Color.Lerp(baseCol, Color.black, 0.4f), 1f);
+        _sprayGradient.SetKeys(_sprayColorKeys, _sprayAlphaKeys);
+        col.color = new ParticleSystem.MinMaxGradient(_sprayGradient);
 
         ParticleSystem.EmissionModule emission = ps.emission;
-        emission.SetBursts(new[] { new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 4, 42)) });
+        _singleBurstBuffer[0] = new ParticleSystem.Burst(0f, (short)Mathf.Clamp(count, 4, 42));
+        emission.SetBursts(_singleBurstBuffer);
 
         ps.Play(false);
     }
 
     internal static bool TryFindStaticSurfaceHit(Vector3 origin, Vector3 dir, float maxDistance, out RaycastHit bestHit)
     {
-        RaycastHit[] hits = Physics.RaycastAll(origin, dir, maxDistance, ~0, QueryTriggerInteraction.Ignore);
+        int hitCount = Physics.RaycastNonAlloc(origin, dir, s_StaticHitBuffer, maxDistance, ~0, QueryTriggerInteraction.Ignore);
         float minDist = float.MaxValue;
         bool found = false;
         bestHit = default;
 
-        for (int i = 0; i < hits.Length; i++)
+        for (int i = 0; i < hitCount; i++)
         {
-            Collider c = hits[i].collider;
+            Collider c = s_StaticHitBuffer[i].collider;
             if (c == null || c.gameObject.layer == 2) continue;
             if (c is CharacterController) continue;
             if (c.CompareTag("Enemy")) continue;
@@ -2068,10 +2399,10 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             if (c.GetComponentInParent<EnemyWeaponSocket>() != null) continue;
             if (c.GetComponentInParent<Player1>() != null) continue;
 
-            if (hits[i].distance < minDist)
+            if (s_StaticHitBuffer[i].distance < minDist)
             {
-                minDist = hits[i].distance;
-                bestHit = hits[i];
+                minDist = s_StaticHitBuffer[i].distance;
+                bestHit = s_StaticHitBuffer[i];
                 found = true;
             }
         }
@@ -2182,7 +2513,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply(false, false);
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -2217,7 +2548,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply(false, false);
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -2243,7 +2574,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply(false, false);
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -2311,7 +2642,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply(false, false);
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -2384,7 +2715,7 @@ public class EnemyBloodVFXSystem : MonoBehaviour
         }
 
         tex.SetPixels32(pixels);
-        tex.Apply(false, false);
+        tex.Apply(false, true);
         return tex;
     }
 
@@ -2402,84 +2733,5 @@ public class EnemyBloodVFXSystem : MonoBehaviour
             freq *= 2.05f;
         }
         return norm > 0f ? sum / norm : 0f;
-    }
-
-    private class CorpseBloodPoolTracker : MonoBehaviour
-    {
-        private EnemyBloodVFXSystem _owner;
-        private Transform _torso;
-        private Rigidbody _torsoRb;
-        private Vector3 _fallbackPos;
-        private float _elapsed;
-        private GameObject _poolObj;
-        private DecalProjector _poolProjector;
-        private float _growTimer;
-        private float _targetSize;
-        private float _aspectZ;
-
-        public void Begin(EnemyBloodVFXSystem owner, Transform torso, Vector3 fallbackPos)
-        {
-            _owner = owner;
-            _torso = torso;
-            _torsoRb = torso != null ? torso.GetComponent<Rigidbody>() : null;
-            _fallbackPos = fallbackPos;
-        }
-
-        private void Update()
-        {
-            if (_owner == null)
-            {
-                Destroy(gameObject);
-                return;
-            }
-
-            if (_poolObj == null)
-            {
-                _elapsed += Time.deltaTime;
-                bool settled = _elapsed >= 0.30f &&
-                    (_torsoRb == null || _torsoRb.linearVelocity.sqrMagnitude < 0.35f);
-
-                if (settled || _elapsed >= 1.15f)
-                {
-                    Vector3 samplePos = _torso != null ? _torso.position : _fallbackPos;
-                    if (TryFindStaticSurfaceHit(samplePos + Vector3.up * 0.40f, Vector3.down, 2.8f, out RaycastHit floorHit))
-                    {
-                        float startSize = 0.25f;
-                        _poolObj = _owner.SpawnPersistentBloodDecal(floorHit.point, floorHit.normal, startSize, _owner.corpsePoolStyle, isPool: true);
-                        _poolProjector = _poolObj != null ? _poolObj.GetComponentInChildren<DecalProjector>(true) : null;
-                        _targetSize = Mathf.Clamp(_owner.corpsePoolSize * _owner.decalSize * _owner.globalBloodIntensity * 1.45f, 0.70f, 3.8f);
-                        _aspectZ = Random.Range(0.92f, 1.08f);
-                        _growTimer = 0f;
-                    }
-                    else
-                    {
-                        Destroy(gameObject);
-                    }
-                }
-            }
-            else
-            {
-                _growTimer += Time.deltaTime;
-                float t = Mathf.Clamp01(_growTimer / 2.6f);
-                float eased = 1f - (1f - t) * (1f - t);
-                float cur = Mathf.Lerp(0.25f, _targetSize, eased);
-
-                if (_poolProjector != null)
-                {
-                    _poolProjector.size = new Vector3(cur, cur * _aspectZ, 0.85f);
-                }
-                else
-                {
-                    _poolObj.transform.localScale = new Vector3(cur, cur * _aspectZ, 1f);
-                }
-
-                _owner.UpdatePuddleZoneRadiusForDecal(_poolObj, cur);
-
-                if (t >= 1f)
-                {
-                    Destroy(gameObject);
-                }
-            }
-        }
     }
 }

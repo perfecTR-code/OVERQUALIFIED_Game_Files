@@ -198,6 +198,15 @@ public class PlayerSlideController : MonoBehaviour
     private float _slideRumbleTime = 0f;
     private float _slideRumbleSeed = 37.4f;
     private Vector3 _slideRumblePos = Vector3.zero;
+    private int _groundedCacheFrame = -1;
+    private float _groundedCacheFixedTime = -1f;
+    private bool _cachedIsGrounded = false;
+    private Vector3 _cachedGroundNormal = Vector3.up;
+    private Collider _cachedGroundCollider = null;
+    private float _lastAppliedCapsuleHeight = -1f;
+
+    public Vector3 LastGroundNormal => _cachedGroundNormal;
+    public Collider LastGroundCollider => _cachedGroundCollider;
     private Vector3 _slideRumbleRot = Vector3.zero;
 
     private AudioSource _slideAudioSource;
@@ -287,15 +296,21 @@ public class PlayerSlideController : MonoBehaviour
 
     private bool IsGroundColliderIgnored(Collider col)
     {
-        return col == null
-               || col == _capsule
-               || col.transform.IsChildOf(transform)
-               || col.GetComponentInParent<EnemyHealth>() != null
+        if (col == null || col == _capsule || col.transform.IsChildOf(transform)) return true;
+        if (col.CompareTag("Enemy")) return true;
+        return col.GetComponentInParent<EnemyHealth>() != null
                || col.GetComponentInParent<EnemyAI>() != null;
     }
 
     public bool CheckGrounded()
     {
+        if (_groundedCacheFrame == Time.frameCount && Mathf.Approximately(_groundedCacheFixedTime, Time.fixedTime))
+        {
+            return _cachedIsGrounded;
+        }
+        _groundedCacheFrame = Time.frameCount;
+        _groundedCacheFixedTime = Time.fixedTime;
+
         float radius = _capsule != null ? _capsule.radius : _standingRadius;
         float bottomY = _standingCenter.y - _standingHeight * 0.5f;
 
@@ -315,7 +330,12 @@ public class PlayerSlideController : MonoBehaviour
             if (IsGroundColliderIgnored(hit.collider))
                 continue;
             if (hit.normal.y > 0.4f)
+            {
+                _cachedIsGrounded = true;
+                _cachedGroundNormal = hit.normal;
+                _cachedGroundCollider = hit.collider;
                 return true;
+            }
         }
 
         Vector3 sphereOrigin = transform.TransformPoint(new Vector3(_standingCenter.x, bottomY + radius, _standingCenter.z));
@@ -335,9 +355,17 @@ public class PlayerSlideController : MonoBehaviour
             if (IsGroundColliderIgnored(hit.collider))
                 continue;
             if (hit.distance > 0.0001f && hit.normal.y > 0.4f)
+            {
+                _cachedIsGrounded = true;
+                _cachedGroundNormal = hit.normal;
+                _cachedGroundCollider = hit.collider;
                 return true;
+            }
         }
 
+        _cachedIsGrounded = false;
+        _cachedGroundNormal = Vector3.up;
+        _cachedGroundCollider = null;
         return false;
     }
 
@@ -895,20 +923,33 @@ public class PlayerSlideController : MonoBehaviour
         }
 
         // Giriş diz çöküşü, duvar darbesi ve kalkış ağırlık yayı
-        const float impactK = 145f;
-        const float impactC = 20f;
-        float rem = dt;
-        while (rem > 0.00001f)
+        if (Mathf.Abs(_slideImpactPosY) >= 0.0001f
+            || Mathf.Abs(_slideImpactPosVelY) >= 0.0001f
+            || Mathf.Abs(_slideImpactPitch) >= 0.0001f
+            || Mathf.Abs(_slideImpactPitchVel) >= 0.0001f)
         {
-            float s = Mathf.Min(rem, 0.01f);
-            _slideImpactPosVelY += (-impactK * _slideImpactPosY - impactC * _slideImpactPosVelY) * s;
-            _slideImpactPosY += _slideImpactPosVelY * s;
-            _slideImpactPitchVel += (-impactK * _slideImpactPitch - impactC * _slideImpactPitchVel) * s;
-            _slideImpactPitch += _slideImpactPitchVel * s;
-            rem -= s;
+            const float impactK = 145f;
+            const float impactC = 20f;
+            float rem = dt;
+            while (rem > 0.00001f)
+            {
+                float s = Mathf.Min(rem, 0.01f);
+                _slideImpactPosVelY += (-impactK * _slideImpactPosY - impactC * _slideImpactPosVelY) * s;
+                _slideImpactPosY += _slideImpactPosVelY * s;
+                _slideImpactPitchVel += (-impactK * _slideImpactPitch - impactC * _slideImpactPitchVel) * s;
+                _slideImpactPitch += _slideImpactPitchVel * s;
+                rem -= s;
+            }
+            _slideImpactPosY = Mathf.Clamp(_slideImpactPosY, -0.14f, 0.05f);
+            _slideImpactPitch = Mathf.Clamp(_slideImpactPitch, -3.0f, 4.5f);
         }
-        _slideImpactPosY = Mathf.Clamp(_slideImpactPosY, -0.14f, 0.05f);
-        _slideImpactPitch = Mathf.Clamp(_slideImpactPitch, -3.0f, 4.5f);
+        else
+        {
+            _slideImpactPosY = 0f;
+            _slideImpactPosVelY = 0f;
+            _slideImpactPitch = 0f;
+            _slideImpactPitchVel = 0f;
+        }
 
         float targetFovBlend = _isSliding ? Mathf.Lerp(0.35f, 1.0f, speedNorm) : 0f;
         float fovSpeed = _isSliding ? enterBlendSpeed : exitBlendSpeed * 0.85f;
@@ -923,10 +964,13 @@ public class PlayerSlideController : MonoBehaviour
         {
             float targetSlideH = Mathf.Max(slideColliderHeight, _standingRadius * 2f);
             float h = Mathf.Lerp(_standingHeight, targetSlideH, _slideBlend);
-            float cy = _standingCenter.y - (_standingHeight - h) * 0.5f;
-
-            _capsule.height = h;
-            _capsule.center = new Vector3(_standingCenter.x, cy, _standingCenter.z);
+            if (Mathf.Abs(h - _lastAppliedCapsuleHeight) > 0.0001f)
+            {
+                _lastAppliedCapsuleHeight = h;
+                float cy = _standingCenter.y - (_standingHeight - h) * 0.5f;
+                _capsule.height = h;
+                _capsule.center = new Vector3(_standingCenter.x, cy, _standingCenter.z);
+            }
         }
     }
 

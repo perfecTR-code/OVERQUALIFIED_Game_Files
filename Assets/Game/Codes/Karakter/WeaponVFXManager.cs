@@ -97,9 +97,41 @@ public class WeaponVFXManager : MonoBehaviour
     private Rect _windowRect = new Rect(20, 20, 430, 560);
     private Vector2 _scrollPos = Vector2.zero;
 
-    // Dinamik Işık Havuzu (Garbage Collector ve FPS drop oluşturmaz)
+    // Dinamik Işık ve VFX Havuzu (Garbage Collector ve FPS drop oluşturmaz)
     private Light _flashLight;
-    private Coroutine _flashLightRoutine;
+    private bool _flashLightActive;
+    private float _flashLightElapsed;
+    private float _flashLightDuration;
+    private float _flashLightPeakIntensity;
+
+    private sealed class PooledVfxInstance
+    {
+        public GameObject prefab;
+        public GameObject go;
+        public ParticleSystem[] particles;
+        public WFX_BulletHoleDecal[] decals;
+        public float returnTime;
+    }
+
+    private struct CachedMuzzleSlot
+    {
+        public GameObject sourceWeapon;
+        public Transform muzzleTransform;
+    }
+
+    private Transform _vfxPoolRoot;
+    private readonly Dictionary<GameObject, Queue<PooledVfxInstance>> _vfxPools = new Dictionary<GameObject, Queue<PooledVfxInstance>>();
+    private readonly List<PooledVfxInstance> _activeVfx = new List<PooledVfxInstance>(96);
+    private readonly Dictionary<GameObject, int> _activeCountByPrefab = new Dictionary<GameObject, int>();
+    private readonly Dictionary<int, int> _surfaceTypeCache = new Dictionary<int, int>(128);
+    private readonly CachedMuzzleSlot[] _muzzleCache = new CachedMuzzleSlot[6];
+    private Camera _cachedMainCam;
+    private OnGuiRelay _guiRelay;
+
+    private const int MaxMuzzlePoolPerPrefab = 8;
+    private const int MaxImpactPoolPerPrefab = 48;
+    private const int MaxFlamePool = 32;
+
     private readonly Dictionary<Material, Material> _urpRepairedMats = new Dictionary<Material, Material>();
     private readonly List<Material> _ownedRepairedMaterials = new List<Material>();
     private const string PrefsKey = "WeaponVFXManager_ConfigV1";
@@ -135,25 +167,32 @@ public class WeaponVFXManager : MonoBehaviour
         Instance = this;
 
         SetupFlashLight();
+        EnsurePoolRoot();
         AutoLoadAssets();
         if (PlayerPrefs.HasKey(PrefsKey))
         {
             ImportFromJson(PlayerPrefs.GetString(PrefsKey));
         }
         _startupBaselineJson = ExportToJson();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
+    }
+
+    private void EnsurePoolRoot()
+    {
+        if (_vfxPoolRoot != null) return;
+        GameObject poolObj = new GameObject("_WeaponVfxPoolRoot");
+        poolObj.transform.SetParent(null, false);
+        _vfxPoolRoot = poolObj.transform;
     }
 
     void OnDisable()
     {
-        if (_flashLightRoutine != null)
-        {
-            StopCoroutine(_flashLightRoutine);
-            _flashLightRoutine = null;
-        }
+        _flashLightActive = false;
         if (_flashLight != null)
         {
             _flashLight.enabled = false;
         }
+        if (_guiRelay != null) _guiRelay.SetActive(false);
     }
 
     void OnDestroy()
@@ -164,6 +203,15 @@ public class WeaponVFXManager : MonoBehaviour
         }
         _ownedRepairedMaterials.Clear();
         _urpRepairedMats.Clear();
+        if (_vfxPoolRoot != null)
+        {
+            Destroy(_vfxPoolRoot.gameObject);
+            _vfxPoolRoot = null;
+        }
+        _vfxPools.Clear();
+        _activeVfx.Clear();
+        _activeCountByPrefab.Clear();
+        _surfaceTypeCache.Clear();
         if (Instance == this) Instance = null;
     }
 
@@ -180,6 +228,164 @@ public class WeaponVFXManager : MonoBehaviour
         }
     }
 
+    private PooledVfxInstance AcquirePooledVfx(GameObject prefab, Vector3 pos, Quaternion rot, Vector3 scale, Transform parent, float lifeTime, int maxActive, bool isMuzzleFlash)
+    {
+        if (prefab == null) return null;
+        EnsurePoolRoot();
+
+        // Aynı prefab çok fazla aktifse en eskisini hemen geri dönüşüme al
+        if (_activeCountByPrefab.TryGetValue(prefab, out int activeCount) && activeCount >= maxActive)
+        {
+            for (int i = 0; i < _activeVfx.Count; i++)
+            {
+                if (_activeVfx[i].prefab == prefab)
+                {
+                    PooledVfxInstance recycled = _activeVfx[i];
+                    _activeVfx.RemoveAt(i);
+                    DecrementActiveCount(prefab);
+                    ReturnEntryToPool(recycled);
+                    break;
+                }
+            }
+        }
+
+        PooledVfxInstance entry = null;
+        bool isNew = false;
+
+        if (_vfxPools.TryGetValue(prefab, out Queue<PooledVfxInstance> q))
+        {
+            while (q.Count > 0)
+            {
+                PooledVfxInstance cand = q.Dequeue();
+                if (cand != null && cand.go != null)
+                {
+                    entry = cand;
+                    break;
+                }
+            }
+        }
+
+        if (entry == null)
+        {
+            isNew = true;
+            GameObject go = Instantiate(prefab, pos, rot);
+            go.SetActive(false);
+            EnsureUrpMaterials(go);
+
+            CFX_AutoDestructShuriken[] autoDestructs = go.GetComponentsInChildren<CFX_AutoDestructShuriken>(true);
+            for (int i = 0; i < autoDestructs.Length; i++)
+            {
+                if (autoDestructs[i] != null)
+                {
+                    autoDestructs[i].managedByPool = true;
+                    autoDestructs[i].enabled = false;
+                }
+            }
+
+            if (isMuzzleFlash)
+            {
+                WFX_LightFlicker[] flickers = go.GetComponentsInChildren<WFX_LightFlicker>(true);
+                for (int i = 0; i < flickers.Length; i++)
+                {
+                    if (flickers[i] != null) flickers[i].enabled = false;
+                }
+                Light[] lights = go.GetComponentsInChildren<Light>(true);
+                for (int i = 0; i < lights.Length; i++)
+                {
+                    if (lights[i] != null) lights[i].enabled = false;
+                }
+                FPSWeaponOverlayCamera.AssignViewmodelLayer(go);
+            }
+
+            WFX_BulletHoleDecal[] decals = go.GetComponentsInChildren<WFX_BulletHoleDecal>(true);
+            for (int i = 0; i < decals.Length; i++)
+            {
+                if (decals[i] != null) decals[i].RefreshSharedMaterial();
+            }
+
+            entry = new PooledVfxInstance
+            {
+                prefab = prefab,
+                go = go,
+                particles = go.GetComponentsInChildren<ParticleSystem>(true),
+                decals = decals
+            };
+        }
+
+        GameObject inst = entry.go;
+        inst.transform.SetParent(_vfxPoolRoot, false);
+        inst.transform.SetPositionAndRotation(pos, rot);
+        inst.transform.localScale = scale;
+        if (parent != null)
+        {
+            inst.transform.SetParent(parent, true);
+        }
+
+        inst.SetActive(true);
+
+        if (!isNew && entry.particles != null)
+        {
+            for (int i = 0; i < entry.particles.Length; i++)
+            {
+                ParticleSystem ps = entry.particles[i];
+                if (ps == null) continue;
+                ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
+                ps.Play(false);
+            }
+        }
+        else if (isNew && entry.particles != null)
+        {
+            for (int i = 0; i < entry.particles.Length; i++)
+            {
+                ParticleSystem ps = entry.particles[i];
+                if (ps != null && !ps.isPlaying)
+                {
+                    ps.Play(false);
+                }
+            }
+        }
+
+        entry.returnTime = Time.time + Mathf.Max(0.05f, lifeTime);
+        _activeVfx.Add(entry);
+        _activeCountByPrefab[prefab] = (_activeCountByPrefab.TryGetValue(prefab, out int cnt) ? cnt : 0) + 1;
+        return entry;
+    }
+
+    private void DecrementActiveCount(GameObject prefab)
+    {
+        if (prefab == null) return;
+        if (_activeCountByPrefab.TryGetValue(prefab, out int cnt))
+        {
+            if (cnt <= 1) _activeCountByPrefab.Remove(prefab);
+            else _activeCountByPrefab[prefab] = cnt - 1;
+        }
+    }
+
+    private void ReturnEntryToPool(PooledVfxInstance entry)
+    {
+        if (entry == null || entry.go == null) return;
+        entry.go.SetActive(false);
+        if (_vfxPoolRoot != null)
+        {
+            entry.go.transform.SetParent(_vfxPoolRoot, false);
+        }
+        if (!_vfxPools.TryGetValue(entry.prefab, out Queue<PooledVfxInstance> q))
+        {
+            q = new Queue<PooledVfxInstance>();
+            _vfxPools[entry.prefab] = q;
+        }
+        q.Enqueue(entry);
+    }
+
+    private Camera ResolveCachedMainCam()
+    {
+        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+        {
+            _cachedMainCam = Camera.main;
+        }
+        return _cachedMainCam;
+    }
+
     /// <summary>
     /// Silah ateşlendiğinde namlu alevini ve anlık dinamik ışığı patlatır.
     /// </summary>
@@ -189,53 +395,54 @@ public class WeaponVFXManager : MonoBehaviour
         if (cfg == null) return;
 
         Transform muzzleTr = GetMuzzleTransform(gunID, isLeftHand);
-        Vector3 spawnPos = muzzleTr != null ? muzzleTr.position : (Camera.main != null ? Camera.main.transform.position + Camera.main.transform.forward * 0.5f : transform.position);
-        Quaternion spawnRot = muzzleTr != null ? muzzleTr.rotation : (Camera.main != null ? Camera.main.transform.rotation : transform.rotation);
+        Camera cam = muzzleTr == null ? ResolveCachedMainCam() : null;
+        Vector3 spawnPos = muzzleTr != null ? muzzleTr.position : (cam != null ? cam.transform.position + cam.transform.forward * 0.5f : transform.position);
+        Quaternion spawnRot = muzzleTr != null ? muzzleTr.rotation : (cam != null ? cam.transform.rotation : transform.rotation);
 
-        // 1. Partikül Efektini Doğur
+        // 1. Partikül Efektini Havuzdan Al
         if (cfg.muzzlePrefab != null)
         {
-            GameObject flashObj = Instantiate(cfg.muzzlePrefab, spawnPos, spawnRot);
-            EnsureUrpMaterials(flashObj);
-            flashObj.transform.localScale = Vector3.one * cfg.scaleMultiplier;
-            // Silahla birlikte hafif hareket etmesi için opsiyonel parenting
-            if (muzzleTr != null)
-            {
-                flashObj.transform.SetParent(muzzleTr, true);
-            }
-            FPSWeaponOverlayCamera.AssignViewmodelLayer(flashObj);
-            Destroy(flashObj, 0.4f);
+            AcquirePooledVfx(
+                cfg.muzzlePrefab,
+                spawnPos,
+                spawnRot,
+                Vector3.one * cfg.scaleMultiplier,
+                muzzleTr,
+                0.4f,
+                MaxMuzzlePoolPerPrefab,
+                isMuzzleFlash: true);
         }
 
-        // 2. Dinamik Işık Patlaması (Odayı anlık aydınlatma)
+        // 2. Dinamik Işık Patlaması (Coroutine'siz timer tabanlı)
         if (_flashLight != null)
         {
             _flashLight.transform.position = spawnPos;
-            if (_flashLightRoutine != null) StopCoroutine(_flashLightRoutine);
-            _flashLightRoutine = StartCoroutine(FlashLightRoutine(cfg.lightIntensity, cfg.lightRange, cfg.lightColor, cfg.lightDuration));
+            _flashLight.color = cfg.lightColor;
+            _flashLight.range = cfg.lightRange;
+            _flashLight.intensity = cfg.lightIntensity;
+            _flashLight.enabled = true;
+            _flashLightActive = true;
+            _flashLightElapsed = 0f;
+            _flashLightDuration = Mathf.Max(0.01f, cfg.lightDuration);
+            _flashLightPeakIntensity = cfg.lightIntensity;
         }
     }
 
-    private IEnumerator FlashLightRoutine(float intensity, float range, Color col, float duration)
+    private void UpdateFlashLight()
     {
-        _flashLight.color = col;
-        _flashLight.range = range;
-        _flashLight.intensity = intensity;
-        _flashLight.enabled = true;
-
-        float half = duration * 0.5f;
-        yield return new WaitForSeconds(half);
-
-        float elapsed = 0f;
-        while (elapsed < half)
+        if (!_flashLightActive || _flashLight == null) return;
+        _flashLightElapsed += Time.deltaTime;
+        float half = _flashLightDuration * 0.5f;
+        if (_flashLightElapsed >= _flashLightDuration)
         {
-            elapsed += Time.deltaTime;
-            _flashLight.intensity = Mathf.Lerp(intensity, 0f, elapsed / half);
-            yield return null;
+            _flashLight.enabled = false;
+            _flashLightActive = false;
         }
-
-        _flashLight.enabled = false;
-        _flashLightRoutine = null;
+        else if (_flashLightElapsed > half)
+        {
+            float fadeT = (_flashLightElapsed - half) / Mathf.Max(0.0001f, half);
+            _flashLight.intensity = Mathf.Lerp(_flashLightPeakIntensity, 0f, fadeT);
+        }
     }
 
     private static bool IsBlockedImpactSurface(Collider hitCollider)
@@ -264,6 +471,44 @@ public class WeaponVFXManager : MonoBehaviour
             || hitCollider.GetComponentInParent<Player1>() != null;
     }
 
+    private int ResolveSurfaceType(Collider hitCollider)
+    {
+        if (hitCollider == null) return 0;
+        int id = hitCollider.GetInstanceID();
+        if (_surfaceTypeCache.TryGetValue(id, out int cached))
+        {
+            return cached;
+        }
+
+        string objName = hitCollider.name;
+        string matName = hitCollider.sharedMaterial != null ? hitCollider.sharedMaterial.name : "";
+        int type = 0;
+
+        if (ContainsIgnoreCase(objName, "metal") || ContainsIgnoreCase(objName, "iron") || ContainsIgnoreCase(objName, "steel")
+            || ContainsIgnoreCase(matName, "metal") || ContainsIgnoreCase(matName, "iron") || ContainsIgnoreCase(matName, "steel"))
+        {
+            type = 1;
+        }
+        else if (ContainsIgnoreCase(objName, "wood") || ContainsIgnoreCase(objName, "plank") || ContainsIgnoreCase(objName, "door")
+            || ContainsIgnoreCase(matName, "wood") || ContainsIgnoreCase(matName, "plank") || ContainsIgnoreCase(matName, "door"))
+        {
+            type = 2;
+        }
+        else if (ContainsIgnoreCase(objName, "dirt") || ContainsIgnoreCase(objName, "terrain") || ContainsIgnoreCase(objName, "ground") || ContainsIgnoreCase(objName, "sand")
+            || ContainsIgnoreCase(matName, "dirt") || ContainsIgnoreCase(matName, "terrain") || ContainsIgnoreCase(matName, "ground") || ContainsIgnoreCase(matName, "sand"))
+        {
+            type = 3;
+        }
+
+        _surfaceTypeCache[id] = type;
+        return type;
+    }
+
+    private static bool ContainsIgnoreCase(string source, string term)
+    {
+        return !string.IsNullOrEmpty(source) && source.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
     /// <summary>
     /// Merminin çarptığı zemine göre kıvılcım, alev ve delik sticker'ı (decal) yerleştirir.
     /// </summary>
@@ -273,24 +518,10 @@ public class WeaponVFXManager : MonoBehaviour
             return;
 
         GameObject prefab = impactConcretePrefab;
-
-        // Yüzey tipini isim veya tag'den otomatik tespit et
-        if (hitCollider != null)
-        {
-            string n = (hitCollider.name + " " + (hitCollider.sharedMaterial != null ? hitCollider.sharedMaterial.name : "")).ToLower();
-            if (n.Contains("metal") || n.Contains("iron") || n.Contains("steel"))
-            {
-                prefab = impactMetalPrefab != null ? impactMetalPrefab : impactConcretePrefab;
-            }
-            else if (n.Contains("wood") || n.Contains("plank") || n.Contains("door"))
-            {
-                prefab = impactWoodPrefab != null ? impactWoodPrefab : impactConcretePrefab;
-            }
-            else if (n.Contains("dirt") || n.Contains("terrain") || n.Contains("ground") || n.Contains("sand"))
-            {
-                prefab = impactDirtPrefab != null ? impactDirtPrefab : impactConcretePrefab;
-            }
-        }
+        int surfType = ResolveSurfaceType(hitCollider);
+        if (surfType == 1 && impactMetalPrefab != null) prefab = impactMetalPrefab;
+        else if (surfType == 2 && impactWoodPrefab != null) prefab = impactWoodPrefab;
+        else if (surfType == 3 && impactDirtPrefab != null) prefab = impactDirtPrefab;
 
         Quaternion hitRot = Quaternion.LookRotation(hitNormal);
         Vector3 spawnPos = hitPoint + (hitNormal * 0.003f); // Z-fighting'i önlemek için minik pay
@@ -298,27 +529,31 @@ public class WeaponVFXManager : MonoBehaviour
         // 1. Standart Vuruş ve Mermi Deliği (WarFX Decal)
         if (prefab != null)
         {
-            GameObject impactObj = Instantiate(prefab, spawnPos, hitRot);
-            EnsureUrpMaterials(impactObj);
-            impactObj.transform.localScale = Vector3.one * (gunType == 2 ? impactScale * 1.3f : impactScale);
-
-            // Hareketli nesnelere (ör: kapı, kutu) yapışması için parent yap
-            if (hitCollider != null && hitCollider.transform != null)
-            {
-                impactObj.transform.SetParent(hitCollider.transform, true);
-            }
-
-            // Süre sonunda temizle
-            Destroy(impactObj, decalLifetime);
+            float s = gunType == 2 ? impactScale * 1.3f : impactScale;
+            AcquirePooledVfx(
+                prefab,
+                spawnPos,
+                hitRot,
+                Vector3.one * s,
+                hitCollider != null ? hitCollider.transform : null,
+                decalLifetime,
+                MaxImpactPoolPerPrefab,
+                isMuzzleFlash: false);
         }
 
-        // 2. Anlık Çarpma Alevi (Kullanıcının "çarptığı zeminde alev çıksın" talebi)
+        // 2. Anlık Çarpma Alevi
         if (enableImpactFlames && impactFlamePrefab != null)
         {
-            GameObject flameObj = Instantiate(impactFlamePrefab, spawnPos, hitRot);
-            EnsureUrpMaterials(flameObj);
-            flameObj.transform.localScale = Vector3.one * (gunType == 2 ? 0.35f : 0.20f);
-            Destroy(flameObj, 0.3f);
+            float fs = gunType == 2 ? 0.35f : 0.20f;
+            AcquirePooledVfx(
+                impactFlamePrefab,
+                spawnPos,
+                hitRot,
+                Vector3.one * fs,
+                null,
+                0.3f,
+                MaxFlamePool,
+                isMuzzleFlash: false);
         }
     }
 
@@ -327,6 +562,7 @@ public class WeaponVFXManager : MonoBehaviour
         Player1 player = Player1.Instance != null ? Player1.Instance : FindFirstObjectByType<Player1>();
         if (player == null) return null;
 
+        int slotIdx = Mathf.Clamp(gunID - 1, 0, 2) + (isLeftHand ? 3 : 0);
         GameObject weaponObj = null;
         if (isLeftHand)
         {
@@ -343,24 +579,41 @@ public class WeaponVFXManager : MonoBehaviour
 
         if (weaponObj != null && weaponObj.activeInHierarchy)
         {
+            if (_muzzleCache[slotIdx].sourceWeapon == weaponObj && _muzzleCache[slotIdx].muzzleTransform != null)
+            {
+                return _muzzleCache[slotIdx].muzzleTransform;
+            }
+
+            Transform found = null;
             WeaponMuzzlePoint muzzlePoint = weaponObj.GetComponentInChildren<WeaponMuzzlePoint>(true);
             if (muzzlePoint != null)
             {
-                return muzzlePoint.transform;
+                found = muzzlePoint.transform;
+            }
+            else
+            {
+                Transform[] children = weaponObj.GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < children.Length; i++)
+                {
+                    Transform t = children[i];
+                    if (t == null) continue;
+                    string n = t.name;
+                    if (ContainsIgnoreCase(n, "barrel") || ContainsIgnoreCase(n, "muzzle") || ContainsIgnoreCase(n, "fire_point"))
+                    {
+                        found = t;
+                        break;
+                    }
+                }
+                if (found == null) found = weaponObj.transform;
             }
 
-            foreach (Transform t in weaponObj.GetComponentsInChildren<Transform>(true))
-            {
-                string name = t.name.ToLower();
-                if (name.Contains("barrel") || name.Contains("muzzle") || name.Contains("fire_point"))
-                {
-                    return t;
-                }
-            }
-            return weaponObj.transform;
+            _muzzleCache[slotIdx].sourceWeapon = weaponObj;
+            _muzzleCache[slotIdx].muzzleTransform = found;
+            return found;
         }
 
-        return player.Fire_Point != null ? player.Fire_Point : (Camera.main != null ? Camera.main.transform : transform);
+        Camera cam = ResolveCachedMainCam();
+        return player.Fire_Point != null ? player.Fire_Point : (cam != null ? cam.transform : transform);
     }
 
     public MuzzleFlashConfig GetConfig(int gunID)
@@ -376,6 +629,29 @@ public class WeaponVFXManager : MonoBehaviour
     // =========================================================================
     void Update()
     {
+        UpdateFlashLight();
+
+        if (_activeVfx.Count > 0)
+        {
+            float now = Time.time;
+            for (int i = _activeVfx.Count - 1; i >= 0; i--)
+            {
+                PooledVfxInstance entry = _activeVfx[i];
+                if (entry.go == null)
+                {
+                    _activeVfx.RemoveAt(i);
+                    DecrementActiveCount(entry.prefab);
+                    continue;
+                }
+                if (now >= entry.returnTime)
+                {
+                    _activeVfx.RemoveAt(i);
+                    DecrementActiveCount(entry.prefab);
+                    ReturnEntryToPool(entry);
+                }
+            }
+        }
+
         if (_saveFeedbackTimer > 0f)
         {
             _saveFeedbackTimer -= Time.unscaledDeltaTime;
@@ -384,6 +660,7 @@ public class WeaponVFXManager : MonoBehaviour
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
             if (_showMenu) _showMenu = false;
+            if (_guiRelay != null) _guiRelay.SetActive(false);
             return;
         }
 
@@ -405,9 +682,14 @@ public class WeaponVFXManager : MonoBehaviour
                 }
             }
         }
+
+        if (_guiRelay != null)
+        {
+            _guiRelay.SetActive(_showMenu && enableInGameMenu);
+        }
     }
 
-    void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
@@ -531,6 +813,7 @@ public class WeaponVFXManager : MonoBehaviour
         if (GUILayout.Button("KAPAT [F10]"))
         {
             _showMenu = false;
+            if (_guiRelay != null) _guiRelay.SetActive(false);
             if (!WeaponSwaySystem.IsMenuOpen
                 && !RifleAnimationTweakUI.IsMenuOpen
                 && !EnemyArenaSpawnerUI.IsMenuOpen

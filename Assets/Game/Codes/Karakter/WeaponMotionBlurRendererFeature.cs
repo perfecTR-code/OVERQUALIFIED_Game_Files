@@ -34,7 +34,8 @@ public class WeaponMotionBlurRendererFeature : ScriptableRendererFeature
 
         ref CameraData camData = ref renderingData.cameraData;
         if (camData.renderType != CameraRenderType.Overlay) return;
-        if (camData.camera == null || camData.camera.name != "FPS_WeaponOverlayCamera") return;
+        FPSWeaponOverlayCamera overlayComp = FPSWeaponOverlayCamera.Instance;
+        if (overlayComp == null || camData.camera != overlayComp.OverlayCamera) return;
 
         if (_material == null)
         {
@@ -140,7 +141,7 @@ public class WeaponMotionBlurRendererFeature : ScriptableRendererFeature
                 copyData.inputTexture = activeColor;
                 builder.UseTexture(copyData.inputTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(copiedColor, 0, AccessFlags.Write);
-                builder.SetRenderFunc((CopyPassData data, RasterGraphContext rgContext) =>
+                builder.SetRenderFunc(static (CopyPassData data, RasterGraphContext rgContext) =>
                 {
                     Blitter.BlitTexture(rgContext.cmd, data.inputTexture, new Vector4(1f, 1f, 0f, 0f), 0f, false);
                 });
@@ -161,7 +162,7 @@ public class WeaponMotionBlurRendererFeature : ScriptableRendererFeature
                 builder.UseTexture(passData.motionTexture, AccessFlags.Read);
                 builder.SetRenderAttachment(activeColor, 0, AccessFlags.Write);
 
-                builder.SetRenderFunc((MainPassData data, RasterGraphContext rgContext) =>
+                builder.SetRenderFunc(static (MainPassData data, RasterGraphContext rgContext) =>
                 {
                     s_SharedPropertyBlock.Clear();
                     s_SharedPropertyBlock.SetTexture(s_BlitTextureId, data.inputTexture);

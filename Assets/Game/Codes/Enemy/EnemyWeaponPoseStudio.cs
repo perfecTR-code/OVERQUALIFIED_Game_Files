@@ -36,6 +36,19 @@ public static class EnemyWeaponPoseStudio
     private static GameObject _gizmoRoot;
     private static Transform _gizmoAttachedMuzzle;
     private static Material _gizmoMat;
+    private static EnemyAI[] _cachedSceneEnemies;
+    private static float _nextEnemyRefreshTime;
+    private static readonly Dictionary<EnemyArchetype, ArchetypeWeaponCalibration> s_CalibrationCache = new Dictionary<EnemyArchetype, ArchetypeWeaponCalibration>(4);
+    private static readonly HashSet<EnemyArchetype> s_CalibrationChecked = new HashSet<EnemyArchetype>();
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticCalibrationCache()
+    {
+        s_CalibrationCache.Clear();
+        s_CalibrationChecked.Clear();
+        _cachedSceneEnemies = null;
+        _nextEnemyRefreshTime = 0f;
+    }
 
     private static readonly (string label, string poseId)[] PoseButtonsRow1 =
     {
@@ -113,7 +126,12 @@ public static class EnemyWeaponPoseStudio
 
     public static void DrawStudioTab(Action<string, float> setStatus)
     {
-        EnemyAI[] allEnemies = UnityEngine.Object.FindObjectsByType<EnemyAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        if (_cachedSceneEnemies == null || Time.unscaledTime >= _nextEnemyRefreshTime)
+        {
+            _cachedSceneEnemies = UnityEngine.Object.FindObjectsByType<EnemyAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            _nextEnemyRefreshTime = Time.unscaledTime + 0.5f;
+        }
+        EnemyAI[] allEnemies = _cachedSceneEnemies;
 
         DrawHeader("1. HEDEF NPC SEÇİMİ (KAFESTEKİ BOT)");
         if (allEnemies.Length == 0)
@@ -677,6 +695,8 @@ public static class EnemyWeaponPoseStudio
 
     private static void SaveCalibration(EnemyArchetype arch, ArchetypeWeaponCalibration cal)
     {
+        s_CalibrationCache[arch] = cal;
+        s_CalibrationChecked.Add(arch);
         PlayerPrefs.SetString(CalibPrefsPrefix + arch, JsonUtility.ToJson(cal));
         PlayerPrefs.Save();
     }
@@ -689,6 +709,8 @@ public static class EnemyWeaponPoseStudio
     public static void ImportCalibrationJson(EnemyArchetype arch, string json)
     {
         if (string.IsNullOrEmpty(json)) return;
+        s_CalibrationCache.Remove(arch);
+        s_CalibrationChecked.Remove(arch);
         PlayerPrefs.SetString(CalibPrefsPrefix + arch, json);
         PlayerPrefs.Save();
         ApplyToAllOfArchetype(arch);
@@ -696,13 +718,24 @@ public static class EnemyWeaponPoseStudio
 
     private static bool TryLoadCalibration(EnemyArchetype arch, out ArchetypeWeaponCalibration cal)
     {
+        if (s_CalibrationChecked.Contains(arch))
+        {
+            return s_CalibrationCache.TryGetValue(arch, out cal) && cal != null;
+        }
+
+        s_CalibrationChecked.Add(arch);
         cal = null;
         string raw = PlayerPrefs.GetString(CalibPrefsPrefix + arch, "");
         if (string.IsNullOrEmpty(raw)) return false;
         try
         {
             cal = JsonUtility.FromJson<ArchetypeWeaponCalibration>(raw);
-            return cal != null;
+            if (cal != null)
+            {
+                s_CalibrationCache[arch] = cal;
+                return true;
+            }
+            return false;
         }
         catch
         {
@@ -848,6 +881,7 @@ public static class EnemyWeaponPoseStudio
                 sock.muzzleRotationOffset = NormalizeEuler(muzzle.localEulerAngles);
             }
         }
+        sock.ApplyOffsets();
     }
 
     private static string FormatClipboardSummary(EnemyArchetype arch, ArchetypeWeaponCalibration cal)

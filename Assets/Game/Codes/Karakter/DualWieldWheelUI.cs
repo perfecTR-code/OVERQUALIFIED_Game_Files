@@ -47,6 +47,9 @@ public class DualWieldWheelUI : MonoBehaviour
     private AudioClip _confirmClip;
     private AudioClip _cancelClip;
 
+    private OnGuiRelay _guiRelay;
+    private FPSCamera _cachedFpsCam;
+
     private void Awake()
     {
         if (Instance == null)
@@ -60,7 +63,7 @@ public class DualWieldWheelUI : MonoBehaviour
         }
 
         SetupAudio();
-        GenerateWheelTextures();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
     }
 
     private void OnDestroy()
@@ -204,7 +207,9 @@ public class DualWieldWheelUI : MonoBehaviour
 
     private void OpenWheel(bool fromDualMode)
     {
+        if (_wheelBaseTex == null) GenerateWheelTextures();
         _isWheelOpen = true;
+        if (_guiRelay != null) _guiRelay.SetActive(true);
         _openedFromDualMode = fromDualMode;
         _openAnim = 0.01f;
         _wheelTimeScale = Time.timeScale > 0.05f ? Time.timeScale : 1f;
@@ -305,16 +310,17 @@ public class DualWieldWheelUI : MonoBehaviour
     private void CloseWheelInternal(bool relockCursor)
     {
         _isWheelOpen = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         _openAnim = 0f;
         LastCloseFrame = Time.frameCount;
         RestoreTimeScaleImmediate();
 
         if (relockCursor && (Player1.Instance == null || !Player1.Instance.IsDead))
         {
-            FPSCamera cam = FindFirstObjectByType<FPSCamera>();
-            if (cam != null)
+            if (_cachedFpsCam == null) _cachedFpsCam = FindFirstObjectByType<FPSCamera>();
+            if (_cachedFpsCam != null)
             {
-                cam.LockCursor();
+                _cachedFpsCam.LockCursor();
             }
             else
             {
@@ -423,16 +429,16 @@ public class DualWieldWheelUI : MonoBehaviour
         }
 
         _wheelBaseTex.SetPixels32(basePixels);
-        _wheelBaseTex.Apply(false, false);
+        _wheelBaseTex.Apply(false, true);
 
         for (int s = 0; s < 3; s++)
         {
             _wedgeHighlightTex[s].SetPixels32(wedgePixels[s]);
-            _wedgeHighlightTex[s].Apply(false, false);
+            _wedgeHighlightTex[s].Apply(false, true);
         }
 
         _centerHubTex.SetPixels32(hubPixels);
-        _centerHubTex.Apply(false, false);
+        _centerHubTex.Apply(false, true);
 
         // 4. Small Glowing Direction Dot (16x16)
         const int dotSize = 16;
@@ -449,7 +455,7 @@ public class DualWieldWheelUI : MonoBehaviour
             }
         }
         _dotTex.SetPixels32(dotPx);
-        _dotTex.Apply(false, false);
+        _dotTex.Apply(false, true);
     }
 
     private static float MinAngleDistToDividers(float angleDeg)
@@ -522,7 +528,7 @@ public class DualWieldWheelUI : MonoBehaviour
         };
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_isWheelOpen || _openAnim <= 0.01f) return;
 

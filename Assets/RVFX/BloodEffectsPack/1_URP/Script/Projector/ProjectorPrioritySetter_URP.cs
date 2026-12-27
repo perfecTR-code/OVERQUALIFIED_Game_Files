@@ -15,12 +15,6 @@ namespace BloodEffectsPack
             SetPriority();
         }
 
-        // Update is called once per frame
-        void Update()
-        {
-
-        }
-
         public void SetPriority()
         {
             DecalProjector decalProjector = GetComponent<DecalProjector>();

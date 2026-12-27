@@ -52,7 +52,8 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
 
     private float _startupResyncTimer = 0.25f;
     private bool _didStartupResync = false;
-    private float _periodicResyncTimer = 1.0f;
+    private bool _lastMotionVectorsNeeded;
+    private bool _hasSetMotionVectorsMode;
 
     private readonly List<Transform> _rootScanBuffer = new List<Transform>(16);
 
@@ -159,7 +160,8 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
         _overlayCamera.allowMSAA = _baseCamera.allowMSAA;
         _overlayCamera.depth = _baseCamera.depth + 1f;
         _overlayCamera.enabled = _baseCamera.enabled;
-        _overlayCamera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
+        _hasSetMotionVectorsMode = false;
+        SyncOverlayMotionVectorsMode();
 
         _overlayCameraData = _overlayCamera.GetUniversalAdditionalCameraData();
         if (_overlayCameraData == null)
@@ -239,6 +241,24 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
         }
     }
 
+    private void SyncOverlayMotionVectorsMode()
+    {
+        if (_overlayCamera == null) return;
+        bool needMotionVectors = WeaponMotionBlurSettings.Enabled && WeaponMotionBlurSettings.Intensity > 0.001f;
+        if (_hasSetMotionVectorsMode && needMotionVectors == _lastMotionVectorsNeeded) return;
+        _hasSetMotionVectorsMode = true;
+        _lastMotionVectorsNeeded = needMotionVectors;
+
+        if (needMotionVectors)
+        {
+            _overlayCamera.depthTextureMode |= DepthTextureMode.Depth | DepthTextureMode.MotionVectors;
+        }
+        else
+        {
+            _overlayCamera.depthTextureMode = (_overlayCamera.depthTextureMode & ~DepthTextureMode.MotionVectors) | DepthTextureMode.Depth;
+        }
+    }
+
     private void LateUpdate()
     {
         if (!enableOverlayCamera)
@@ -249,10 +269,17 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
 
         if (!_overlayActive || _baseCamera == null || _overlayCamera == null) return;
 
-        _overlayCamera.enabled = _baseCamera.enabled;
-        _overlayCamera.nearClipPlane = overlayNearClip;
-        _overlayCamera.farClipPlane = overlayFarClip;
-        _overlayCamera.fieldOfView = matchBaseCameraFov ? _baseCamera.fieldOfView : fixedViewmodelFov;
+        if (_overlayCamera.enabled != _baseCamera.enabled)
+            _overlayCamera.enabled = _baseCamera.enabled;
+        if (Mathf.Abs(_overlayCamera.nearClipPlane - overlayNearClip) > 0.0001f)
+            _overlayCamera.nearClipPlane = overlayNearClip;
+        if (Mathf.Abs(_overlayCamera.farClipPlane - overlayFarClip) > 0.0001f)
+            _overlayCamera.farClipPlane = overlayFarClip;
+        float desiredFov = matchBaseCameraFov ? _baseCamera.fieldOfView : fixedViewmodelFov;
+        if (Mathf.Abs(_overlayCamera.fieldOfView - desiredFov) > 0.0001f)
+            _overlayCamera.fieldOfView = desiredFov;
+
+        SyncOverlayMotionVectorsMode();
 
         if (!_didStartupResync)
         {
@@ -262,13 +289,6 @@ public class FPSWeaponOverlayCamera : MonoBehaviour
                 _didStartupResync = true;
                 AssignPlayerViewmodelsToLayer();
             }
-        }
-
-        _periodicResyncTimer -= Time.unscaledDeltaTime;
-        if (_periodicResyncTimer <= 0f)
-        {
-            _periodicResyncTimer = 1.0f;
-            AssignPlayerViewmodelsToLayer();
         }
     }
 

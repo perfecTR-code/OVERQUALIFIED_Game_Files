@@ -674,8 +674,34 @@ public class PlayerKickController : MonoBehaviour
         _audioSource.PlayOneShot(clip, Mathf.Clamp01(kickAudioVolume * volumeScale));
     }
 
+    private Transform _cachedCamTransform;
+    private bool _kickFeedbackZeroed = true;
+
     private void UpdateCameraFeedbackChannels(float dt)
     {
+        bool allZero = _camKickPos.sqrMagnitude < 0.0000001f
+            && _camKickRot.sqrMagnitude < 0.00001f
+            && Mathf.Abs(_camKickFov) < 0.0001f;
+
+        if (allZero)
+        {
+            if (!_kickFeedbackZeroed)
+            {
+                _kickFeedbackZeroed = true;
+                _camKickPos = Vector3.zero;
+                _camKickRot = Vector3.zero;
+                _camKickFov = 0f;
+                if (CameraShake.Instance != null)
+                {
+                    CameraShake.Instance.KickPosOffset = Vector3.zero;
+                    CameraShake.Instance.KickRotOffset = Vector3.zero;
+                    CameraShake.Instance.KickFOVOffset = 0f;
+                }
+            }
+            return;
+        }
+
+        _kickFeedbackZeroed = false;
         float posReturn = dt * 16f;
         float rotReturn = dt * 15f;
         float fovReturn = dt * 14f;
@@ -694,9 +720,19 @@ public class PlayerKickController : MonoBehaviour
 
     private Transform ResolveCameraTransform()
     {
+        if (_cachedCamTransform != null && _cachedCamTransform.gameObject.activeInHierarchy)
+            return _cachedCamTransform;
         Camera cam = Camera.main;
-        if (cam != null) return cam.transform;
-        if (CameraShake.Instance != null) return CameraShake.Instance.transform;
+        if (cam != null)
+        {
+            _cachedCamTransform = cam.transform;
+            return _cachedCamTransform;
+        }
+        if (CameraShake.Instance != null)
+        {
+            _cachedCamTransform = CameraShake.Instance.transform;
+            return _cachedCamTransform;
+        }
         return transform;
     }
 

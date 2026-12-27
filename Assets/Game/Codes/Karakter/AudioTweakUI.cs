@@ -87,6 +87,7 @@ public class AudioTweakUI : MonoBehaviour
     private CombatFeedbackUI _combatUI;
 
     private AudioSource _previewSource;
+    private OnGuiRelay _guiRelay;
 
     private readonly Dictionary<string, List<AudioClip>> _categoryClips = new Dictionary<string, List<AudioClip>>();
     private readonly List<AudioClip> _allClips = new List<AudioClip>();
@@ -132,12 +133,13 @@ public class AudioTweakUI : MonoBehaviour
         }
         Instance = this;
         EnsurePreviewSource();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     private void Start()
     {
         CacheReferences();
-        EnsureLibraryAndSlotsInitialized();
+        BuildSlotsIfNeeded();
 
         if (loadSavedSettingsOnStart && PlayerPrefs.HasKey(PrefsKey))
         {
@@ -150,6 +152,7 @@ public class AudioTweakUI : MonoBehaviour
     {
         StopPreview();
         if (_showMenu) _showMenu = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
     }
 
     private void OnDestroy()
@@ -389,6 +392,7 @@ public class AudioTweakUI : MonoBehaviour
     private void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         if (_showMenu)
         {
             CacheReferences();
@@ -699,11 +703,10 @@ public class AudioTweakUI : MonoBehaviour
     // CANLI OYUN ICI ARAYUZ (IMGUI - F6)
     // =========================================================================
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
-        CacheReferences();
         EnsureLibraryAndSlotsInitialized();
 
         if (Event.current.type == EventType.Layout)

@@ -194,6 +194,11 @@ public class RifleAnimationTweakUI : MonoBehaviour
     private float _saveFeedbackTimer = 0f;
     private string _saveFeedbackMessage = "✓ Hız ayarları kaydedildi! (Play modundan çıkınca da korunur)";
     private string _startupBaselineJson = "";
+    private OnGuiRelay _guiRelay;
+    private WeaponMagazineReload _cachedRifleMag;
+    private GameObject _cachedRifleMagOwner;
+    private WeaponMagazineReload _cachedPistolMag;
+    private GameObject _cachedPistolMagOwner;
 
     void Awake()
     {
@@ -203,6 +208,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
             return;
         }
         Instance = this;
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     void Start()
@@ -242,6 +248,12 @@ public class RifleAnimationTweakUI : MonoBehaviour
         CacheReferences();
         if (_player == null) return null;
 
+        GameObject owner = _player.Rifle != null ? _player.Rifle : _player.Dual_Rifle;
+        if (_cachedRifleMagOwner == owner && _cachedRifleMag != null)
+        {
+            return !_cachedRifleMag.isPistol ? _cachedRifleMag : null;
+        }
+
         WeaponMagazineReload mag = null;
         if (_player.Rifle != null)
         {
@@ -251,6 +263,8 @@ public class RifleAnimationTweakUI : MonoBehaviour
         {
             mag = _player.Dual_Rifle.GetComponentInChildren<WeaponMagazineReload>(true);
         }
+        _cachedRifleMagOwner = owner;
+        _cachedRifleMag = mag;
         return (mag != null && !mag.isPistol) ? mag : null;
     }
 
@@ -258,6 +272,12 @@ public class RifleAnimationTweakUI : MonoBehaviour
     {
         CacheReferences();
         if (_player == null) return null;
+
+        GameObject owner = _player.Pistol != null ? _player.Pistol : _player.Dual_Pistol;
+        if (_cachedPistolMagOwner == owner && _cachedPistolMag != null)
+        {
+            return _cachedPistolMag.isPistol ? _cachedPistolMag : null;
+        }
 
         WeaponMagazineReload mag = null;
         if (_player.Pistol != null)
@@ -268,6 +288,8 @@ public class RifleAnimationTweakUI : MonoBehaviour
         {
             mag = _player.Dual_Pistol.GetComponentInChildren<WeaponMagazineReload>(true);
         }
+        _cachedPistolMagOwner = owner;
+        _cachedPistolMag = mag;
         return (mag != null && mag.isPistol) ? mag : null;
     }
 
@@ -341,7 +363,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
 
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
-            if (_showMenu) _showMenu = false;
+            if (_showMenu) SetMenuVisible(false);
             return;
         }
 
@@ -354,6 +376,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
     private void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         if (_showMenu)
         {
             CacheReferences();
@@ -1122,7 +1145,7 @@ public class RifleAnimationTweakUI : MonoBehaviour
         }
     }
 
-    void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 

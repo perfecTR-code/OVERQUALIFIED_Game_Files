@@ -68,6 +68,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
     private bool _hasPendingPreview = false;
     private bool _pendingPreview = false;
     private bool _resetScrollOnLayout = false;
+    private OnGuiRelay _guiRelay;
 
     private void Awake()
     {
@@ -77,6 +78,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
             return;
         }
         Instance = this;
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     private void Start()
@@ -146,6 +148,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
     private void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         CacheReferences();
 
         if (_showMenu)
@@ -198,6 +201,7 @@ public class ArmatureDepthTweakUI : MonoBehaviour
             _wallAvoidance.ForcePreviewWallRaise = false;
         }
         if (_showMenu) _showMenu = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
     }
 
     private void OnDestroy()
@@ -369,11 +373,10 @@ public class ArmatureDepthTweakUI : MonoBehaviour
         }
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
-        CacheReferences();
         if (Event.current.type == EventType.Layout)
         {
             ApplyPendingUiChangesBeforeLayout();

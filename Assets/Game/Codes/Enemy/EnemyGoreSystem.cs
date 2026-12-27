@@ -101,6 +101,40 @@ public class EnemyGoreSystem : MonoBehaviour
     private string _lastHitBoneName = "";
 
     private static AudioClip _procGoreSquishClip;
+    private Camera _cachedMainCam;
+
+    private struct CachedGoreBounds
+    {
+        public Vector3 size;
+        public Vector3 center;
+        public float maxDim;
+        public Quaternion prefabRot;
+        public Vector3 prefabScale;
+    }
+
+    private static readonly Dictionary<GameObject, CachedGoreBounds> s_NormalizedBoundsCache = new Dictionary<GameObject, CachedGoreBounds>(64);
+    private static GameObject s_CachedPlayerGo;
+    private static Collider[] s_CachedPlayerColliders;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticGoreCache()
+    {
+        s_NormalizedBoundsCache.Clear();
+        s_CachedPlayerGo = null;
+        s_CachedPlayerColliders = null;
+    }
+
+    private static Collider[] GetCachedPlayerColliders()
+    {
+        GameObject playerGo = Player1.Instance != null ? Player1.Instance.gameObject : null;
+        if (playerGo == null) return null;
+        if (s_CachedPlayerGo != playerGo || s_CachedPlayerColliders == null)
+        {
+            s_CachedPlayerGo = playerGo;
+            s_CachedPlayerColliders = playerGo.GetComponentsInChildren<Collider>(true);
+        }
+        return s_CachedPlayerColliders;
+    }
 
     private void Awake()
     {
@@ -118,6 +152,8 @@ public class EnemyGoreSystem : MonoBehaviour
         _audioSource.maxDistance = 28f;
         _audioSource.playOnAwake = false;
         _audioSource.rolloffMode = AudioRolloffMode.Logarithmic;
+
+        enabled = false;
     }
 
     public bool IsLimbSevered(GoreLimb limb)
@@ -135,11 +171,17 @@ public class EnemyGoreSystem : MonoBehaviour
         {
             _limbDamage[i] = 0f;
         }
+        enabled = false;
     }
 
     private void Update()
     {
-        if (_activeStumps.Count == 0 || Time.timeScale <= 0.0001f)
+        if (_activeStumps.Count == 0)
+        {
+            if (_shrunkenBones.Count == 0) enabled = false;
+            return;
+        }
+        if (Time.timeScale <= 0.0001f)
             return;
 
         float dt = Time.deltaTime;
@@ -190,14 +232,17 @@ public class EnemyGoreSystem : MonoBehaviour
 
     private bool IsStumpVisibleToCamera(Vector3 worldPos)
     {
-        Camera cam = Camera.main;
-        if (cam == null) return true;
+        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+        {
+            _cachedMainCam = Camera.main;
+        }
+        if (_cachedMainCam == null) return true;
 
         float maxDist = Mathf.Max(2f, bleedVisibleMaxDistance);
-        if ((worldPos - cam.transform.position).sqrMagnitude > maxDist * maxDist)
+        if ((worldPos - _cachedMainCam.transform.position).sqrMagnitude > maxDist * maxDist)
             return false;
 
-        Vector3 vp = cam.WorldToViewportPoint(worldPos);
+        Vector3 vp = _cachedMainCam.WorldToViewportPoint(worldPos);
         return vp.z >= -0.4f && vp.x >= -0.18f && vp.x <= 1.18f && vp.y >= -0.18f && vp.y <= 1.18f;
     }
 
@@ -525,6 +570,7 @@ public class EnemyGoreSystem : MonoBehaviour
                     remainingDuration = neckDur,
                     nextPulseIn = 0.05f
                 });
+                enabled = true;
             }
         }
 
@@ -655,6 +701,7 @@ public class EnemyGoreSystem : MonoBehaviour
                 remainingDuration = limbDur,
                 nextPulseIn = 0.06f
             });
+            enabled = true;
         }
 
         // 4. Et parçaları + kan patlaması + duvar/zemin sıçraması
@@ -682,6 +729,8 @@ public class EnemyGoreSystem : MonoBehaviour
             if (child.GetComponentInChildren<MeshRenderer>(true) == null) continue;
 
             Vector3 worldScale = child.lossyScale;
+            EnemyWeaponSocket sock = child.GetComponent<EnemyWeaponSocket>();
+            if (sock != null) sock.enabled = false;
             child.SetParent(null, true);
             child.localScale = new Vector3(
                 Mathf.Max(0.001f, Mathf.Abs(worldScale.x)),
@@ -741,6 +790,7 @@ public class EnemyGoreSystem : MonoBehaviour
         {
             _shrunkenBones.Add(bone);
         }
+        enabled = true;
     }
 
     private static void SetLayerRecursive(Transform root, int layer)
@@ -916,7 +966,7 @@ public class EnemyGoreSystem : MonoBehaviour
                     if (heapGo != null)
                     {
                         heapGo.name = "_ExplosionFleshHeap";
-                        GorePhysicsPiece.SetupSolidFittedPhysics(heapGo, heapGo, 0f, isStaticFloorHeap: true);
+                        GorePhysicsPiece.SetupSolidFittedPhysics(heapGo, heapGo, 0f, isStaticFloorHeap: true, GetCachedPlayerColliders());
                         if (!GoreTestArenaController.IsArenaPersistenceActive)
                         {
                             Destroy(heapGo, 36f);
@@ -956,7 +1006,7 @@ public class EnemyGoreSystem : MonoBehaviour
             alignLongAxisToY: false,
             castShadows: true);
 
-        GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, visualHolder, mass, isStaticFloorHeap: false);
+        GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, visualHolder, mass, isStaticFloorHeap: false, GetCachedPlayerColliders());
         Rigidbody rb = gibRoot.GetComponent<Rigidbody>();
 
         Vector3 tossDir = (blastDir * 0.45f + Vector3.up * Random.Range(0.40f, 0.95f) + Random.insideUnitSphere * 0.78f).normalized;
@@ -1047,11 +1097,13 @@ public class EnemyGoreSystem : MonoBehaviour
         }
 
         Renderer[] renderers = visual.GetComponentsInChildren<Renderer>(true);
-        Bounds combinedBounds = new Bounds(Vector3.zero, Vector3.zero);
-        bool hasBounds = false;
         UnityEngine.Rendering.ShadowCastingMode shadowMode = castShadows
             ? UnityEngine.Rendering.ShadowCastingMode.On
             : UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        bool hasCachedBounds = s_NormalizedBoundsCache.TryGetValue(prefab, out CachedGoreBounds cb);
+        Bounds combinedBounds = new Bounds(Vector3.zero, Vector3.zero);
+        bool hasBounds = false;
 
         for (int i = 0; i < renderers.Length; i++)
         {
@@ -1060,20 +1112,37 @@ public class EnemyGoreSystem : MonoBehaviour
             if (overrideMat != null) r.sharedMaterial = overrideMat;
             r.shadowCastingMode = shadowMode;
 
-            if (!hasBounds)
+            if (!hasCachedBounds)
             {
-                combinedBounds = r.bounds;
-                hasBounds = true;
-            }
-            else
-            {
-                combinedBounds.Encapsulate(r.bounds);
+                if (!hasBounds)
+                {
+                    combinedBounds = r.bounds;
+                    hasBounds = true;
+                }
+                else
+                {
+                    combinedBounds.Encapsulate(r.bounds);
+                }
             }
         }
 
-        Vector3 size = hasBounds ? combinedBounds.size : Vector3.one * 0.1f;
-        Vector3 center = hasBounds ? combinedBounds.center : Vector3.zero;
-        float maxDim = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+        if (!hasCachedBounds)
+        {
+            Vector3 bSize = hasBounds ? combinedBounds.size : Vector3.one * 0.1f;
+            cb = new CachedGoreBounds
+            {
+                size = bSize,
+                center = hasBounds ? combinedBounds.center : Vector3.zero,
+                maxDim = Mathf.Max(bSize.x, Mathf.Max(bSize.y, bSize.z)),
+                prefabRot = prefabRot,
+                prefabScale = prefabScale
+            };
+            s_NormalizedBoundsCache[prefab] = cb;
+        }
+
+        Vector3 size = cb.size;
+        Vector3 center = cb.center;
+        float maxDim = cb.maxDim;
         float scaleFactor = maxDim > 0.0001f ? (targetMaxDim / maxDim) : 1f;
 
         Quaternion alignRot = Quaternion.identity;
@@ -1217,7 +1286,7 @@ public class EnemyGoreSystem : MonoBehaviour
             alignLongAxisToY: true,
             castShadows: true);
 
-        GorePhysicsPiece.SetupSolidFittedPhysics(root, limbHolder, 2.4f, isStaticFloorHeap: false);
+        GorePhysicsPiece.SetupSolidFittedPhysics(root, limbHolder, 2.4f, isStaticFloorHeap: false, GetCachedPlayerColliders());
         Rigidbody rb = root.GetComponent<Rigidbody>();
 
         // Kopan uçta kanlı et & kemik kapağı
@@ -1277,7 +1346,7 @@ public class EnemyGoreSystem : MonoBehaviour
                 alignLongAxisToY: false,
                 castShadows: false);
 
-            GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, gibHolder, 0.35f, isStaticFloorHeap: false);
+            GorePhysicsPiece.SetupSolidFittedPhysics(gibRoot, gibHolder, 0.35f, isStaticFloorHeap: false, GetCachedPlayerColliders());
             Rigidbody rb = gibRoot.GetComponent<Rigidbody>();
 
             Vector3 dir = (bulletDir * 0.65f + Vector3.up * Random.Range(0.25f, 0.85f) + Random.insideUnitSphere * 0.65f).normalized;
@@ -1338,10 +1407,8 @@ public class EnemyGoreSystem : MonoBehaviour
         Collider propCol = prop.GetComponent<Collider>();
         if (propCol == null) return;
 
-        GameObject playerGo = Player1.Instance != null ? Player1.Instance.gameObject : GameObject.Find("Character");
-        if (playerGo == null) return;
-
-        Collider[] pCols = playerGo.GetComponentsInChildren<Collider>(true);
+        Collider[] pCols = GetCachedPlayerColliders();
+        if (pCols == null) return;
         for (int i = 0; i < pCols.Length; i++)
         {
             if (pCols[i] != null) Physics.IgnoreCollision(propCol, pCols[i], true);

@@ -263,17 +263,20 @@ public class GoreMeshLibrary : ScriptableObject
     {
         if (arr == null || arr.Length == 0) return null;
 
-        List<GameObject> valid = null;
+        int validCount = 0;
         for (int i = 0; i < arr.Length; i++)
         {
-            if (arr[i] != null)
-            {
-                if (valid == null) valid = new List<GameObject>(arr.Length);
-                valid.Add(arr[i]);
-            }
+            if (arr[i] != null) validCount++;
         }
+        if (validCount == 0) return null;
 
-        if (valid == null || valid.Count == 0) return null;
-        return valid[Random.Range(0, valid.Count)];
+        int pick = Random.Range(0, validCount);
+        for (int i = 0; i < arr.Length; i++)
+        {
+            if (arr[i] == null) continue;
+            if (pick == 0) return arr[i];
+            pick--;
+        }
+        return null;
     }
 }

@@ -123,6 +123,18 @@ public class Player1 : MonoBehaviour
     private float Next_Fire_Time_Right = 0f;
     private float Next_Fire_Time_Left = 0f;
     private float Next_Reload_Time = 0f;
+    private PistolSlide _cachedLeftPistolSlide;
+    private GameObject _cachedLeftPistolSlideOwner;
+    private Camera _cachedMainCam;
+    private readonly GameObject[] _cachedMuzzleOwners = new GameObject[6];
+    private readonly Transform[] _cachedMuzzlePoints = new Transform[6];
+
+    private int _prevLPistolCur = int.MinValue, _prevLPistolTot = int.MinValue;
+    private int _prevRPistolCur = int.MinValue, _prevRPistolTot = int.MinValue;
+    private int _prevLRifleCur = int.MinValue, _prevLRifleTot = int.MinValue;
+    private int _prevRRifleCur = int.MinValue, _prevRRifleTot = int.MinValue;
+    private int _prevLShotgunCur = int.MinValue, _prevLShotgunTot = int.MinValue;
+    private int _prevRShotgunCur = int.MinValue, _prevRShotgunTot = int.MinValue;
     private Coroutine shotgunReloadCoroutine = null;
     private bool isShotgunReloading = false;
     private bool _shotgunReloadInterruptRequested = false;
@@ -1244,8 +1256,12 @@ public class Player1 : MonoBehaviour
         {
             if (isLeftHand && Dual_Pistol != null)
             {
-                var leftSlide = Dual_Pistol.GetComponentInChildren<PistolSlide>(true);
-                if (leftSlide != null) leftSlide.Fire();
+                if (_cachedLeftPistolSlideOwner != Dual_Pistol || _cachedLeftPistolSlide == null)
+                {
+                    _cachedLeftPistolSlideOwner = Dual_Pistol;
+                    _cachedLeftPistolSlide = Dual_Pistol != null ? Dual_Pistol.GetComponentInChildren<PistolSlide>(true) : null;
+                }
+                if (_cachedLeftPistolSlide != null) _cachedLeftPistolSlide.Fire();
             }
             else
             {
@@ -1365,6 +1381,7 @@ public class Player1 : MonoBehaviour
 
     private Transform GetWeaponMuzzlePoint(int gunID, bool isLeftHand)
     {
+        int slotIdx = Mathf.Clamp(gunID - 1, 0, 2) + (isLeftHand ? 3 : 0);
         GameObject weaponObj = null;
         if (isLeftHand)
         {
@@ -1380,8 +1397,19 @@ public class Player1 : MonoBehaviour
         }
 
         if (weaponObj == null) return null;
-        Transform camTr = Camera.main != null ? Camera.main.transform : transform;
-        return WeaponMuzzlePoint.EnsureMuzzlePoint(weaponObj, camTr);
+        if (_cachedMuzzleOwners[slotIdx] == weaponObj && _cachedMuzzlePoints[slotIdx] != null)
+        {
+            return _cachedMuzzlePoints[slotIdx];
+        }
+        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+        {
+            _cachedMainCam = Camera.main;
+        }
+        Transform camTr = _cachedMainCam != null ? _cachedMainCam.transform : transform;
+        Transform muzzle = WeaponMuzzlePoint.EnsureMuzzlePoint(weaponObj, camTr);
+        _cachedMuzzleOwners[slotIdx] = weaponObj;
+        _cachedMuzzlePoints[slotIdx] = muzzle;
+        return muzzle;
     }
 
     void GetCrosshairSpreadRay(int gunID, bool isLeftHand, out Vector3 origin, out Vector3 direction, bool refreshCameraTransform = true)
@@ -1410,8 +1438,8 @@ public class Player1 : MonoBehaviour
         }
 
         GetAimRayAndAxes(gunID, isLeftHand, out origin, out Vector3 fwd, out Vector3 right, out Vector3 up);
-        Camera cam = Camera.main;
-        float fovDeg = cam != null ? cam.fieldOfView : 60f;
+        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled) _cachedMainCam = Camera.main;
+        float fovDeg = _cachedMainCam != null ? _cachedMainCam.fieldOfView : 60f;
         float pxToTan = (2f * Mathf.Tan(fovDeg * 0.5f * Mathf.Deg2Rad)) / Mathf.Max(1f, Screen.height);
         Vector3 dir = fwd + right * (offsetPx.x * pxToTan) + up * (offsetPx.y * pxToTan);
         direction = dir.sqrMagnitude > 0.0001f ? dir.normalized : fwd;
@@ -1523,7 +1551,9 @@ public class Player1 : MonoBehaviour
             };
 
             DamageResult result = damageable.TakeDamage(dmgInfo);
+#if UNITY_EDITOR
             Debug.DrawLine(origin, closestHit.point, gunType == 2 ? Color.red : Color.yellow, 0.1f);
+#endif
             AudioSystem?.PlayImpact(closestHit.point, closestHit.normal, closestHit.collider);
             return result;
         }
@@ -1561,7 +1591,9 @@ public class Player1 : MonoBehaviour
                     gunType);
             }
 
+#if UNITY_EDITOR
             Debug.DrawLine(origin, closestHit.point, gunType == 2 ? Color.red : Color.yellow, 0.1f);
+#endif
             AudioSystem?.PlayImpact(closestHit.point, closestHit.normal, closestHit.collider);
             return default;
         }
@@ -1580,8 +1612,10 @@ public class Player1 : MonoBehaviour
         Rigidbody hitRb = closestHit.collider.GetComponent<Rigidbody>();
         if (hitRb != null) hitRb.AddForceAtPosition(normDir * pushForce, closestHit.point);
 
+#if UNITY_EDITOR
         Color c = (gunType == 2) ? Color.red : Color.yellow;
         Debug.DrawLine(origin, closestHit.point, c, 0.1f);
+#endif
 
         AudioSystem?.PlayImpact(closestHit.point, closestHit.normal, closestHit.collider);
         WeaponVFXManager vfx = VFXManager != null ? VFXManager : WeaponVFXManager.Instance;
@@ -1607,10 +1641,20 @@ public class Player1 : MonoBehaviour
 
     private static bool IsEnemyOrPropNoBulletHoleCollider(Collider col)
     {
-        if (IsNonSurfaceVfxOrGoreCollider(col)) return true;
-        if (col.GetComponentInParent<GorePhysicsPiece>() != null) return true;
+        if (col == null || col.gameObject.layer == 2) return true;
         if (col.CompareTag("Enemy")) return true;
-        return col.GetComponentInParent<EnemyHealth>() != null
+        string n = col.name;
+        if (n.StartsWith("CS_Blood", System.StringComparison.Ordinal)
+            || n.StartsWith("Blood", System.StringComparison.Ordinal)
+            || n.StartsWith("_BodyBulletWound", System.StringComparison.Ordinal)
+            || n.StartsWith("_Gore", System.StringComparison.Ordinal)
+            || n.StartsWith("_Severed", System.StringComparison.Ordinal)
+            || n.StartsWith("_PoppedHelmet", System.StringComparison.Ordinal))
+        {
+            return true;
+        }
+        return col.GetComponentInParent<GorePhysicsPiece>() != null
+            || col.GetComponentInParent<EnemyHealth>() != null
             || col.GetComponentInParent<EnemyRagdollController>() != null
             || col.GetComponentInParent<EnemyAI>() != null
             || col.GetComponentInParent<EnemyGoreSystem>() != null
@@ -2554,18 +2598,6 @@ public class Player1 : MonoBehaviour
         if (Shotgun != null) Shotgun.SetActive(Right_Gun_ID == 2);
         if (Rifle != null) Rifle.SetActive(Right_Gun_ID == 3);
 
-        // Fazlalık ShotGun_F objesi varsa kesinlikle kapalı tut
-        if (searchRoot != null)
-        {
-            foreach (var t in searchRoot.GetComponentsInChildren<Transform>(true))
-            {
-                if (t.name == "ShotGun_F" || t.name == "Shotgun_F")
-                {
-                    t.gameObject.SetActive(false);
-                }
-            }
-        }
-
         if (Dual_Pistol != null) Dual_Pistol.SetActive(Dual_Weapon_Mode && Left_Gun_ID == 1);
         if (Dual_Shotgun != null) Dual_Shotgun.SetActive(Dual_Weapon_Mode && Left_Gun_ID == 2);
         if (Dual_Rifle != null) Dual_Rifle.SetActive(Dual_Weapon_Mode && Left_Gun_ID == 3);
@@ -2596,24 +2628,30 @@ public class Player1 : MonoBehaviour
 
     void UpdateAllAmmoUI()
     {
-        // Null check yaparak tüm UI'ı güncelle
-        if (Left_Pistol_Current) Left_Pistol_Current.text = Left_Current_Bullet_Pistol.ToString();
-        if (Left_Pistol_Total) Left_Pistol_Total.text = Total_Pistol_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Left_Pistol_Current, Left_Current_Bullet_Pistol, ref _prevLPistolCur);
+        UpdateAmmoTmpIfChanged(Left_Pistol_Total, Total_Pistol_Ammo, ref _prevLPistolTot);
 
-        if (Right_Pistol_Current) Right_Pistol_Current.text = Right_Current_Bullet_Pistol.ToString();
-        if (Right_Pistol_Total) Right_Pistol_Total.text = Total_Pistol_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Right_Pistol_Current, Right_Current_Bullet_Pistol, ref _prevRPistolCur);
+        UpdateAmmoTmpIfChanged(Right_Pistol_Total, Total_Pistol_Ammo, ref _prevRPistolTot);
 
-        if (Left_Rifle_Current) Left_Rifle_Current.text = Left_Current_Bullet_Rifle.ToString();
-        if (Left_Rifle_Total) Left_Rifle_Total.text = Total_Rifle_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Left_Rifle_Current, Left_Current_Bullet_Rifle, ref _prevLRifleCur);
+        UpdateAmmoTmpIfChanged(Left_Rifle_Total, Total_Rifle_Ammo, ref _prevLRifleTot);
 
-        if (Right_Rifle_Current) Right_Rifle_Current.text = Right_Current_Bullet_Rifle.ToString();
-        if (Right_Rifle_Total) Right_Rifle_Total.text = Total_Rifle_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Right_Rifle_Current, Right_Current_Bullet_Rifle, ref _prevRRifleCur);
+        UpdateAmmoTmpIfChanged(Right_Rifle_Total, Total_Rifle_Ammo, ref _prevRRifleTot);
 
-        if (Left_Shotgun_Current) Left_Shotgun_Current.text = Left_Current_Bullet_Shotgun.ToString();
-        if (Left_Shotgun_Total) Left_Shotgun_Total.text = Total_Shotgun_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Left_Shotgun_Current, Left_Current_Bullet_Shotgun, ref _prevLShotgunCur);
+        UpdateAmmoTmpIfChanged(Left_Shotgun_Total, Total_Shotgun_Ammo, ref _prevLShotgunTot);
 
-        if (Right_Shotgun_Current) Right_Shotgun_Current.text = Right_Current_Bullet_Shotgun.ToString();
-        if (Right_Shotgun_Total) Right_Shotgun_Total.text = Total_Shotgun_Ammo.ToString();
+        UpdateAmmoTmpIfChanged(Right_Shotgun_Current, Right_Current_Bullet_Shotgun, ref _prevRShotgunCur);
+        UpdateAmmoTmpIfChanged(Right_Shotgun_Total, Total_Shotgun_Ammo, ref _prevRShotgunTot);
+    }
+
+    private static void UpdateAmmoTmpIfChanged(TextMeshProUGUI tmp, int value, ref int prevValue)
+    {
+        if (tmp == null || prevValue == value) return;
+        prevValue = value;
+        tmp.SetText("{0}", value);
     }
 
     private void Image_Amount_Measurer(Image imageUI, float currentVal, float maxVal)

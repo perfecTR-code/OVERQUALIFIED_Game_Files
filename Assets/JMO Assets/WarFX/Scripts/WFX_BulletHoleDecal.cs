@@ -1,5 +1,5 @@
 using UnityEngine;
-using System.Collections;
+using System.Collections.Generic;
 
 /**
  *	Handles the bullet hole decals:
@@ -13,7 +13,14 @@ using System.Collections;
 [RequireComponent(typeof(MeshFilter))]
 public class WFX_BulletHoleDecal : MonoBehaviour
 {
-	static private Vector2[] quadUVs = new Vector2[]{new Vector2(0,0), new Vector2(0,1), new Vector2(1,0), new Vector2(1,1)};
+	static private readonly Vector2[] quadUVs = new Vector2[]{new Vector2(0,0), new Vector2(0,1), new Vector2(1,0), new Vector2(1,1)};
+	private static readonly Dictionary<long, Mesh> s_UvMeshCache = new Dictionary<long, Mesh>();
+
+	[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+	private static void ResetStaticCache()
+	{
+		s_UvMeshCache.Clear();
+	}
 	
 	public float lifetime = 10f;
 	public float fadeoutpercent = 80;
@@ -25,89 +32,143 @@ public class WFX_BulletHoleDecal : MonoBehaviour
 	private float fadeout;
 	private Color color;
 	private float orgAlpha;
-	private string _colorPropName;
-	private Material _cachedMat;
+	private int _colorPropId;
+	private Renderer _renderer;
+	private MeshFilter _meshFilter;
+	private Mesh _sourceMesh;
+	private MaterialPropertyBlock _mpb;
 
-	private static string ResolveColorProperty(Material mat)
+	private static int ResolveColorPropertyId(Material mat)
 	{
-		if (mat == null) return null;
-		if (mat.HasProperty("_TintColor")) return "_TintColor";
-		if (mat.HasProperty("_BaseColor")) return "_BaseColor";
-		if (mat.HasProperty("_Color")) return "_Color";
-		return null;
+		if (mat == null) return 0;
+		if (mat.HasProperty("_TintColor")) return Shader.PropertyToID("_TintColor");
+		if (mat.HasProperty("_BaseColor")) return Shader.PropertyToID("_BaseColor");
+		if (mat.HasProperty("_Color")) return Shader.PropertyToID("_Color");
+		return 0;
 	}
 
-	private Material GetDecalMaterial()
+	private void EnsureComponents()
 	{
-		if (_cachedMat == null)
+		if (_renderer == null) _renderer = GetComponent<Renderer>();
+		if (_meshFilter == null)
 		{
-			Renderer r = this.GetComponent<Renderer>();
-			if (r != null) _cachedMat = r.material;
+			_meshFilter = GetComponent<MeshFilter>();
+			if (_meshFilter != null && _sourceMesh == null)
+			{
+				_sourceMesh = _meshFilter.sharedMesh;
+			}
 		}
-		if (string.IsNullOrEmpty(_colorPropName) && _cachedMat != null)
+		if (_mpb == null) _mpb = new MaterialPropertyBlock();
+	}
+
+	public void RefreshSharedMaterial()
+	{
+		EnsureComponents();
+		if (_renderer == null) return;
+		Material shared = _renderer.sharedMaterial;
+		_colorPropId = ResolveColorPropertyId(shared);
+		color = (_colorPropId != 0 && shared != null) ? shared.GetColor(_colorPropId) : Color.white;
+		orgAlpha = color.a;
+		ApplyColorBlock();
+	}
+
+	private void ApplyColorBlock()
+	{
+		if (_renderer == null || _colorPropId == 0) return;
+		_mpb.SetColor(_colorPropId, color);
+		_renderer.SetPropertyBlock(_mpb);
+	}
+
+	private Mesh GetOrCreateUvMesh(int fx, int fy)
+	{
+		if (_sourceMesh == null) return null;
+		int framesX = Mathf.Max(1, Mathf.RoundToInt(frames.x));
+		int framesY = Mathf.Max(1, Mathf.RoundToInt(frames.y));
+		long key = ((long)_sourceMesh.GetInstanceID() << 32)
+			^ ((long)(fx & 0xFF) << 24)
+			^ ((long)(fy & 0xFF) << 16)
+			^ ((long)(framesX & 0xFF) << 8)
+			^ (long)(framesY & 0xFF);
+
+		if (s_UvMeshCache.TryGetValue(key, out Mesh cached) && cached != null)
 		{
-			_colorPropName = ResolveColorProperty(_cachedMat);
+			return cached;
 		}
-		return _cachedMat;
+
+		Mesh clone = Instantiate(_sourceMesh);
+		clone.name = _sourceMesh.name + "_UV_" + fx + "_" + fy;
+		clone.hideFlags = HideFlags.DontSave;
+
+		Vector2[] meshUvs = new Vector2[4];
+		float invX = 1.0f / framesX;
+		float invY = 1.0f / framesY;
+		for (int i = 0; i < 4; i++)
+		{
+			meshUvs[i].x = (quadUVs[i].x + fx) * invX;
+			meshUvs[i].y = (quadUVs[i].y + fy) * invY;
+		}
+		clone.uv = meshUvs;
+		s_UvMeshCache[key] = clone;
+		return clone;
 	}
 	
 	void Awake()
 	{
-		Material mat = GetDecalMaterial();
-		color = (!string.IsNullOrEmpty(_colorPropName) && mat != null)
-			? mat.GetColor(_colorPropName)
-			: Color.white;
-		orgAlpha = color.a;
+		RefreshSharedMaterial();
 	}
 	
 	void OnEnable()
 	{
-		//Random UVs
-		int random = Random.Range(0, (int)(frames.x*frames.y));
-		int fx = (int)(random%frames.x);
-		int fy = (int)(random/frames.y);
-		//Set new UVs
-		Vector2[] meshUvs = new Vector2[4];
-		for(int i = 0; i < 4; i++)
+		EnsureComponents();
+		if (_colorPropId == 0)
 		{
-			meshUvs[i].x = (quadUVs[i].x + fx) * (1.0f/frames.x);
-			meshUvs[i].y = (quadUVs[i].y + fy) * (1.0f/frames.y);
+			RefreshSharedMaterial();
 		}
-		this.GetComponent<MeshFilter>().mesh.uv = meshUvs;
+
+		//Random UVs via shared cached mesh (zero leak, zero per-hit mesh clone)
+		int framesX = Mathf.Max(1, Mathf.RoundToInt(frames.x));
+		int framesY = Mathf.Max(1, Mathf.RoundToInt(frames.y));
+		int totalFrames = Mathf.Max(1, framesX * framesY);
+		int random = Random.Range(0, totalFrames);
+		int fx = random % framesX;
+		int fy = random / framesY;
+
+		if (_meshFilter != null && _sourceMesh != null)
+		{
+			Mesh uvMesh = GetOrCreateUvMesh(fx, fy);
+			if (uvMesh != null)
+			{
+				_meshFilter.sharedMesh = uvMesh;
+			}
+		}
 		
 		//Random rotate
-		if(randomRotation)
-			this.transform.Rotate(0f,0f,Random.Range(0f,360f), Space.Self);
+		if (randomRotation)
+			transform.Rotate(0f, 0f, Random.Range(0f, 360f), Space.Self);
 		
-		//Start lifetime coroutine
+		//Start lifetime timer without coroutine allocation
 		life = lifetime;
-		fadeout = life * (fadeoutpercent/100f);
+		fadeout = life * (fadeoutpercent / 100f);
 		color.a = orgAlpha;
-		Material mat = GetDecalMaterial();
-		if (mat != null && !string.IsNullOrEmpty(_colorPropName))
-		{
-			mat.SetColor(_colorPropName, color);
-		}
-		StopAllCoroutines();
-		StartCoroutine("holeUpdate");
+		ApplyColorBlock();
+		enabled = life > 0f;
 	}
 	
-	IEnumerator holeUpdate()
+	void Update()
 	{
-		while(life > 0f)
+		life -= Time.deltaTime;
+		if (life <= 0f)
 		{
-			life -= Time.deltaTime;
-			if(life <= fadeout)
-			{
-				color.a = Mathf.Lerp(0f, orgAlpha, life/fadeout);
-				Material mat = GetDecalMaterial();
-				if (mat != null && !string.IsNullOrEmpty(_colorPropName))
-				{
-					mat.SetColor(_colorPropName, color);
-				}
-			}
-			
-			yield return null;
+			color.a = 0f;
+			ApplyColorBlock();
+			enabled = false;
+			return;
+		}
+
+		if (life <= fadeout && fadeout > 0.0001f)
+		{
+			color.a = Mathf.Lerp(0f, orgAlpha, life / fadeout);
+			ApplyColorBlock();
 		}
 	}
 }

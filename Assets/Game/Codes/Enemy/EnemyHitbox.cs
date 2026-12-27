@@ -53,7 +53,7 @@ public class EnemyHitbox : MonoBehaviour, IDamageable
         info.isHeadshot |= isHeadshot;
         info.hitZone = hitZone;
         info.hitBoneName = gameObject.name;
-        if (_boneRb == null) _boneRb = GetComponent<Rigidbody>();
+        if (overrideBoneBody == null && _boneRb == null) _boneRb = GetComponent<Rigidbody>();
         info.hitBoneBody = overrideBoneBody != null ? overrideBoneBody : _boneRb;
         return owner.TakeDamage(info);
     }

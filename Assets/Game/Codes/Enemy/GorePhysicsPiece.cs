@@ -81,7 +81,7 @@ public class GorePhysicsPiece : MonoBehaviour
             }
         }
 
-        Bounds localBounds = ComputeLocalBoundsOfRenderers(root.transform, visualHolder != null ? visualHolder.transform : root.transform);
+        Bounds localBounds = ComputeLocalBoundsOfRenderers(root.transform, visualHolder != null ? visualHolder.transform : root.transform, out Renderer[] cachedRenderers);
         BoxCollider bc = root.AddComponent<BoxCollider>();
         bc.center = localBounds.center;
         bc.size = new Vector3(
@@ -110,14 +110,13 @@ public class GorePhysicsPiece : MonoBehaviour
         }
 
         // Kucuk et/kemik parcalarinda dinamik golge dokmeyi kapatarak GPU yukunu azalt
-        if (mass < 1.5f || localBounds.size.magnitude < 0.45f)
+        if ((mass < 1.5f || localBounds.size.magnitude < 0.45f) && cachedRenderers != null)
         {
-            Renderer[] pieceRenderers = root.GetComponentsInChildren<Renderer>(true);
-            for (int i = 0; i < pieceRenderers.Length; i++)
+            for (int i = 0; i < cachedRenderers.Length; i++)
             {
-                if (pieceRenderers[i] != null)
+                if (cachedRenderers[i] != null)
                 {
-                    pieceRenderers[i].shadowCastingMode = ShadowCastingMode.Off;
+                    cachedRenderers[i].shadowCastingMode = ShadowCastingMode.Off;
                 }
             }
         }
@@ -217,9 +216,9 @@ public class GorePhysicsPiece : MonoBehaviour
         }
     }
 
-    private static Bounds ComputeLocalBoundsOfRenderers(Transform rootTransform, Transform searchTransform)
+    private static Bounds ComputeLocalBoundsOfRenderers(Transform rootTransform, Transform searchTransform, out Renderer[] renderers)
     {
-        Renderer[] renderers = searchTransform.GetComponentsInChildren<Renderer>(true);
+        renderers = searchTransform.GetComponentsInChildren<Renderer>(true);
         Bounds result = new Bounds(Vector3.zero, Vector3.one * 0.08f);
         bool hasAny = false;
 

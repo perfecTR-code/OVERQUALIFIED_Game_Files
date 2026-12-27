@@ -80,6 +80,22 @@ public class EnemyVisualBridge : MonoBehaviour
     private static readonly int StateAgonyCrawlFaceUp = Animator.StringToHash("AgonyCrawlFaceUp");
     private static readonly int StateAgonyCrawlFaceDown = Animator.StringToHash("AgonyCrawlFaceDown");
     private static readonly int StateDeathFront = Animator.StringToHash("DeathFront");
+    private static readonly int StateDeathBack = Animator.StringToHash("DeathBack");
+    private static readonly int StateDeathWalk = Animator.StringToHash("DeathWalk");
+    private static readonly int StateDeathGroin = Animator.StringToHash("DeathGroin");
+    private static readonly int StateShoulderFall = Animator.StringToHash("ShoulderFall");
+    private static readonly int StateLegTrip = Animator.StringToHash("LegTrip");
+    private static readonly int StateGroinHit = Animator.StringToHash("GroinHit");
+    private static readonly int StateRifleAim = Animator.StringToHash("RifleAim");
+    private static readonly int StateMeleePunch = Animator.StringToHash("MeleePunch");
+    private static readonly int StateHitStanding = Animator.StringToHash("HitStanding");
+    private static readonly int StateHitWalking = Animator.StringToHash("HitWalking");
+    private static readonly int StateHitRunning = Animator.StringToHash("HitRunning");
+    private static readonly int StateLocomotion2D = Animator.StringToHash("Locomotion2D");
+
+    private float _lastAppliedUpperLayerWeight = -1f;
+    private bool _hasAppliedSpecialState;
+    private bool _lastAppliedSpecialState;
 
     private static Material _sharedSparkMaterial;
     private static SwatAnimationLibrary _sharedAnimLibrary;
@@ -205,10 +221,7 @@ public class EnemyVisualBridge : MonoBehaviour
         if (!suppressUpper)
         {
             AnimatorStateInfo baseSt = targetAnimator.GetCurrentAnimatorStateInfo(0);
-            if (baseSt.IsName("ShoulderFall") || baseSt.IsName("LegTrip") || baseSt.IsName("GroinHit") ||
-                baseSt.IsName("GetUpFaceUp") || baseSt.IsName("GetUpFaceDown") ||
-                baseSt.IsName("AgonyCrawlFaceUp") || baseSt.IsName("AgonyCrawlFaceDown") ||
-                baseSt.IsName("DeathFront") || baseSt.IsName("DeathBack") || baseSt.IsName("DeathWalk") || baseSt.IsName("DeathGroin"))
+            if (IsBlockingBaseState(baseSt))
             {
                 suppressUpper = true;
             }
@@ -216,10 +229,16 @@ public class EnemyVisualBridge : MonoBehaviour
 
         float targetWeight = suppressUpper ? 0f : 1f;
         _upperLayerWeight = Mathf.MoveTowards(_upperLayerWeight, targetWeight, Time.deltaTime * upperLayerFadeSpeed);
-        targetAnimator.SetLayerWeight(1, _upperLayerWeight);
-
-        if (_animatorParamHashes.Contains(HashInSpecialState))
+        if (Mathf.Abs(_upperLayerWeight - _lastAppliedUpperLayerWeight) > 0.0005f)
         {
+            _lastAppliedUpperLayerWeight = _upperLayerWeight;
+            targetAnimator.SetLayerWeight(1, _upperLayerWeight);
+        }
+
+        if (_animatorParamHashes.Contains(HashInSpecialState) && (!_hasAppliedSpecialState || _lastAppliedSpecialState != _fullBodyOverride))
+        {
+            _hasAppliedSpecialState = true;
+            _lastAppliedSpecialState = _fullBodyOverride;
             targetAnimator.SetBool(HashInSpecialState, _fullBodyOverride);
         }
     }
@@ -293,12 +312,12 @@ public class EnemyVisualBridge : MonoBehaviour
                 {
                     float t = Mathf.Clamp01(targetAnimator.GetAnimatorTransitionInfo(1).normalizedTime);
                     AnimatorStateInfo nextSt = targetAnimator.GetNextAnimatorStateInfo(1);
-                    if (curSt.IsName("RifleAim")) wAim += 1f - t;
-                    if (nextSt.IsName("RifleAim")) wAim += t;
+                    if (curSt.shortNameHash == StateRifleAim) wAim += 1f - t;
+                    if (nextSt.shortNameHash == StateRifleAim) wAim += t;
                 }
                 else
                 {
-                    if (curSt.IsName("RifleAim")) wAim = 1f;
+                    if (curSt.shortNameHash == StateRifleAim) wAim = 1f;
                 }
 
                 float yaw = aimSpineYawOffset * wAim * layerWeight;
@@ -393,9 +412,13 @@ public class EnemyVisualBridge : MonoBehaviour
     {
         if (targetAnimator == null || overrideCtrl == null)
             return;
+        if (targetAnimator.runtimeAnimatorController == overrideCtrl)
+            return;
 
         bool wasEnabled = targetAnimator.enabled;
         targetAnimator.runtimeAnimatorController = overrideCtrl;
+        _lastAppliedUpperLayerWeight = -1f;
+        _hasAppliedSpecialState = false;
         CacheAnimatorParameters();
 
         if (wasEnabled && targetAnimator.isActiveAndEnabled)
@@ -603,7 +626,9 @@ public class EnemyVisualBridge : MonoBehaviour
             }
             targetAnimator.Play(nativeStateHash, 0, 0f);
             targetAnimator.Update(0f);
+#if UNITY_EDITOR
             Debug.Log($"[AgonyCrawl] {gameObject.name} started (NativeState, faceUp={faceUp})");
+#endif
             return true;
         }
 
@@ -678,7 +703,9 @@ public class EnemyVisualBridge : MonoBehaviour
         _usingDeathSlotCrawlOverride = true;
         targetAnimator.Play(StateDeathFront, 0, 0f);
         targetAnimator.Update(0f);
+#if UNITY_EDITOR
         Debug.Log($"[AgonyCrawl] {gameObject.name} started (DeathFrontOverride, faceUp={faceUp}, clip={crawlClip.name})");
+#endif
         return true;
     }
 
@@ -769,7 +796,7 @@ public class EnemyVisualBridge : MonoBehaviour
             return false;
 
         AnimatorStateInfo baseSt = targetAnimator.GetCurrentAnimatorStateInfo(0);
-        if (baseSt.IsName("GetUpFaceUp") || baseSt.IsName("GetUpFaceDown"))
+        if (baseSt.shortNameHash == StateGetUpFaceUp || baseSt.shortNameHash == StateGetUpFaceDown)
         {
             normalizedTime = baseSt.normalizedTime;
             return true;
@@ -778,7 +805,7 @@ public class EnemyVisualBridge : MonoBehaviour
         if (targetAnimator.IsInTransition(0))
         {
             AnimatorStateInfo nextSt = targetAnimator.GetNextAnimatorStateInfo(0);
-            if (nextSt.IsName("GetUpFaceUp") || nextSt.IsName("GetUpFaceDown"))
+            if (nextSt.shortNameHash == StateGetUpFaceUp || nextSt.shortNameHash == StateGetUpFaceDown)
             {
                 normalizedTime = nextSt.normalizedTime;
                 return true;
@@ -794,7 +821,8 @@ public class EnemyVisualBridge : MonoBehaviour
             return false;
 
         AnimatorStateInfo baseSt = targetAnimator.GetCurrentAnimatorStateInfo(0);
-        if (baseSt.IsName("ShoulderFall") || baseSt.IsName("LegTrip") || baseSt.IsName("GroinHit"))
+        int bh = baseSt.shortNameHash;
+        if (bh == StateShoulderFall || bh == StateLegTrip || bh == StateGroinHit)
         {
             normalizedTime = baseSt.normalizedTime;
             return true;
@@ -803,7 +831,8 @@ public class EnemyVisualBridge : MonoBehaviour
         if (targetAnimator.IsInTransition(0))
         {
             AnimatorStateInfo nextSt = targetAnimator.GetNextAnimatorStateInfo(0);
-            if (nextSt.IsName("ShoulderFall") || nextSt.IsName("LegTrip") || nextSt.IsName("GroinHit"))
+            int nh = nextSt.shortNameHash;
+            if (nh == StateShoulderFall || nh == StateLegTrip || nh == StateGroinHit)
             {
                 normalizedTime = nextSt.normalizedTime;
                 return true;
@@ -818,8 +847,8 @@ public class EnemyVisualBridge : MonoBehaviour
             return false;
         if (targetAnimator.layerCount <= 1) return false;
 
-        AnimatorStateInfo upperSt = targetAnimator.GetCurrentAnimatorStateInfo(1);
-        return upperSt.IsName("HitStanding") || upperSt.IsName("HitWalking") || upperSt.IsName("HitRunning");
+        int uh = targetAnimator.GetCurrentAnimatorStateInfo(1).shortNameHash;
+        return uh == StateHitStanding || uh == StateHitWalking || uh == StateHitRunning;
     }
 
     public string GetActiveAnimDebugLabel()
@@ -828,29 +857,29 @@ public class EnemyVisualBridge : MonoBehaviour
         if (!targetAnimator.enabled) return "Ragdoll (Animator Kapalı)";
         if (targetAnimator.runtimeAnimatorController == null) return "Controller Yok";
 
-        AnimatorStateInfo baseSt = targetAnimator.GetCurrentAnimatorStateInfo(0);
-        string baseName = baseSt.IsName("Locomotion2D") ? "Locomotion2D"
-            : baseSt.IsName("GetUpFaceUp") ? "GetUpFaceUp"
-            : baseSt.IsName("GetUpFaceDown") ? "GetUpFaceDown"
-            : baseSt.IsName("AgonyCrawlFaceUp") ? "AgonyCrawlFaceUp"
-            : baseSt.IsName("AgonyCrawlFaceDown") ? "AgonyCrawlFaceDown"
-            : baseSt.IsName("ShoulderFall") ? "ShoulderFall"
-            : baseSt.IsName("LegTrip") ? "LegTrip"
-            : baseSt.IsName("GroinHit") ? "GroinHit"
-            : baseSt.IsName("DeathFront") ? "DeathFront"
-            : baseSt.IsName("DeathBack") ? "DeathBack"
-            : baseSt.IsName("DeathWalk") ? "DeathWalk"
-            : baseSt.IsName("DeathGroin") ? "DeathGroin"
+        int bh = targetAnimator.GetCurrentAnimatorStateInfo(0).shortNameHash;
+        string baseName = bh == StateLocomotion2D ? "Locomotion2D"
+            : bh == StateGetUpFaceUp ? "GetUpFaceUp"
+            : bh == StateGetUpFaceDown ? "GetUpFaceDown"
+            : bh == StateAgonyCrawlFaceUp ? "AgonyCrawlFaceUp"
+            : bh == StateAgonyCrawlFaceDown ? "AgonyCrawlFaceDown"
+            : bh == StateShoulderFall ? "ShoulderFall"
+            : bh == StateLegTrip ? "LegTrip"
+            : bh == StateGroinHit ? "GroinHit"
+            : bh == StateDeathFront ? "DeathFront"
+            : bh == StateDeathBack ? "DeathBack"
+            : bh == StateDeathWalk ? "DeathWalk"
+            : bh == StateDeathGroin ? "DeathGroin"
             : "OtherBase";
 
         if (targetAnimator.layerCount > 1)
         {
-            AnimatorStateInfo upSt = targetAnimator.GetCurrentAnimatorStateInfo(1);
-            string upName = upSt.IsName("MeleePunch") ? "MeleePunch"
-                : upSt.IsName("HitStanding") ? "HitStand"
-                : upSt.IsName("HitWalking") ? "HitWalk"
-                : upSt.IsName("HitRunning") ? "HitRun"
-                : upSt.IsName("RifleAim") ? "RifleAim"
+            int uh = targetAnimator.GetCurrentAnimatorStateInfo(1).shortNameHash;
+            string upName = uh == StateMeleePunch ? "MeleePunch"
+                : uh == StateHitStanding ? "HitStand"
+                : uh == StateHitWalking ? "HitWalk"
+                : uh == StateHitRunning ? "HitRun"
+                : uh == StateRifleAim ? "RifleAim"
                 : "";
             if (!string.IsNullOrEmpty(upName) && targetAnimator.GetLayerWeight(1) > 0.1f)
                 return $"{baseName} + {upName}";
@@ -860,10 +889,11 @@ public class EnemyVisualBridge : MonoBehaviour
 
     private static bool IsBlockingBaseState(AnimatorStateInfo st)
     {
-        return st.IsName("ShoulderFall") || st.IsName("LegTrip") || st.IsName("GroinHit") ||
-               st.IsName("GetUpFaceUp") || st.IsName("GetUpFaceDown") ||
-               st.IsName("AgonyCrawlFaceUp") || st.IsName("AgonyCrawlFaceDown") ||
-               st.IsName("DeathFront") || st.IsName("DeathBack") || st.IsName("DeathWalk") || st.IsName("DeathGroin");
+        int h = st.shortNameHash;
+        return h == StateShoulderFall || h == StateLegTrip || h == StateGroinHit ||
+               h == StateGetUpFaceUp || h == StateGetUpFaceDown ||
+               h == StateAgonyCrawlFaceUp || h == StateAgonyCrawlFaceDown ||
+               h == StateDeathFront || h == StateDeathBack || h == StateDeathWalk || h == StateDeathGroin;
     }
 
     public bool IsPoseStudioOverride => _poseStudioOverride;

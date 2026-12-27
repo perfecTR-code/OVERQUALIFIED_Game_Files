@@ -139,11 +139,13 @@ public class PauseMenuUI : MonoBehaviour
     private Material _backdropPsychedelicMat;
     private bool _psychedelicMatAttempted = false;
 
-    // Blur capture state (differential: chromatic blur on right, deep frosted blur on left)
+    // Blur capture state
     private Texture2D _lightBlurBackdropTex;
-    private Texture2D _heavyBlurSidebarTex;
     private bool _capturingBackdrop = false;
     private Coroutine _blurCoroutine;
+    private OnGuiRelay _guiRelay;
+    private readonly GUIContent _measureContent = new GUIContent();
+    private string _frozenSubTopStr = "CAM-04  ·  SECTOR B-09  ·  00:00:00:00";
 
     private Vector2 _settingsScroll = Vector2.zero;
     private Vector2 _controlsScroll = Vector2.zero;
@@ -258,6 +260,7 @@ public class PauseMenuUI : MonoBehaviour
         LoadPersistentSettings();
         CacheSceneReferences();
         ApplyPersistentSettings();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     private void OnEnable()
@@ -693,6 +696,8 @@ public class PauseMenuUI : MonoBehaviour
         int ss = totalSec % 60;
         int ff = Mathf.FloorToInt((tNow - Mathf.Floor(tNow)) * 30f) % 30;
         _frozenTimecodeStr = $"{hh:00}:{mm:00}:{ss:00}:{ff:00}";
+        _frozenSubTopStr = $"CAM-04  ·  SECTOR B-09  ·  {_frozenTimecodeStr}";
+        CacheSceneReferences();
 
         PlayClickSound(isBack: false);
 
@@ -730,6 +735,7 @@ public class PauseMenuUI : MonoBehaviour
 
         _isPaused = false;
         _isClosing = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         _currentView = PauseView.Main;
         _pauseElapsedUnscaled = 0f;
         _backdropRevealT = 0f;
@@ -768,6 +774,7 @@ public class PauseMenuUI : MonoBehaviour
         RestoreHiddenHudCanvases();
         _isPaused = false;
         _isClosing = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         _currentView = PauseView.Main;
         _pauseElapsedUnscaled = 0f;
         _backdropRevealT = 0f;
@@ -793,6 +800,7 @@ public class PauseMenuUI : MonoBehaviour
         RestoreHiddenHudCanvases();
 
         _isPaused = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         _currentView = PauseView.Main;
         _pauseElapsedUnscaled = 0f;
         _backdropRevealT = 0f;
@@ -841,6 +849,7 @@ public class PauseMenuUI : MonoBehaviour
         DestroyBlurredBackdrop();
         RestoreHiddenHudCanvases();
         _isPaused = false;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         AudioListener.pause = false;
         Time.timeScale = 1f;
         Time.fixedDeltaTime = 0.02f;
@@ -913,11 +922,6 @@ public class PauseMenuUI : MonoBehaviour
             Destroy(_lightBlurBackdropTex);
             _lightBlurBackdropTex = null;
         }
-        if (_heavyBlurSidebarTex != null)
-        {
-            Destroy(_heavyBlurSidebarTex);
-            _heavyBlurSidebarTex = null;
-        }
     }
 
     private static float GetSidebarWidth()
@@ -928,6 +932,7 @@ public class PauseMenuUI : MonoBehaviour
     private IEnumerator CaptureAndBlurBackdropRoutine()
     {
         _capturingBackdrop = true;
+        if (_guiRelay != null) _guiRelay.SetActive(false);
         yield return new WaitForEndOfFrame();
 
         if (!_isPaused)
@@ -944,11 +949,7 @@ public class PauseMenuUI : MonoBehaviour
             rawScreen = ScreenCapture.CaptureScreenshotAsTexture();
             if (rawScreen != null)
             {
-                Color32[] rawPixels = rawScreen.GetPixels32();
-                int rw = rawScreen.width;
-                int rh = rawScreen.height;
-
-                // 1. Razor-sharp full-res backdrop for GPU red-black psychedelic shader (unblurred CPU fallback if shader not imported yet)
+                // 1. Check GPU shader BEFORE calling GetPixels32() — avoids 8-33 MB CPU readback stall & unused blur!
                 EnsurePsychedelicMaterial();
                 if (_backdropPsychedelicMat != null)
                 {
@@ -960,6 +961,9 @@ public class PauseMenuUI : MonoBehaviour
                 }
                 else
                 {
+                    Color32[] rawPixels = rawScreen.GetPixels32();
+                    int rw = rawScreen.width;
+                    int rh = rawScreen.height;
                     const int lw = 480;
                     const int lh = 270;
                     Color32[] lightPixels = DownsamplePixels(rawPixels, rw, rh, lw, lh);
@@ -970,57 +974,9 @@ public class PauseMenuUI : MonoBehaviour
                     lightTex.filterMode = FilterMode.Bilinear;
                     lightTex.wrapMode = TextureWrapMode.Clamp;
                     lightTex.SetPixels32(lightPixels);
-                    lightTex.Apply(false, false);
+                    lightTex.Apply(false, true);
                     _lightBlurBackdropTex = lightTex;
                 }
-
-                // 2. Heavy frosted blur strictly behind the left platform (sharp vertical cutoff)
-                const int hw = 160;
-                const int hh = 90;
-                Color32[] heavyPixels = DownsamplePixels(rawPixels, rw, rh, hw, hh);
-                Color32[] heavyScratch = new Color32[heavyPixels.Length];
-                ApplyFastBoxBlur(heavyPixels, heavyScratch, hw, hh, radius: 6, passes: 4);
-
-                float sidebarNorm = Mathf.Clamp(GetSidebarWidth() / Mathf.Max(1f, Screen.width), 0.20f, 0.45f);
-                const float aaWidth = 0.006f;
-                for (int y = 0; y < hh; y++)
-                {
-                    int row = y * hw;
-                    for (int x = 0; x < hw; x++)
-                    {
-                        float xNorm = x / (float)(hw - 1);
-                        byte a;
-                        if (xNorm <= sidebarNorm)
-                        {
-                            a = 255;
-                        }
-                        else if (xNorm >= sidebarNorm + aaWidth)
-                        {
-                            a = 0;
-                        }
-                        else
-                        {
-                            float u = (xNorm - sidebarNorm) / aaWidth;
-                            a = (byte)Mathf.RoundToInt(255f * (1f - u));
-                        }
-
-                        Color32 c = heavyPixels[row + x];
-                        float hLum = c.r * 0.299f + c.g * 0.587f + c.b * 0.114f;
-                        c.r = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.24f), 0, 255);
-                        c.g = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.22f), 0, 255);
-                        c.b = (byte)Mathf.Clamp(Mathf.RoundToInt(hLum * 0.24f), 0, 255);
-                        c.a = a;
-                        heavyPixels[row + x] = c;
-                    }
-                }
-
-                Texture2D heavyTex = new Texture2D(hw, hh, TextureFormat.RGBA32, false, false);
-                heavyTex.hideFlags = HideFlags.HideAndDontSave;
-                heavyTex.filterMode = FilterMode.Bilinear;
-                heavyTex.wrapMode = TextureWrapMode.Clamp;
-                heavyTex.SetPixels32(heavyPixels);
-                heavyTex.Apply(false, false);
-                _heavyBlurSidebarTex = heavyTex;
             }
         }
         catch
@@ -1036,6 +992,7 @@ public class PauseMenuUI : MonoBehaviour
             _sidebarSlideT = 0f;
             _dominoElapsed = 0f;
             _blurCoroutine = null;
+            if (_guiRelay != null) _guiRelay.SetActive(_isPaused);
         }
     }
 
@@ -1396,13 +1353,12 @@ public class PauseMenuUI : MonoBehaviour
     // GTA 6 / VICE-NOIR LEFT-ANCHORED BOTTOM-UP ONGUI
     // =========================================================================
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_isPaused || _capturingBackdrop) return;
         if (Player1.Instance != null && Player1.Instance.IsDead) return;
 
         GUI.depth = -100;
-        CacheSceneReferences();
         EnsureGuiResources();
 
         Color prevColor = GUI.color;
@@ -1549,7 +1505,7 @@ public class PauseMenuUI : MonoBehaviour
         float topTextX = xR - textW - 12f;
         float topTextY = yT + 8f;
         string headerStr = "REC  //  FEED SUSPENDED";
-        string subTopStr = $"CAM-04  ·  SECTOR B-09  ·  {_frozenTimecodeStr}";
+        string subTopStr = _frozenSubTopStr;
 
         // Drop shadows for crisp readability on bright walls
         GUI.color = new Color(0f, 0f, 0f, 0.72f * alpha);
@@ -1642,7 +1598,8 @@ public class PauseMenuUI : MonoBehaviour
 
                     if (i != 2)
                     {
-                        float textW = _navLabelStyle.CalcSize(new GUIContent(navText)).x;
+                        _measureContent.text = navText;
+                        float textW = _navLabelStyle.CalcSize(_measureContent).x;
                         float animStartX = slideX + textW + 14f;
                         float animW = Mathf.Max(0f, drawRect.width - animStartX - 6f);
                         if (animW >= 90f)
@@ -2484,7 +2441,10 @@ public class PauseMenuUI : MonoBehaviour
         {
             _whiteTex = MakeSolidTex(Color.white);
             _fallbackBackdropTex = MakeSolidTex(new Color(0.06f, 0.008f, 0.01f, 0.92f));
-            _bloodGlowVignetteTex = MakeBloodGlowVignetteTex(128);
+            if (_backdropPsychedelicMat == null)
+            {
+                _bloodGlowVignetteTex = MakeBloodGlowVignetteTex(128);
+            }
             _leftPlatformFillTex = MakeSolidTex(Color.black);
             _platformBorderTex = MakeSolidTex(new Color(0.85f, 0.14f, 0.16f, 0.22f));
             _glassCardTex = MakeSolidTex(new Color(0.04f, 0.04f, 0.048f, 0.88f));

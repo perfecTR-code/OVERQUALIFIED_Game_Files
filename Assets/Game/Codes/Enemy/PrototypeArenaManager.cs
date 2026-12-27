@@ -49,10 +49,19 @@ public class PrototypeArenaManager : MonoBehaviour
     private float _nextWaveCountdown = 0f;
 
     private readonly List<EnemyHealth> _waveEnemies = new List<EnemyHealth>(16);
+    private Coroutine _waveSpawnCoroutine;
     private string _zoneBanner = "";
     private float _zoneBannerTimer = 0f;
     private GUIStyle _hudBoxStyle;
     private GUIStyle _bannerStyle;
+    private OnGuiRelay _guiRelay;
+    private int _lastHudWave = -1;
+    private int _lastHudKills = -1;
+    private int _lastHudRemaining = -1;
+    private int _lastHudSecs = -1;
+    private int _lastHudCountdownTenths = -1;
+    private bool _lastHudWaiting;
+    private string _cachedCombatHud = "";
 
     private void Awake()
     {
@@ -63,6 +72,8 @@ public class PrototypeArenaManager : MonoBehaviour
         }
         Instance = this;
         LoadDefaultPrefabsIfMissing();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
+        _guiRelay.SetActive(true);
     }
 
     private void OnDestroy()
@@ -174,6 +185,16 @@ public class PrototypeArenaManager : MonoBehaviour
         _currentWave++;
         int count = Mathf.Clamp(2 + _currentWave, 3, 7);
 
+        if (_waveSpawnCoroutine != null)
+        {
+            StopCoroutine(_waveSpawnCoroutine);
+        }
+        _waveSpawnCoroutine = StartCoroutine(SpawnWaveSpreadRoutine(count));
+        ShowZoneBanner($"DALGA {_currentWave} BAŞLADI ({count} BOT)", 2.0f);
+    }
+
+    private System.Collections.IEnumerator SpawnWaveSpreadRoutine(int count)
+    {
         EnemyArchetype[] pool =
         {
             EnemyArchetype.Rusher,
@@ -187,6 +208,12 @@ public class PrototypeArenaManager : MonoBehaviour
 
         for (int i = 0; i < count; i++)
         {
+            if (_currentZone != ArenaZone.CombatArena)
+            {
+                _waveSpawnCoroutine = null;
+                yield break;
+            }
+
             EnemyArchetype arch = pool[i % pool.Length];
             Transform sp = GetSpawnPointForIndex(i);
             Vector3 pos = sp != null ? sp.position : (combatPlayerSpawn != null ? combatPlayerSpawn.position + Vector3.forward * 14f : Vector3.forward * 10f);
@@ -199,9 +226,9 @@ public class PrototypeArenaManager : MonoBehaviour
             }
 
             SpawnWaveEnemy(arch, pos);
+            if (i < count - 1) yield return null;
         }
-
-        ShowZoneBanner($"DALGA {_currentWave} BAŞLADI ({count} BOT)", 2.0f);
+        _waveSpawnCoroutine = null;
     }
 
     private Transform GetSpawnPointForIndex(int index)
@@ -263,6 +290,11 @@ public class PrototypeArenaManager : MonoBehaviour
 
     private void ClearWaveEnemiesOnly()
     {
+        if (_waveSpawnCoroutine != null)
+        {
+            StopCoroutine(_waveSpawnCoroutine);
+            _waveSpawnCoroutine = null;
+        }
         for (int i = 0; i < _waveEnemies.Count; i++)
         {
             if (_waveEnemies[i] != null)
@@ -334,7 +366,7 @@ public class PrototypeArenaManager : MonoBehaviour
         _zoneBannerTimer = duration;
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (Event.current.type != EventType.Repaint) return;
         if (Player1.Instance != null && Player1.Instance.IsDead) return;
@@ -381,18 +413,34 @@ public class PrototypeArenaManager : MonoBehaviour
 
         if (_currentZone == ArenaZone.CombatArena)
         {
-            int mins = Mathf.FloorToInt(_combatTimer / 60f);
-            int secs = Mathf.FloorToInt(_combatTimer % 60f);
-            string waveState = _waitingNextWave
-                ? $"<color=#FFD966>SONRAKİ DALGA: {_nextWaveCountdown:F1}s</color>"
-                : $"KALAN: <color=#FF7777>{_waveEnemies.Count}</color>";
-            string hud = $"⚔️ <b>ÇATIŞMA ARENASI</b>   |   DALGA: <color=#66E0FF>{_currentWave}</color>   |   {waveState}   |   LEŞ: <color=#77FF99>{_totalKills}</color>   |   {mins:00}:{secs:00}";
-            GUI.Label(topRect, hud, _hudBoxStyle);
+            int totalSecs = Mathf.FloorToInt(_combatTimer);
+            int remaining = _waveEnemies.Count;
+            int countdownTenths = Mathf.Max(0, Mathf.RoundToInt(_nextWaveCountdown * 10f));
+            if (totalSecs != _lastHudSecs
+                || _currentWave != _lastHudWave
+                || _totalKills != _lastHudKills
+                || remaining != _lastHudRemaining
+                || _waitingNextWave != _lastHudWaiting
+                || (_waitingNextWave && countdownTenths != _lastHudCountdownTenths))
+            {
+                _lastHudSecs = totalSecs;
+                _lastHudWave = _currentWave;
+                _lastHudKills = _totalKills;
+                _lastHudRemaining = remaining;
+                _lastHudWaiting = _waitingNextWave;
+                _lastHudCountdownTenths = countdownTenths;
+                int mins = totalSecs / 60;
+                int secs = totalSecs % 60;
+                string waveState = _waitingNextWave
+                    ? $"<color=#FFD966>SONRAKİ DALGA: {(countdownTenths * 0.1f):F1}s</color>"
+                    : $"KALAN: <color=#FF7777>{remaining}</color>";
+                _cachedCombatHud = $"⚔️ <b>ÇATIŞMA ARENASI</b>   |   DALGA: <color=#66E0FF>{_currentWave}</color>   |   {waveState}   |   LEŞ: <color=#77FF99>{_totalKills}</color>   |   {mins:00}:{secs:00}";
+            }
+            GUI.Label(topRect, _cachedCombatHud, _hudBoxStyle);
         }
         else
         {
-            string hud = "🏃 <b>PARKUR & TEST SALONU</b>   |   Sabit Test Botu: <b>[F4]</b> (Silah & Poz)   |   Dönmek için <b>Kırmızı Düğmeye Sık</b>";
-            GUI.Label(topRect, hud, _hudBoxStyle);
+            GUI.Label(topRect, "🏃 <b>PARKUR & TEST SALONU</b>   |   Sabit Test Botu: <b>[F4]</b> (Silah & Poz)   |   Dönmek için <b>Kırmızı Düğmeye Sık</b>", _hudBoxStyle);
         }
 
         if (_zoneBannerTimer > 0f && !string.IsNullOrEmpty(_zoneBanner))

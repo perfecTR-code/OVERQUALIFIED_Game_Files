@@ -183,7 +183,7 @@ public class CameraHeadBobProfile
 
     [Header("=== YÜRÜYÜŞ (WALK) ===")]
     [Tooltip("Yürüyüş adım hızı (frekans)")]
-    [Range(3f, 20f)]
+    [Range(3f, 30f)]
     public float walkFrequency = 9.6f;
 
     [Tooltip("Yürürken yatay salınım genliği (Metre)")]
@@ -199,12 +199,16 @@ public class CameraHeadBobProfile
     public float walkRoll = 0.90f;
 
     [Tooltip("Yürürken yukarı/aşağı kafa sallama açısı (Pitch - Derece)")]
-    [Range(0f, 4f)]
+    [Range(0f, 6f)]
     public float walkPitch = 0.48f;
+
+    [Tooltip("Yürürken omuz hareketine bağlı hafif yatay sapma (Yaw - Derece)")]
+    [Range(0f, 4f)]
+    public float walkYaw = 0.25f;
 
     [Header("=== KOŞU (SPRINT) ===")]
     [Tooltip("Koşu adım hızı (frekans)")]
-    [Range(5f, 26f)]
+    [Range(4f, 36f)]
     public float sprintFrequency = 14.2f;
 
     [Tooltip("Koşarken yatay salınım genliği (Metre)")]
@@ -220,7 +224,7 @@ public class CameraHeadBobProfile
     public float sprintRoll = 2.20f;
 
     [Tooltip("Koşarken yukarı/aşağı kafa sallama açısı (Pitch - Derece)")]
-    [Range(0f, 6f)]
+    [Range(0f, 8f)]
     public float sprintPitch = 1.20f;
 
     [Tooltip("Koşarken omuz hareketine bağlı hafif yatay sapma (Yaw - Derece)")]
@@ -303,6 +307,29 @@ public class CameraHeadBobProfile
             sprintRoll = 2.20f,
             sprintPitch = 1.20f,
             sprintYaw = 0.55f
+        };
+    }
+
+    public static CameraHeadBobProfile CreateIdealGlobal()
+    {
+        return new CameraHeadBobProfile
+        {
+            weaponName = "Genel (Tum Silahlar)",
+            overallMultiplier = 1.0f,
+            bobDamping = 14f,
+            strafeRoll = 0f,
+            walkFrequency = 11.5f,
+            walkPosX = 0.022f,
+            walkPosY = 0.034f,
+            walkRoll = 0.90f,
+            walkPitch = 0.65f,
+            walkYaw = 0.25f,
+            sprintFrequency = 16.5f,
+            sprintPosX = 0.044f,
+            sprintPosY = 0.062f,
+            sprintRoll = 1.95f,
+            sprintPitch = 1.35f,
+            sprintYaw = 0.65f
         };
     }
 
@@ -498,9 +525,15 @@ public class CameraShake : MonoBehaviour
     [Tooltip("Maksimum konumsal sapma limiti (Metre: X, Y, Z)")]
     public Vector3 maxPositionalOffset = new Vector3(0.035f, 0.035f, 0.06f);
 
-    [Header("=== KAFA SALLANTISI (SİLAH BAZLI HEAD BOBBING) ===")]
+    [Header("=== KAFA SALLANTISI (HEAD BOBBING) ===")]
     [Tooltip("Yürürken ve koşarken kafa sallantısını aktif et")]
     public bool enableHeadBob = true;
+
+    [Tooltip("Tüm silahlar için tek ortak (global) state-by-state kamera bob profili kullan")]
+    public bool useGlobalLocomotionBob = true;
+
+    [Tooltip("Tüm silahlar için ortak yürüyüş/koşu kamera sallantı profili")]
+    public CameraHeadBobProfile globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
 
     [Tooltip("Tabanca (Pistol) taşırken kamera yürüyüş/koşu sallantısı")]
     public CameraHeadBobProfile tabancaBobProfili = CameraHeadBobProfile.CreateIdealPistol();
@@ -537,10 +570,25 @@ public class CameraShake : MonoBehaviour
 
     [Tooltip("Yürürken ve koşarken adım yükselme/düşme sıklığı çarpanı (yüksek = daha sık adım)")]
     [Range(0.5f, 3.0f)]
-    public float wolfensteinStepCadenceMultiplier = 1.75f;
+    public float wolfensteinStepCadenceMultiplier = 1.0f;
 
     public event System.Action<bool, float> OnStrideFootstep;
     public bool IsStrideStepDriverActive { get; private set; }
+    public float CurrentStepPhase => bobTimer;
+    public float CurrentStepSprintBlend => bobSprintBlend;
+    public float CurrentStepSpeedFactor { get; private set; }
+    public bool IsStepBobbingActive { get; private set; }
+    public float CurrentStepFrequency { get; private set; }
+    public int LastStepFootSign => _lastStepFootSign;
+
+    public CameraHeadBobProfile GetActiveGlobalBobProfile()
+    {
+        if (globalBobProfili == null || globalBobProfili.IsUninitializedZero())
+        {
+            globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
+        }
+        return globalBobProfili;
+    }
 
     public void ResetWolfensteinFeelToDefaults()
     {
@@ -550,7 +598,11 @@ public class CameraShake : MonoBehaviour
         wolfensteinStopPlantWeight = 1.0f;
         wolfensteinHybridAnimCamScale = 0.80f;
         wolfensteinStepMicroTremor = 0.22f;
-        wolfensteinStepCadenceMultiplier = 1.75f;
+        wolfensteinStepCadenceMultiplier = useGlobalLocomotionBob ? 1.0f : 1.75f;
+        if (useGlobalLocomotionBob)
+        {
+            globalBobProfili = CameraHeadBobProfile.CreateIdealGlobal();
+        }
     }
 
     [HideInInspector, Tooltip("Eski yürüyüş adım frekansı (geriye dönük uyumluluk)")]
@@ -743,6 +795,9 @@ public class CameraShake : MonoBehaviour
     private Vector3 initialLocalPos;
     private float seed;
 
+    private const string PistolFireClipName = "Pistol_Fire_Fixed";
+    private OnGuiRelay _guiRelay;
+
     private void Awake()
     {
         if (Instance == null)
@@ -776,6 +831,7 @@ public class CameraShake : MonoBehaviour
         cachedPlayer = GetComponentInParent<Player1>();
         cachedRigidbody = GetComponentInParent<Rigidbody>();
         cachedMoveController = GetComponentInParent<KarakterKontroluDuzeltilmis>();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
         cachedSlideController = GetComponentInParent<PlayerSlideController>();
 
         GenerateVignetteTexture();
@@ -1478,7 +1534,7 @@ public class CameraShake : MonoBehaviour
             return;
 
         int activeGunId = cachedPlayer != null ? cachedPlayer.Right_Gun_ID : 1;
-        CameraHeadBobProfile profile = GetBobProfile(activeGunId);
+        CameraHeadBobProfile profile = useGlobalLocomotionBob ? GetActiveGlobalBobProfile() : GetBobProfile(activeGunId);
         float activeDamping = profile != null ? Mathf.Max(1f, profile.bobDamping) : 12f;
         bool isDead = cachedPlayer != null && cachedPlayer.IsDead;
 
@@ -1500,6 +1556,9 @@ public class CameraShake : MonoBehaviour
             _wolfStepTremorAmp = 0f;
             _wolfStepTremorRot = Vector3.zero;
             IsStrideStepDriverActive = false;
+            IsStepBobbingActive = false;
+            CurrentStepSpeedFactor = 0f;
+            CurrentStepFrequency = 0f;
             return;
         }
 
@@ -1651,6 +1710,9 @@ public class CameraShake : MonoBehaviour
             _wolfStepTremorAmp = 0f;
             _wolfStepTremorRot = Vector3.zero;
             IsStrideStepDriverActive = false;
+            IsStepBobbingActive = false;
+            CurrentStepSpeedFactor = 0f;
+            CurrentStepFrequency = 0f;
             return;
         }
 
@@ -1662,13 +1724,16 @@ public class CameraShake : MonoBehaviour
         float activePosY = Mathf.Lerp(profile.walkPosY, profile.sprintPosY, bobSprintBlend);
         float activeRoll = Mathf.Lerp(profile.walkRoll, profile.sprintRoll, bobSprintBlend);
         float activePitch = Mathf.Lerp(profile.walkPitch, profile.sprintPitch, bobSprintBlend);
-        float activeYaw = Mathf.Lerp(0f, profile.sprintYaw, bobSprintBlend);
+        float activeYaw = Mathf.Lerp(profile.walkYaw, profile.sprintYaw, bobSprintBlend);
         float mult = profile.overallMultiplier * hybridScale;
 
         Vector3 targetBobPos = Vector3.zero;
         Vector3 targetBobRot = Vector3.zero;
         bool strideDriven = enableWolfensteinLocomotionFeel && isBobbing;
         IsStrideStepDriverActive = strideDriven;
+        IsStepBobbingActive = isBobbing && !PlayerSlideController.IsSlidingActive;
+        CurrentStepSpeedFactor = isBobbing ? speedFactor : 0f;
+        CurrentStepFrequency = activeFreq;
 
         if (isBobbing)
         {
@@ -1718,7 +1783,7 @@ public class CameraShake : MonoBehaviour
 
                 float subtleVerticalPitchPlay = -Mathf.Sin(bobTimer) * Mathf.Lerp(0.10f, 0.20f, bobSprintBlend) * speedFactor * vertHybrid * vertImpactScale;
                 targetBobRot.x = centeredWave * activePitch * speedFactor * vertMult * Mathf.Lerp(1.55f, 1.75f, bobSprintBlend) + subtleVerticalPitchPlay;
-                float strideYaw = Mathf.Lerp(0.32f, Mathf.Max(activeYaw, 0.85f), bobSprintBlend);
+                float strideYaw = useGlobalLocomotionBob ? activeYaw : Mathf.Lerp(0.32f, Mathf.Max(activeYaw, 0.85f), bobSprintBlend);
                 targetBobRot.y = halfSin * strideYaw * speedFactor * vertMult;
                 targetBobRot.z = -halfSin * activeRoll * speedFactor * mult * 0.70f;
             }
@@ -1755,7 +1820,7 @@ public class CameraShake : MonoBehaviour
             else
             {
                 Vector3 rawTremor;
-                if (AnimatedCameraCurveDatabase.TryEvaluate("Pistol_Fire_Fixed", _wolfStepTremorTimer, out Vector3 fireEuler))
+                if (AnimatedCameraCurveDatabase.TryEvaluate(PistolFireClipName, _wolfStepTremorTimer, out Vector3 fireEuler))
                 {
                     rawTremor = new Vector3(
                         fireEuler.x * _wolfStepTremorAmp,
@@ -1803,8 +1868,11 @@ public class CameraShake : MonoBehaviour
             _smoothedDynamicFOV = baseFOV;
             if (targetCamera != null)
             {
-                targetCamera.fieldOfView = Mathf.Clamp(baseFOV + animCamFovOffset, 35f, 120f);
+                float desired = Mathf.Clamp(baseFOV + animCamFovOffset, 35f, 120f);
+                if (Mathf.Abs(targetCamera.fieldOfView - desired) > 0.0001f)
+                    targetCamera.fieldOfView = desired;
             }
+            UpdateVignetteGuiRelay();
             return;
         }
 
@@ -1831,13 +1899,30 @@ public class CameraShake : MonoBehaviour
 
         float targetFOV = effectiveBaseFOV + (isSprinting ? sprintFOVOffset : 0f) + SlideFOVOffset + KickFOVOffset + SlowMoFOVOffset + currentConcussiveFOV;
         _smoothedDynamicFOV = Mathf.Lerp(_smoothedDynamicFOV, targetFOV, 1f - Mathf.Exp(-fovTransitionSpeed * dt));
-        targetCamera.fieldOfView = Mathf.Clamp(_smoothedDynamicFOV + animCamFovOffset, 35f, 120f);
+        float finalFov = Mathf.Clamp(_smoothedDynamicFOV + animCamFovOffset, 35f, 120f);
+        if (Mathf.Abs(targetCamera.fieldOfView - finalFov) > 0.0001f)
+        {
+            targetCamera.fieldOfView = finalFov;
+        }
+        UpdateVignetteGuiRelay();
+    }
+
+    private void UpdateVignetteGuiRelay()
+    {
+        if (_guiRelay == null) return;
+        bool lowHealthActive = enableLowHealthVignette && vignetteTexture != null && cachedPlayer != null
+            && cachedPlayer.Max_Health > 0f
+            && cachedPlayer.Current_Health > 0f
+            && (cachedPlayer.Current_Health / cachedPlayer.Max_Health) <= lowHealthThreshold;
+        bool flashActive = enableDamageFlash && currentFlashAlpha > 0.005f;
+        bool slowMoActive = vignetteTexture != null && SlowMoVignetteIntensity > 0.005f;
+        _guiRelay.SetActive(lowHealthActive || flashActive || slowMoActive);
     }
 
     /// <summary>
     /// Hasar anında ekran flaşı, düşük can vinyeti ve slow-mo kenar efektini çizer
     /// </summary>
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (Event.current.type != EventType.Repaint)
             return;

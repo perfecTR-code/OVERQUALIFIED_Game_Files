@@ -551,11 +551,15 @@ public class EnemyRagdollController : MonoBehaviour
         _otherBoneBlendLag.Clear();
         if (visualRoot == null) return;
 
-        Transform[] all = visualRoot.GetComponentsInChildren<Transform>(true);
+        Transform searchRoot = hipsBone != null ? hipsBone : visualRoot;
+        Transform[] all = searchRoot.GetComponentsInChildren<Transform>(false);
         for (int i = 0; i < all.Length; i++)
         {
             Transform t = all[i];
             if (t == null || t == visualRoot || t == hipsBone) continue;
+            if (t.GetComponent<Renderer>() != null) continue;
+            if (t.GetComponent<EnemyWeaponSocket>() != null) continue;
+            if (t.GetComponentInParent<EnemyWeaponSocket>() != null) continue;
             _otherVisualBones.Add(t);
 
             int depth = 0;
@@ -2057,6 +2061,8 @@ public class EnemyRagdollController : MonoBehaviour
 
         if (targetAnimator != null) targetAnimator.enabled = false;
         if (_ai != null) _ai.enabled = false;
+        if (_visual != null) _visual.enabled = false;
+        if (_health != null) _health.enabled = false;
 
         _corpseFrozen = true;
         enabled = false;

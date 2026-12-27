@@ -80,9 +80,11 @@ public class TuningProfileManager : MonoBehaviour
         }
         Instance = this;
         DontDestroyOnLoad(gameObject);
-        EnsureDirectoryExists(GetPrimaryProfilesDirectory());
-        RefreshFileList();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
+        _guiRelay.SetActive(true);
     }
+
+    private OnGuiRelay _guiRelay;
 
     private void OnDestroy()
     {
@@ -99,6 +101,7 @@ public class TuningProfileManager : MonoBehaviour
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
             if (_showMenu) SetMenuVisible(false);
+            if (_guiRelay != null) _guiRelay.SetActive(false);
             return;
         }
 
@@ -110,6 +113,13 @@ public class TuningProfileManager : MonoBehaviour
         if (enableInGameMenu && Input.GetKeyDown(menuToggleKey))
         {
             SetMenuVisible(!_showMenu);
+        }
+
+        if (_guiRelay != null)
+        {
+            bool dead = Player1.Instance != null && Player1.Instance.IsDead;
+            _guiRelay.SetActive(!dead);
+            _guiRelay.SetUseLayout(_showMenu);
         }
     }
 
@@ -370,7 +380,7 @@ public class TuningProfileManager : MonoBehaviour
         return string.IsNullOrEmpty(result) ? "ayar_profili" : result;
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (Player1.Instance != null && Player1.Instance.IsDead)
             return;

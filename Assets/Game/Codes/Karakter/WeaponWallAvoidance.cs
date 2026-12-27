@@ -181,6 +181,8 @@ public class WeaponWallAvoidance : MonoBehaviour
     public float ActiveProbeDistance { get; private set; } = 3.5f;
 
     private Player1 _player;
+    private Transform _cachedCamTransform;
+    private OnGuiRelay _guiRelay;
     private readonly RaycastHit[] _castBuffer = new RaycastHit[16];
     private readonly RaycastHit[] _rayBuffer = new RaycastHit[16];
     private readonly Collider[] _overlapBuffer = new Collider[16];
@@ -260,6 +262,9 @@ public class WeaponWallAvoidance : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (_guiRelay == null) _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
+        _guiRelay.SetActive(showLiveDistanceHud && (_player == null || !_player.IsDead));
+
         if (_player == null) _player = Player1.Instance ?? GetComponent<Player1>();
         if (_player != null && _player.IsDead)
         {
@@ -433,9 +438,19 @@ public class WeaponWallAvoidance : MonoBehaviour
 
     private Transform ResolveCameraTransform()
     {
+        if (_cachedCamTransform != null && _cachedCamTransform.gameObject.activeInHierarchy)
+            return _cachedCamTransform;
         Camera cam = Camera.main;
-        if (cam != null) return cam.transform;
-        if (CameraShake.Instance != null) return CameraShake.Instance.transform;
+        if (cam != null)
+        {
+            _cachedCamTransform = cam.transform;
+            return _cachedCamTransform;
+        }
+        if (CameraShake.Instance != null)
+        {
+            _cachedCamTransform = CameraShake.Instance.transform;
+            return _cachedCamTransform;
+        }
         return transform;
     }
 
@@ -449,8 +464,8 @@ public class WeaponWallAvoidance : MonoBehaviour
         if (col == null || !col.enabled) return true;
         if (col.transform == transform || col.transform.IsChildOf(transform)) return true;
         if (camTf != null && (col.transform == camTf || col.transform.IsChildOf(camTf))) return true;
+        if (col.CompareTag("Enemy")) return true;
         if (col.GetComponentInParent<EnemyHealth>() != null) return true;
-        if (col.GetComponentInParent<EnemyProjectile>() != null) return true;
         return false;
     }
 
@@ -481,7 +496,7 @@ public class WeaponWallAvoidance : MonoBehaviour
         }
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!showLiveDistanceHud || Event.current.type != EventType.Repaint)
             return;

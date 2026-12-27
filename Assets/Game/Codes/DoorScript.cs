@@ -1,5 +1,4 @@
 using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 public class DoorScript : MonoBehaviour
@@ -10,28 +9,35 @@ public class DoorScript : MonoBehaviour
     private Quaternion ClosedRotation;
     private Quaternion OpenRotation;
     public Coroutine CurrentCoroutine;
- 
-    
+    private Player1 _cachedPlayer;
+
     void Start()
     {
         ClosedRotation = transform.rotation;
         OpenRotation = Quaternion.Euler(transform.eulerAngles + new Vector3(0, OpenAngle, 0));
+        _cachedPlayer = Player1.Instance;
+        if (_cachedPlayer == null)
+        {
+            GameObject playerObject = GameObject.FindWithTag("Player");
+            if (playerObject != null) _cachedPlayer = playerObject.GetComponent<Player1>();
+        }
     }
 
     void Update()
     {
-        GameObject playerObject = GameObject.FindWithTag("Player");
-        Player1 playerScript = playerObject.GetComponent<Player1>();
-        bool a = playerScript.RedKey;
-        if (a == true) { 
-            if (Input.GetKeyDown(KeyCode.E))
-            {
-                if (CurrentCoroutine != null) StopCoroutine(CurrentCoroutine);
-                CurrentCoroutine = StartCoroutine(ToggleDoor());
-            }
+        if (!Input.GetKeyDown(KeyCode.E)) return;
 
+        if (_cachedPlayer == null)
+        {
+            _cachedPlayer = Player1.Instance;
+        }
+        if (_cachedPlayer != null && _cachedPlayer.RedKey)
+        {
+            if (CurrentCoroutine != null) StopCoroutine(CurrentCoroutine);
+            CurrentCoroutine = StartCoroutine(ToggleDoor());
         }
     }
+
     private IEnumerator ToggleDoor()
     {
         Quaternion targetRotation = IsOpen ? ClosedRotation : OpenRotation;
@@ -40,9 +46,9 @@ public class DoorScript : MonoBehaviour
         while (Quaternion.Angle(transform.rotation, targetRotation) > 0.01f)
         {
             transform.rotation = Quaternion.Lerp(transform.rotation, targetRotation, Time.deltaTime * OpenSpeed);
-            yield return null;  // Bu satýr coroutine'in çalýþmasý için gerekli
+            yield return null;
         }
 
-        transform.rotation = targetRotation; // Son hali tam oturt
+        transform.rotation = targetRotation;
     }
 }

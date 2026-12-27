@@ -11,20 +11,23 @@ public class DoorController : MonoBehaviour
 
     void Update()
     {
+        if (door == null) return;
         Vector3 currentRot = door.transform.localEulerAngles;
         if (opening)
         {
-            if (currentRot.y < openRot)
-            {
-                door.transform.localEulerAngles = Vector3.Lerp(currentRot, new Vector3(currentRot.x, openRot, currentRot.z), speed * Time.deltaTime);
-            }
+            float diff = Mathf.DeltaAngle(currentRot.y, openRot);
+            if (Mathf.Abs(diff) <= 0.1f) return;
+            float nextY = Mathf.LerpAngle(currentRot.y, openRot, speed * Time.deltaTime);
+            if (Mathf.Abs(Mathf.DeltaAngle(nextY, openRot)) <= 0.1f) nextY = openRot;
+            door.transform.localEulerAngles = new Vector3(currentRot.x, nextY, currentRot.z);
         }
         else
         {
-            if (currentRot.y > closeRot)
-            {
-                door.transform.localEulerAngles = Vector3.Lerp(currentRot, new Vector3(currentRot.x, closeRot, currentRot.z), speed * Time.deltaTime);
-            }
+            float diff = Mathf.DeltaAngle(currentRot.y, closeRot);
+            if (Mathf.Abs(diff) <= 0.1f) return;
+            float nextY = Mathf.LerpAngle(currentRot.y, closeRot, speed * Time.deltaTime);
+            if (Mathf.Abs(Mathf.DeltaAngle(nextY, closeRot)) <= 0.1f) nextY = closeRot;
+            door.transform.localEulerAngles = new Vector3(currentRot.x, nextY, currentRot.z);
         }
     }
 }

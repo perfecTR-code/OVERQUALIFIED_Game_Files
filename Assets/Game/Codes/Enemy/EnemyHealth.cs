@@ -116,7 +116,50 @@ public class EnemyHealth : MonoBehaviour, IDamageable
     private EnemyGoreSystem _gore;
     private Rigidbody _rb;
     private NavMeshAgent _agent;
-    private Camera _cachedMainCam;
+    private static Camera s_CachedMainCam;
+    internal bool _animSettingsApplied;
+
+    private static readonly System.Collections.Generic.List<EnemyHealth> s_HealthBarEntries = new System.Collections.Generic.List<EnemyHealth>(32);
+    private static OnGuiRelay s_HealthBarRelay;
+    private bool _registeredForHealthBar;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStaticHealthBars()
+    {
+        s_HealthBarEntries.Clear();
+        s_HealthBarRelay = null;
+        s_CachedMainCam = null;
+    }
+
+    private void SyncHealthBarRegistration()
+    {
+        bool shouldShow = showWorldHealthBar && !_isDead && _currentHealth < maxHealth - 0.01f && isActiveAndEnabled;
+        if (shouldShow && !_registeredForHealthBar)
+        {
+            _registeredForHealthBar = true;
+            s_HealthBarEntries.Add(this);
+            EnsureHealthBarRelay();
+            if (s_HealthBarRelay != null) s_HealthBarRelay.SetActive(true);
+        }
+        else if (!shouldShow && _registeredForHealthBar)
+        {
+            _registeredForHealthBar = false;
+            s_HealthBarEntries.Remove(this);
+            if (s_HealthBarEntries.Count == 0 && s_HealthBarRelay != null)
+            {
+                s_HealthBarRelay.SetActive(false);
+            }
+        }
+    }
+
+    private static void EnsureHealthBarRelay()
+    {
+        if (s_HealthBarRelay != null) return;
+        GameObject host = new GameObject("_EnemyHealthBarsGui");
+        host.hideFlags = HideFlags.DontSave;
+        if (Application.isPlaying) DontDestroyOnLoad(host);
+        s_HealthBarRelay = OnGuiRelay.Create(host, DrawAllWorldHealthBars, false);
+    }
 
     private void Awake()
     {
@@ -135,9 +178,45 @@ public class EnemyHealth : MonoBehaviour, IDamageable
 
     private void Start()
     {
-        if (EnemyAnimationControlUI.Instance != null)
+        if (!_animSettingsApplied && EnemyAnimationControlUI.Instance != null)
         {
             EnemyAnimationControlUI.Instance.ApplySettingsToEnemy(gameObject);
+        }
+    }
+
+    private void OnEnable()
+    {
+        SyncHealthBarRegistration();
+    }
+
+    private void OnDisable()
+    {
+        if (_registeredForHealthBar)
+        {
+            _registeredForHealthBar = false;
+            s_HealthBarEntries.Remove(this);
+            if (s_HealthBarEntries.Count == 0 && s_HealthBarRelay != null)
+            {
+                s_HealthBarRelay.SetActive(false);
+            }
+        }
+    }
+
+    private void OnDestroy()
+    {
+        if (_registeredForHealthBar)
+        {
+            _registeredForHealthBar = false;
+            s_HealthBarEntries.Remove(this);
+            if (s_HealthBarEntries.Count == 0 && s_HealthBarRelay != null)
+            {
+                s_HealthBarRelay.SetActive(false);
+            }
+        }
+        EnemyBloodVFXSystem blood = EnemyBloodVFXSystem.Instance;
+        if (blood != null)
+        {
+            blood.OnEnemyDestroyed(gameObject.GetInstanceID());
         }
     }
 
@@ -177,6 +256,7 @@ public class EnemyHealth : MonoBehaviour, IDamageable
         _animatedFallEnteredState = false;
         _animatedFallElapsed = 0f;
         if (_gore != null) _gore.ResetGoreState();
+        SyncHealthBarRegistration();
     }
 
     public void CancelAnimatedFall()
@@ -321,6 +401,7 @@ public class EnemyHealth : MonoBehaviour, IDamageable
             _currentHealth = Mathf.Max(1f, maxHealth);
         }
         _recentStaggerDamage += info.amount;
+        SyncHealthBarRegistration();
 
         if (_visual != null)
         {
@@ -629,13 +710,17 @@ public class EnemyHealth : MonoBehaviour, IDamageable
         {
             Destroy(gameObject, corpseLifetime);
         }
+        SyncHealthBarRegistration();
         return healed;
     }
 
-    private void OnGUI()
+    private static void DrawAllWorldHealthBars()
     {
-        if (!showWorldHealthBar || _isDead || _currentHealth >= maxHealth - 0.01f)
+        if (s_HealthBarEntries.Count == 0)
+        {
+            if (s_HealthBarRelay != null) s_HealthBarRelay.SetActive(false);
             return;
+        }
 
         if (Event.current.type != EventType.Repaint)
             return;
@@ -648,35 +733,55 @@ public class EnemyHealth : MonoBehaviour, IDamageable
             || AudioTweakUI.IsMenuOpen)
             return;
 
-        if (_cachedMainCam == null || !_cachedMainCam.isActiveAndEnabled)
+        if (s_CachedMainCam == null || !s_CachedMainCam.isActiveAndEnabled)
         {
-            _cachedMainCam = Camera.main;
-            if (_cachedMainCam == null && CameraShake.Instance != null)
+            s_CachedMainCam = Camera.main;
+            if (s_CachedMainCam == null && CameraShake.Instance != null)
             {
-                _cachedMainCam = CameraShake.Instance.GetComponent<Camera>();
+                s_CachedMainCam = CameraShake.Instance.GetComponent<Camera>();
             }
         }
-        if (_cachedMainCam == null) return;
-
-        Vector3 anchorPos = _ragdoll != null ? _ragdoll.GetRagdollWorldPosition() : transform.position;
-        float heightOffset = (_ragdoll != null && _ragdoll.IsDownedInRagdoll) ? 0.95f : 2.3f;
-        Vector3 worldTop = anchorPos + Vector3.up * heightOffset;
-        Vector3 screenPos = _cachedMainCam.WorldToScreenPoint(worldTop);
-        if (screenPos.z <= 0.1f || screenPos.z > 35f)
-            return;
-
-        float guiX = screenPos.x;
-        float guiY = Screen.height - screenPos.y;
-        const float w = 46f;
-        const float h = 5f;
-        Rect bgRect = new Rect(guiX - w * 0.5f, guiY, w, h);
+        if (s_CachedMainCam == null) return;
 
         Color prev = GUI.color;
-        GUI.color = new Color(0.05f, 0.05f, 0.08f, 0.80f);
-        GUI.DrawTexture(new Rect(bgRect.x - 1f, bgRect.y - 1f, w + 2f, h + 2f), Texture2D.whiteTexture);
+        Texture2D tex = Texture2D.whiteTexture;
+        const float w = 46f;
+        const float h = 5f;
+        Color bgCol = new Color(0.05f, 0.05f, 0.08f, 0.80f);
+        Color fillCol = new Color(0.92f, 0.20f, 0.20f, 0.95f);
 
-        GUI.color = new Color(0.92f, 0.20f, 0.20f, 0.95f);
-        GUI.DrawTexture(new Rect(bgRect.x, bgRect.y, w * HealthNormalized, h), Texture2D.whiteTexture);
+        for (int i = s_HealthBarEntries.Count - 1; i >= 0; i--)
+        {
+            EnemyHealth eh = s_HealthBarEntries[i];
+            if (eh == null || !eh.showWorldHealthBar || eh._isDead || eh._currentHealth >= eh.maxHealth - 0.01f)
+            {
+                if (eh != null) eh._registeredForHealthBar = false;
+                s_HealthBarEntries.RemoveAt(i);
+                continue;
+            }
+
+            Vector3 anchorPos = eh._ragdoll != null ? eh._ragdoll.GetRagdollWorldPosition() : eh.transform.position;
+            float heightOffset = (eh._ragdoll != null && eh._ragdoll.IsDownedInRagdoll) ? 0.95f : 2.3f;
+            Vector3 worldTop = anchorPos + Vector3.up * heightOffset;
+            Vector3 screenPos = s_CachedMainCam.WorldToScreenPoint(worldTop);
+            if (screenPos.z <= 0.1f || screenPos.z > 35f)
+                continue;
+
+            float guiX = screenPos.x;
+            float guiY = Screen.height - screenPos.y;
+            float bgX = guiX - w * 0.5f;
+
+            GUI.color = bgCol;
+            GUI.DrawTexture(new Rect(bgX - 1f, guiY - 1f, w + 2f, h + 2f), tex);
+
+            GUI.color = fillCol;
+            GUI.DrawTexture(new Rect(bgX, guiY, w * eh.HealthNormalized, h), tex);
+        }
+
         GUI.color = prev;
+        if (s_HealthBarEntries.Count == 0 && s_HealthBarRelay != null)
+        {
+            s_HealthBarRelay.SetActive(false);
+        }
     }
 }

@@ -467,6 +467,12 @@ public class KarakterKontroluDuzeltilmis : MonoBehaviour
 
     private bool IsOnWalkableSlope()
     {
+        if (slideController != null && slideController.CheckGrounded())
+        {
+            float ny = slideController.LastGroundNormal.y;
+            return ny > 0.65f && ny < 0.999f;
+        }
+
         float radius = _capsule != null ? _capsule.radius : 0.5f;
         float height = _capsule != null ? _capsule.height : 2f;
         Vector3 center = _capsule != null ? _capsule.center : Vector3.zero;

@@ -29,6 +29,7 @@ public class EnemyWeaponSocket : MonoBehaviour
     public Vector3 muzzlePositionOffset = new Vector3(0f, 0.08f, 0.55f);
     public Vector3 muzzleRotationOffset = Vector3.zero;
     public bool drawMuzzleGizmo = true;
+    private Transform _cachedTargetBone;
 
     private void Start()
     {
@@ -38,14 +39,20 @@ public class EnemyWeaponSocket : MonoBehaviour
         {
             ApplyOffsets();
         }
+        if (Application.isPlaying)
+        {
+            enabled = false;
+        }
     }
 
     public void EnsureParentedToHand()
     {
         if (transform.parent != null &&
-            !string.IsNullOrEmpty(targetBoneName) &&
-            transform.parent.name.Equals(targetBoneName, StringComparison.OrdinalIgnoreCase))
+            ((_cachedTargetBone != null && transform.parent == _cachedTargetBone) ||
+             (!string.IsNullOrEmpty(targetBoneName) &&
+              transform.parent.name.Equals(targetBoneName, StringComparison.OrdinalIgnoreCase))))
         {
+            _cachedTargetBone = transform.parent;
             return;
         }
 
@@ -68,6 +75,7 @@ public class EnemyWeaponSocket : MonoBehaviour
 
         if (targetBone != null)
         {
+            _cachedTargetBone = targetBone;
             transform.SetParent(targetBone, false);
             ApplyOffsets();
         }
@@ -111,7 +119,8 @@ public class EnemyWeaponSocket : MonoBehaviour
         if (Application.isPlaying)
         {
             if (transform.parent == null ||
-                (!string.IsNullOrEmpty(targetBoneName) &&
+                (_cachedTargetBone != null && transform.parent != _cachedTargetBone) ||
+                (_cachedTargetBone == null && !string.IsNullOrEmpty(targetBoneName) &&
                  !transform.parent.name.Equals(targetBoneName, StringComparison.OrdinalIgnoreCase)))
             {
                 EnsureParentedToHand();

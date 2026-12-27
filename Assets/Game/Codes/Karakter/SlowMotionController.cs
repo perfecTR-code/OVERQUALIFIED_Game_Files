@@ -98,6 +98,10 @@ public class SlowMotionController : MonoBehaviour
     private AudioClip _proceduralExitClip;
     private GUIStyle _hudLabelStyle;
 
+    private OnGuiRelay _guiRelay;
+    private KeyCode _cachedHudKey = KeyCode.None;
+    private string _cachedHudLabel = "";
+
     private void Awake()
     {
         if (Instance == null)
@@ -116,6 +120,7 @@ public class SlowMotionController : MonoBehaviour
 
         _currentEnergy = Mathf.Max(1f, maxEnergy);
         SetupAudio();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, false);
     }
 
     private void SetupAudio()
@@ -185,6 +190,17 @@ public class SlowMotionController : MonoBehaviour
         UpdateEnergy(udt, menuBlocking);
         UpdateTimeBlend(udt);
         ApplyCameraChannels();
+
+        if (_guiRelay != null)
+        {
+            bool shouldShowBar = showHudBar
+                && useEnergyMeter
+                && !infiniteEnergy
+                && (_slowMoBlend > 0.01f || EnergyNormalized < 0.995f)
+                && !PauseMenuUI.IsPaused
+                && !menuBlocking;
+            _guiRelay.SetActive(shouldShowBar);
+        }
     }
 
     private void HandleInput(bool menuBlocking)
@@ -348,7 +364,7 @@ public class SlowMotionController : MonoBehaviour
         CameraShake.Instance.SlowMoVignetteIntensity = _slowMoBlend;
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!showHudBar || Event.current.type != EventType.Repaint)
             return;
@@ -390,8 +406,13 @@ public class SlowMotionController : MonoBehaviour
             ? new Color(0.28f, 0.85f, 1f, 0.92f)
             : new Color(0.95f, 0.62f, 0.22f, 0.88f);
 
+        if (_cachedHudKey != slowMoKey || string.IsNullOrEmpty(_cachedHudLabel))
+        {
+            _cachedHudKey = slowMoKey;
+            _cachedHudLabel = $"SLOW-MO [{slowMoKey}]";
+        }
         _hudLabelStyle.normal.textColor = new Color(0.86f, 0.95f, 1f, 0.90f);
-        GUI.Label(new Rect(x, y - 18f, barWidth, 16f), $"SLOW-MO [{slowMoKey}]", _hudLabelStyle);
+        GUI.Label(new Rect(x, y - 18f, barWidth, 16f), _cachedHudLabel, _hudLabelStyle);
 
         GUI.color = new Color(0.05f, 0.08f, 0.12f, 0.78f);
         GUI.DrawTexture(new Rect(x - 2f, y - 2f, barWidth + 4f, barHeight + 4f), Texture2D.whiteTexture);

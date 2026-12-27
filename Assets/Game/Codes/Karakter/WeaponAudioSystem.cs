@@ -93,6 +93,10 @@ public class WeaponAudioSystem : MonoBehaviour
     // Durum Değişkenleri
     private Rigidbody _playerRb;
     private KarakterKontroluDuzeltilmis _moveController;
+    private float _lastAppliedSlowMoPitch = -1f;
+    private GameObject _impactPoolRoot;
+    private readonly System.Collections.Generic.Dictionary<int, int> _surfaceTypeCache = new System.Collections.Generic.Dictionary<int, int>(128);
+    // Surface codes: 0=Concrete, 1=Metal, 2=Wood, 3=Dirt, 4=Flesh
     private CameraShake _subscribedCameraShake;
     private float _nextFootstepTime = 0f;
     private float _lastStrideAudioTime = -10f;
@@ -164,13 +168,14 @@ public class WeaponAudioSystem : MonoBehaviour
         _footstepAudioSource.playOnAwake = false;
         _footstepAudioSource.priority = 64;
 
-        // 4. 3D Vuruş Kaynakları Havuzu
-        GameObject poolRoot = new GameObject("_ImpactAudioPool");
-        poolRoot.transform.SetParent(transform);
+        // 4. 3D Vuruş Kaynakları Havuzu (her kaynak ayrı child obje ki konumlar birbirini taşımasın)
+        _impactPoolRoot = new GameObject("_ImpactAudioPoolRoot");
         _impactSources = new AudioSource[IMPACT_POOL_SIZE];
         for (int i = 0; i < IMPACT_POOL_SIZE; i++)
         {
-            var src = poolRoot.AddComponent<AudioSource>();
+            GameObject slotGo = new GameObject("ImpactSrc_" + i);
+            slotGo.transform.SetParent(_impactPoolRoot.transform, false);
+            var src = slotGo.AddComponent<AudioSource>();
             src.spatialBlend = 1.0f; // Tam 3D
             src.rolloffMode = AudioRolloffMode.Logarithmic;
             src.minDistance = 2f;
@@ -204,6 +209,12 @@ public class WeaponAudioSystem : MonoBehaviour
             _subscribedCameraShake.OnStrideFootstep -= OnCameraStrideFootstep;
             _subscribedCameraShake = null;
         }
+        if (_impactPoolRoot != null)
+        {
+            Destroy(_impactPoolRoot);
+            _impactPoolRoot = null;
+        }
+        _surfaceTypeCache.Clear();
         if (Instance == this) Instance = null;
     }
 
@@ -228,27 +239,35 @@ public class WeaponAudioSystem : MonoBehaviour
         if (Player1.Instance != null && Player1.Instance.IsDead) return;
         if (Time.time - _lastStrideAudioTime < 0.12f) return;
 
-        int hitCount = Physics.RaycastNonAlloc(
-            transform.position + Vector3.up * 0.1f,
-            Vector3.down,
-            _footstepHitBuffer,
-            1.35f,
-            Physics.AllLayers,
-            QueryTriggerInteraction.Ignore);
-
         bool isGrounded = false;
         Collider groundCollider = null;
-        float closestDist = float.MaxValue;
-        for (int i = 0; i < hitCount; i++)
+        if (PlayerSlideController.Instance != null)
         {
-            RaycastHit candidate = _footstepHitBuffer[i];
-            if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
-                continue;
-            if (candidate.distance < closestDist)
+            isGrounded = PlayerSlideController.Instance.CheckGrounded();
+            groundCollider = PlayerSlideController.Instance.LastGroundCollider;
+        }
+        else
+        {
+            int hitCount = Physics.RaycastNonAlloc(
+                transform.position + Vector3.up * 0.1f,
+                Vector3.down,
+                _footstepHitBuffer,
+                1.35f,
+                Physics.AllLayers,
+                QueryTriggerInteraction.Ignore);
+
+            float closestDist = float.MaxValue;
+            for (int i = 0; i < hitCount; i++)
             {
-                closestDist = candidate.distance;
-                groundCollider = candidate.collider;
-                isGrounded = true;
+                RaycastHit candidate = _footstepHitBuffer[i];
+                if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
+                    continue;
+                if (candidate.distance < closestDist)
+                {
+                    closestDist = candidate.distance;
+                    groundCollider = candidate.collider;
+                    isGrounded = true;
+                }
             }
         }
         if (!isGrounded) return;
@@ -260,6 +279,9 @@ public class WeaponAudioSystem : MonoBehaviour
     private void ApplySlowMoAudioPitch()
     {
         float mult = SlowMotionController.CurrentAudioPitch;
+        if (Mathf.Abs(mult - _lastAppliedSlowMoPitch) < 0.0005f) return;
+        _lastAppliedSlowMoPitch = mult;
+
         if (_weaponAudioSource != null) _weaponAudioSource.pitch = _baseWeaponPitch * mult;
         if (_handlingAudioSource != null) _handlingAudioSource.pitch = _baseHandlingPitch * mult;
         if (_reloadAudioSource != null) _reloadAudioSource.pitch = _baseReloadPitch * mult;
@@ -464,28 +486,36 @@ public class WeaponAudioSystem : MonoBehaviour
         float horizontalSpeed = new Vector2(vel.x, vel.z).magnitude;
 
         // Kendi CapsuleCollider'ını (özellikle çömelme/kaymada) filtreleyen yer kontrolü
-        int hitCount = Physics.RaycastNonAlloc(
-            transform.position + Vector3.up * 0.1f,
-            Vector3.down,
-            _footstepHitBuffer,
-            1.35f,
-            Physics.AllLayers,
-            QueryTriggerInteraction.Ignore);
-
         bool isGrounded = false;
         Collider groundCollider = null;
-        float closestDist = float.MaxValue;
-        for (int i = 0; i < hitCount; i++)
+        if (PlayerSlideController.Instance != null)
         {
-            RaycastHit candidate = _footstepHitBuffer[i];
-            if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
-                continue;
+            isGrounded = PlayerSlideController.Instance.CheckGrounded();
+            groundCollider = PlayerSlideController.Instance.LastGroundCollider;
+        }
+        else
+        {
+            int hitCount = Physics.RaycastNonAlloc(
+                transform.position + Vector3.up * 0.1f,
+                Vector3.down,
+                _footstepHitBuffer,
+                1.35f,
+                Physics.AllLayers,
+                QueryTriggerInteraction.Ignore);
 
-            if (candidate.distance < closestDist)
+            float closestDist = float.MaxValue;
+            for (int i = 0; i < hitCount; i++)
             {
-                closestDist = candidate.distance;
-                groundCollider = candidate.collider;
-                isGrounded = true;
+                RaycastHit candidate = _footstepHitBuffer[i];
+                if (candidate.collider == null || candidate.collider.transform == transform || candidate.collider.transform.IsChildOf(transform))
+                    continue;
+
+                if (candidate.distance < closestDist)
+                {
+                    closestDist = candidate.distance;
+                    groundCollider = candidate.collider;
+                    isGrounded = true;
+                }
             }
         }
 
@@ -522,35 +552,60 @@ public class WeaponAudioSystem : MonoBehaviour
         }
     }
 
-    private AudioClip ResolveFootstepClip(Collider surfaceCol)
+    private static bool ContainsCI(string source, string term)
     {
-        AudioClip clip = footstepConcreteClip;
+        return !string.IsNullOrEmpty(source) && source.IndexOf(term, System.StringComparison.OrdinalIgnoreCase) >= 0;
+    }
 
-        if (surfaceCol != null)
+    private int GetCachedSurfaceType(Collider surfaceCol)
+    {
+        if (surfaceCol == null) return 0;
+        int id = surfaceCol.GetInstanceID();
+        if (_surfaceTypeCache.TryGetValue(id, out int cached))
+        {
+            return cached;
+        }
+
+        int type = 0;
+        string objName = surfaceCol.name;
+        if (surfaceCol.CompareTag("Enemy")
+            || ContainsCI(objName, "enemy")
+            || ContainsCI(objName, "zombie")
+            || surfaceCol.GetComponentInParent<EnemyHealth>() != null)
+        {
+            type = 4; // Flesh
+        }
+        else
         {
             string matName = "";
-            if (surfaceCol.sharedMaterial != null) matName = surfaceCol.sharedMaterial.name.ToLower();
+            if (surfaceCol.sharedMaterial != null) matName = surfaceCol.sharedMaterial.name;
             else
             {
                 var rend = surfaceCol.GetComponent<Renderer>();
-                if (rend != null && rend.sharedMaterial != null) matName = rend.sharedMaterial.name.ToLower();
+                if (rend != null && rend.sharedMaterial != null) matName = rend.sharedMaterial.name;
             }
 
-            if (matName.Contains("metal") || matName.Contains("iron") || matName.Contains("steel") || matName.Contains("grate"))
-            {
-                clip = footstepMetalClip != null ? footstepMetalClip : footstepConcreteClip;
-            }
-            else if (matName.Contains("wood") || matName.Contains("plank") || matName.Contains("parquet"))
-            {
-                clip = footstepWoodClip != null ? footstepWoodClip : footstepConcreteClip;
-            }
-            else if (matName.Contains("dirt") || matName.Contains("grass") || matName.Contains("gravel") || matName.Contains("mud"))
-            {
-                clip = footstepDirtClip != null ? footstepDirtClip : footstepConcreteClip;
-            }
+            if (ContainsCI(matName, "metal") || ContainsCI(matName, "iron") || ContainsCI(matName, "steel") || ContainsCI(matName, "grate"))
+                type = 1;
+            else if (ContainsCI(matName, "wood") || ContainsCI(matName, "plank") || ContainsCI(matName, "parquet"))
+                type = 2;
+            else if (ContainsCI(matName, "dirt") || ContainsCI(matName, "grass") || ContainsCI(matName, "gravel") || ContainsCI(matName, "mud"))
+                type = 3;
+            else if (ContainsCI(matName, "flesh") || ContainsCI(matName, "body") || ContainsCI(matName, "meat"))
+                type = 4;
         }
 
-        return clip;
+        _surfaceTypeCache[id] = type;
+        return type;
+    }
+
+    private AudioClip ResolveFootstepClip(Collider surfaceCol)
+    {
+        int type = GetCachedSurfaceType(surfaceCol);
+        if (type == 1 && footstepMetalClip != null) return footstepMetalClip;
+        if (type == 2 && footstepWoodClip != null) return footstepWoodClip;
+        if (type == 3 && footstepDirtClip != null) return footstepDirtClip;
+        return footstepConcreteClip;
     }
 
     void PlayFootstep(Collider groundCol, bool isSprinting)
@@ -604,40 +659,11 @@ public class WeaponAudioSystem : MonoBehaviour
 
     public void PlayImpact(Vector3 hitPoint, Vector3 normal, Collider hitCollider)
     {
+        int type = GetCachedSurfaceType(hitCollider);
         AudioClip clip = impactConcreteClip;
-
-        if (hitCollider != null)
-        {
-            if (hitCollider.GetComponentInParent<EnemyHealth>() != null
-                || hitCollider.name.ToLower().Contains("enemy")
-                || hitCollider.name.ToLower().Contains("zombie"))
-            {
-                clip = impactFleshClip != null ? impactFleshClip : impactConcreteClip;
-            }
-            else
-            {
-                string matName = "";
-                if (hitCollider.sharedMaterial != null) matName = hitCollider.sharedMaterial.name.ToLower();
-                else
-                {
-                    var rend = hitCollider.GetComponent<Renderer>();
-                    if (rend != null && rend.sharedMaterial != null) matName = rend.sharedMaterial.name.ToLower();
-                }
-
-                if (matName.Contains("metal") || matName.Contains("iron") || matName.Contains("steel"))
-                {
-                    clip = impactMetalClip != null ? impactMetalClip : impactConcreteClip;
-                }
-                else if (matName.Contains("wood") || matName.Contains("plank"))
-                {
-                    clip = impactWoodClip != null ? impactWoodClip : impactConcreteClip;
-                }
-                else if (matName.Contains("flesh") || matName.Contains("body") || matName.Contains("meat"))
-                {
-                    clip = impactFleshClip != null ? impactFleshClip : impactConcreteClip;
-                }
-            }
-        }
+        if (type == 4 && impactFleshClip != null) clip = impactFleshClip;
+        else if (type == 1 && impactMetalClip != null) clip = impactMetalClip;
+        else if (type == 2 && impactWoodClip != null) clip = impactWoodClip;
 
         if (clip != null && _impactSources != null && _impactSources.Length > 0)
         {

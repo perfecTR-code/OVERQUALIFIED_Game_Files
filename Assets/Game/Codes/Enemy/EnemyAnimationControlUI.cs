@@ -169,6 +169,28 @@ public class EnemyAnimationControlUI : MonoBehaviour
     private string _statusMessage = "";
     private float _statusTimer = 0f;
     private string _startupBaselineJson = "";
+    private OnGuiRelay _guiRelay;
+    private EnemyAI[] _cachedSceneAis;
+    private float _nextSceneAiRefreshTime;
+    private float _lastBloodDarkness = -1f;
+    private float _lastBloodSmoothness = -1f;
+
+    private static readonly GoreSlotType[] s_SlotsHead = { GoreSlotType.DamagedHeadReplacement, GoreSlotType.HeadshotGibs };
+    private static readonly GoreSlotType[] s_SlotsNeck = { GoreSlotType.NeckStumpMeat, GoreSlotType.NeckBoneTip };
+    private static readonly GoreSlotType[] s_SlotsUpperArm = { GoreSlotType.SeveredUpperArm, GoreSlotType.ArmStumpMeat, GoreSlotType.ArmBoneTip };
+    private static readonly GoreSlotType[] s_SlotsLowerArm = { GoreSlotType.SeveredLowerArmOrHand, GoreSlotType.ArmStumpMeat, GoreSlotType.ArmBoneTip };
+    private static readonly GoreSlotType[] s_SlotsUpperLeg = { GoreSlotType.SeveredUpperLeg, GoreSlotType.LegStumpMeat, GoreSlotType.LegBoneTip };
+    private static readonly GoreSlotType[] s_SlotsLowerLeg = { GoreSlotType.SeveredLowerLegOrFoot, GoreSlotType.LegStumpMeat, GoreSlotType.LegBoneTip };
+    private static readonly GoreSlotType[] s_SlotsTorso =
+    {
+        GoreSlotType.ExplosionSkull,
+        GoreSlotType.ExplosionJaw,
+        GoreSlotType.ExplosionRibcage,
+        GoreSlotType.ExplosionPelvis,
+        GoreSlotType.ExplosionLongBones,
+        GoreSlotType.ExplosionMeatChunks,
+        GoreSlotType.ExplosionFloorHeaps
+    };
 
     private static readonly string[] TabLabels =
     {
@@ -345,6 +367,7 @@ public class EnemyAnimationControlUI : MonoBehaviour
         LoadSettings();
         RebuildOverrideController();
         ApplySettingsToAllEnemiesAndPlayer();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     private void OnDestroy()
@@ -380,8 +403,10 @@ public class EnemyAnimationControlUI : MonoBehaviour
     public void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         if (_showMenu)
         {
+            _nextSceneAiRefreshTime = 0f;
             if (_library == null)
             {
                 _library = Resources.Load<SwatAnimationLibrary>("Enemies/SwatAnimationLibrary");
@@ -821,7 +846,14 @@ public class EnemyAnimationControlUI : MonoBehaviour
             blood.bodyWoundSize = Mathf.Clamp(_data.bodyWoundSize, 0.4f, 2.2f);
             blood.maxWoundsPerEnemy = Mathf.Clamp(Mathf.RoundToInt(_data.maxWoundsPerEnemy), 4, 32);
 
-            blood.RefreshBloodToneMaterials();
+            float clampedDarkness = Mathf.Clamp01(_data.bloodDarkness);
+            float clampedSmoothness = Mathf.Clamp01(_data.bloodSmoothness);
+            if (!Mathf.Approximately(clampedDarkness, _lastBloodDarkness) || !Mathf.Approximately(clampedSmoothness, _lastBloodSmoothness))
+            {
+                _lastBloodDarkness = clampedDarkness;
+                _lastBloodSmoothness = clampedSmoothness;
+                blood.RefreshBloodToneMaterials();
+            }
         }
     }
 
@@ -903,6 +935,7 @@ public class EnemyAnimationControlUI : MonoBehaviour
             health.corpseLifetime = _data.corpseLifetime;
             health.nonKickKnockdownDuration = _data.nonKickKnockdownDuration;
             health.groinKnockdownDuration = _data.groinKnockdownDuration;
+            health._animSettingsApplied = true;
         }
 
         EnemyAI ai = enemyGo.GetComponent<EnemyAI>();
@@ -925,7 +958,7 @@ public class EnemyAnimationControlUI : MonoBehaviour
         EnemyWeaponPoseStudio.ApplySavedCalibrationToEnemy(enemyGo);
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
@@ -1352,7 +1385,12 @@ public class EnemyAnimationControlUI : MonoBehaviour
 
         GUILayout.Space(8);
         DrawSectionHeader("CANLI DURUM MONİTÖRÜ");
-        EnemyAI[] ais = FindObjectsByType<EnemyAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        if (_cachedSceneAis == null || Time.unscaledTime >= _nextSceneAiRefreshTime)
+        {
+            _cachedSceneAis = FindObjectsByType<EnemyAI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            _nextSceneAiRefreshTime = Time.unscaledTime + 0.5f;
+        }
+        EnemyAI[] ais = _cachedSceneAis;
         if (ais.Length == 0)
         {
             GUILayout.Label("<color=#AAAAAA>Sahnede aktif düşman yok. [F7] ile düşman indir.</color>");
@@ -2099,32 +2137,23 @@ public class EnemyAnimationControlUI : MonoBehaviour
         switch (r)
         {
             case GoreBodyRegion.Head:
-                return new[] { GoreSlotType.DamagedHeadReplacement, GoreSlotType.HeadshotGibs };
+                return s_SlotsHead;
             case GoreBodyRegion.Neck:
-                return new[] { GoreSlotType.NeckStumpMeat, GoreSlotType.NeckBoneTip };
+                return s_SlotsNeck;
             case GoreBodyRegion.LeftUpperArm:
             case GoreBodyRegion.RightUpperArm:
-                return new[] { GoreSlotType.SeveredUpperArm, GoreSlotType.ArmStumpMeat, GoreSlotType.ArmBoneTip };
+                return s_SlotsUpperArm;
             case GoreBodyRegion.LeftLowerArmOrHand:
             case GoreBodyRegion.RightLowerArmOrHand:
-                return new[] { GoreSlotType.SeveredLowerArmOrHand, GoreSlotType.ArmStumpMeat, GoreSlotType.ArmBoneTip };
+                return s_SlotsLowerArm;
             case GoreBodyRegion.LeftUpperLeg:
             case GoreBodyRegion.RightUpperLeg:
-                return new[] { GoreSlotType.SeveredUpperLeg, GoreSlotType.LegStumpMeat, GoreSlotType.LegBoneTip };
+                return s_SlotsUpperLeg;
             case GoreBodyRegion.LeftLowerLegOrFoot:
             case GoreBodyRegion.RightLowerLegOrFoot:
-                return new[] { GoreSlotType.SeveredLowerLegOrFoot, GoreSlotType.LegStumpMeat, GoreSlotType.LegBoneTip };
+                return s_SlotsLowerLeg;
             default:
-                return new[]
-                {
-                    GoreSlotType.ExplosionSkull,
-                    GoreSlotType.ExplosionJaw,
-                    GoreSlotType.ExplosionRibcage,
-                    GoreSlotType.ExplosionPelvis,
-                    GoreSlotType.ExplosionLongBones,
-                    GoreSlotType.ExplosionMeatChunks,
-                    GoreSlotType.ExplosionFloorHeaps
-                };
+                return s_SlotsTorso;
         }
     }
 

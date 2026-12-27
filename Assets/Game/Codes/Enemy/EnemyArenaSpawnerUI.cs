@@ -43,6 +43,8 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
 
     private readonly RaycastHit[] _groundHitBuffer = new RaycastHit[12];
     private readonly Collider[] _overlapBuffer = new Collider[8];
+    private OnGuiRelay _guiRelay;
+    private bool _prefabsLoaded;
 
     private void Awake()
     {
@@ -52,11 +54,13 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
             return;
         }
         Instance = this;
-        AutoLoadDefaultEnemyPrefabs();
+        _guiRelay = OnGuiRelay.Create(gameObject, DrawGuiInternal, true);
     }
 
     private void AutoLoadDefaultEnemyPrefabs()
     {
+        if (_prefabsLoaded) return;
+        _prefabsLoaded = true;
         if (customRusherPrefab == null) customRusherPrefab = Resources.Load<GameObject>("Enemies/SWAT_Rusher");
         if (customShooterPrefab == null) customShooterPrefab = Resources.Load<GameObject>("Enemies/SWAT_Shooter");
         if (customSkirmisherPrefab == null) customSkirmisherPrefab = Resources.Load<GameObject>("Enemies/SWAT_Skirmisher");
@@ -82,7 +86,7 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
 
         if (Player1.Instance != null && Player1.Instance.IsDead)
         {
-            if (_showMenu) _showMenu = false;
+            if (_showMenu) SetMenuVisible(false);
             return;
         }
 
@@ -95,8 +99,10 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
     private void SetMenuVisible(bool visible)
     {
         _showMenu = visible;
+        if (_guiRelay != null) _guiRelay.SetActive(_showMenu && enableInGameMenu);
         if (_showMenu)
         {
+            AutoLoadDefaultEnemyPrefabs();
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
         }
@@ -114,6 +120,7 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
 
     public bool SpawnEnemy(EnemyArchetype archetype, bool wideAngle = false)
     {
+        AutoLoadDefaultEnemyPrefabs();
         EnemyCombatManager mgr = EnemyCombatManager.Instance;
         if (mgr != null && !mgr.HasAttemptedBake)
         {
@@ -370,7 +377,7 @@ public class EnemyArenaSpawnerUI : MonoBehaviour
         return true;
     }
 
-    private void OnGUI()
+    private void DrawGuiInternal()
     {
         if (!_showMenu || !enableInGameMenu) return;
 
